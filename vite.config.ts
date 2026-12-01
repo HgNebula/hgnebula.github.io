@@ -12,6 +12,7 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         stelario: resolve(__dirname, 'stelario.html'),
         nivel: resolve(__dirname, 'nivel.html'),
+        fondo: resolve(__dirname, 'fondo.html'),
       },
     },
   },

@@ -30,3 +30,10 @@ La página principal tiene dos temas: **retro** (estilo de 16 bits, por defecto)
 ## Nivel (`nivel.html`)
 
 Versión interactiva del portafolio como un nivel de plataformas de 16 bits: el scroll avanza al personaje por un mundo con paralaje (el cielo pasa de día a noche), hay anillos que girar y recoger, enemigos que se aplastan saltando (espacio, ↑ o toque) y las secciones aparecen como estaciones del recorrido. El personaje y todos los sprites son **provisionales y originales** (dibujados por código en `src/nivel.js`). Pensado para cambiarlos por arte propio.
+
+## Fondo animado (`fondo.html`)
+
+Versión del portafolio sobre un fondo de 16 bits que **corre solo**, como un video: el personaje avanza por un mundo infinito con paralaje (el cielo pasa de día a noche), salta, recoge anillos y aplasta enemigos sin que nadie lo toque. El scroll de la página **no afecta al fondo**: solo muestra el contenido encima. Botón «Pausar fondo» y respeto de «reducir movimiento».
+
+- Motor: `src/fondo.js` (no depende del arte). Arte original, dibujado por código: `src/arte-original.js`.
+- El terreno se arma encadenando bloques de 256×256 con alturas compatibles y se genera sin fin.

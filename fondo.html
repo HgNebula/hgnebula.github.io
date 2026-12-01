@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es" class="retro">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Darlan Garcés | Portafolio con fondo animado</title>
+    <meta name="description" content="Portafolio de Darlan Garcés, desarrollador full stack en Guayaquil, sobre un fondo de 16 bits que corre solo: desplázate para ver servicios, proyectos y contacto." />
+    <meta name="theme-color" content="#2a7ae8" />
+    <link rel="stylesheet" href="/src/landing.css" />
+    <link rel="stylesheet" href="/src/retro.css" />
+    <link rel="stylesheet" href="/src/fondo.css" />
+  </head>
+  <body>
+    <!-- El mundo corre solo aquí detrás; el scroll de la página no lo afecta -->
+    <canvas id="mundo" aria-hidden="true"></canvas>
+
+    <header class="cab">
+      <a class="logo" href="#inicio">✦ Darlan Garcés</a>
+      <nav aria-label="Principal">
+        <a href="#servicios">Servicios</a>
+        <a href="#proyectos">Proyectos</a>
+        <a href="#sobre-mi">Sobre mí</a>
+        <a class="btn-mini" href="#contacto">Contacto</a>
+        <a href="./">Versión clásica</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="zona" id="inicio">
+        <div class="tarjeta panel der">
+          <p class="etiqueta-proy">Portafolio</p>
+          <h1>Páginas web, sistemas <span class="grad">a medida</span> y apps móviles</h1>
+          <p class="badge">Ingeniero en Sistemas · Full stack · Guayaquil</p>
+          <p class="texto">Reemplazo hojas de cálculo y procesos manuales por sistemas simples de usar: control de visitas con geolocalización, paneles de reportes y aplicaciones que funcionan sin conexión.</p>
+          <p class="pista">↓ Haz scroll: el fondo sigue corriendo solo</p>
+        </div>
+      </section>
+
+      <section class="zona" id="servicios">
+        <div class="tarjeta panel der">
+          <h2>Qué hago</h2>
+          <ul class="lista">
+            <li><strong>Páginas web</strong> rápidas y claras, con WhatsApp, mapa y catálogo.</li>
+            <li><strong>Sistemas web a medida:</strong> inventarios, citas, requerimientos, con usuarios y permisos.</li>
+            <li><strong>Apps móviles</strong> con cámara, GPS y modo sin conexión.</li>
+            <li><strong>De Excel a un sistema:</strong> migro hojas de cálculo y procesos manuales.</li>
+            <li><strong>Paneles de reportes</strong> en tiempo real.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="zona" id="proyectos">
+        <div class="tarjeta panel ancha">
+          <h2>Proyectos</h2>
+          <div class="mini-rejilla">
+            <article>
+              <h3>Mercaderismo · .NET + Angular</h3>
+              <p>Visitas con geolocalización: app instalable que funciona sin conexión, ubicación validada en el servidor y panel del analista.</p>
+              <ul class="tec"><li>C#</li><li>ASP.NET Core</li><li>SQL Server</li><li>Angular</li><li>PWA</li></ul>
+              <a class="btn" href="https://github.com/HgNebula/mercaderismo-dotnet" target="_blank" rel="noopener">Ver código</a>
+            </article>
+            <article>
+              <h3>MintakaRQ · demo</h3>
+              <p>Gestor de requerimientos: flujo por rol, Kanban, cronograma, documentos e indicadores.</p>
+              <ul class="tec"><li>React</li><li>TypeScript</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li></ul>
+              <a class="btn" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="zona" id="sobre-mi">
+        <div class="tarjeta panel der">
+          <h2>Sobre mí</h2>
+          <p class="texto">Soy Ingeniero en Sistemas por la Universidad de Guayaquil. Construyo sistemas web y apps móviles que usan equipos de campo y de operaciones.</p>
+          <p class="texto"><strong>.NET:</strong> C#, ASP.NET Core, Entity Framework, SQL Server.<br /><strong>Frontend y móvil:</strong> Angular, React, TypeScript, React Native.<br /><strong>Backend:</strong> Java con Spring Boot y PHP, JWT, Azure.<br /><strong>Herramientas:</strong> Git, Docker, GitHub Actions.</p>
+        </div>
+      </section>
+
+      <section class="zona" id="contacto">
+        <div class="tarjeta panel der">
+          <h2>Contacto</h2>
+          <p class="texto">Cuéntame qué necesitas. Te respondo con una propuesta clara y sin compromiso.</p>
+          <div class="acciones">
+            <a class="btn" href="https://wa.me/593997524611" target="_blank" rel="noopener">WhatsApp</a>
+            <a class="btn sec" href="mailto:darlangarces.dev@gmail.com">Correo</a>
+            <a class="btn sec" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener">LinkedIn</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <button id="pausa" class="pausa" type="button" aria-pressed="false">Pausar fondo</button>
+    <script type="module" src="/src/fondo.js"></script>
+  </body>
+</html>

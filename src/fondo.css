@@ -1,0 +1,41 @@
+/* Página normal (scroll normal) sobre un fondo que corre solo. El canvas está fijo y detrás de todo. */
+html.retro body { background: #2a7ae8; overflow-x: hidden; }
+#mundo { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; image-rendering: pixelated; display: block; }
+.cab { z-index: 20; }
+main { position: relative; z-index: 3; max-width: 1180px; padding: 0 16px; }
+.zona { min-height: 100vh; display: flex; align-items: center; padding: 90px 0 40px; }
+.zona:first-child { min-height: 92vh; }
+.panel { padding: 22px 24px; width: min(560px, 100%); }
+.panel.izq { margin-right: auto; }
+.panel.der { margin-left: auto; }
+.panel.ancha { width: min(860px, 100%); margin: 0 auto; }
+.panel h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 6px 0 12px; }
+.panel h2 { margin: 0 0 12px; }
+.panel .texto { color: #fff; margin: 12px 0 0; }
+.panel .lista { margin: 0; padding-left: 20px; color: #fff; display: grid; gap: 8px; }
+.panel .lista strong, .panel .texto strong { color: #ffe27a; }
+.panel .badge { display: inline-block; margin: 0; }
+.panel .pista { margin: 16px 0 0; color: #ffe27a; }
+.panel .acciones { margin-top: 18px; }
+.mini-rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mini-rejilla article { background: rgba(10, 18, 64, 0.7); border: 2px solid var(--oro); border-radius: 4px; padding: 12px; }
+.mini-rejilla h3 { margin: 0 0 6px; font-size: 1rem; color: #ffe27a; }
+.mini-rejilla p { margin: 0 0 8px; font-size: 0.85rem; color: #fff; }
+.mini-rejilla .tec { margin: 8px 0; }
+.mini-rejilla .btn { padding: 5px 14px; font-size: 0.9rem; }
+.pausa {
+  position: fixed; z-index: 25; right: 14px; bottom: 14px; font: inherit; font-weight: 700; color: #fff; cursor: pointer;
+  background: #c45a1c; border: 4px solid #5e2408; border-radius: 6px; padding: 5px 14px; box-shadow: inset 0 3px 0 #f6a45c, 0 4px 0 #3a1404; text-shadow: 2px 2px 0 #4a1c06;
+}
+@media (max-width: 700px) {
+  .zona { padding: 80px 0 30px; align-items: flex-start; }
+  .panel, .panel.ancha { width: 100%; padding: 16px; }
+  .mini-rejilla { grid-template-columns: 1fr; }
+}
+
+/* En celular la primera tarjeta es más compacta para que se vea correr al personaje debajo */
+@media (max-width: 700px) {
+  .zona:first-child { min-height: 70vh; }
+  .zona:first-child .panel .texto { display: none; }
+  .zona:first-child .panel h1 { font-size: 1.5rem; }
+}
