@@ -1,0 +1,189 @@
+{
+  "constelaciones": [
+    {
+      "id": "orion",
+      "nombre": "Orión",
+      "descripcion": "Primera constelación del Stelario. Las estrellas sin proyecto son espacios reservados para lo que venga.",
+      "enlaces": [
+        [
+          "betelgeuse",
+          "alnitak"
+        ],
+        [
+          "bellatrix",
+          "mintaka"
+        ],
+        [
+          "betelgeuse",
+          "bellatrix"
+        ],
+        [
+          "alnitak",
+          "alnilam"
+        ],
+        [
+          "alnilam",
+          "mintaka"
+        ],
+        [
+          "alnitak",
+          "saiph"
+        ],
+        [
+          "mintaka",
+          "rigel"
+        ],
+        [
+          "saiph",
+          "rigel"
+        ]
+      ]
+    }
+  ],
+  "estrellas": [
+    {
+      "id": "rigel",
+      "constelacion": "orion",
+      "posicion": [
+        2.2,
+        -2.8,
+        0.3
+      ],
+      "color": "#9cc4ff",
+      "tamano": 1,
+      "proyecto": {
+        "nombre": "RigelTrace",
+        "resumen": "Panel que reúne los errores de varias apps móviles: agrupa los fallos, muestra su tendencia y sugiere qué revisar. Incluye una librería Android propia que captura cierres y bloqueos.",
+        "estado": "en construcción",
+        "tecnologia": [
+          "PHP",
+          "MySQL",
+          "JavaScript",
+          "Java / Android"
+        ],
+        "brillo": 0.7,
+        "privada": true,
+        "enlaces": []
+      }
+    },
+    {
+      "id": "mintaka",
+      "constelacion": "orion",
+      "posicion": [
+        0.8,
+        0.5,
+        -0.2
+      ],
+      "color": "#ffd9a0",
+      "tamano": 1,
+      "proyecto": {
+        "nombre": "MintakaRQ",
+        "resumen": "Plataforma para gestionar requerimientos: grilla tipo hoja de cálculo, flujo de estados controlado, historial de cambios, documentación y tablero Kanban.",
+        "estado": "en construcción",
+        "tecnologia": [
+          "React",
+          "TypeScript",
+          "Spring Boot",
+          "PHP",
+          "MySQL"
+        ],
+        "brillo": 0.9,
+        "privada": true,
+        "enlaces": []
+      }
+    },
+    {
+      "id": "betelgeuse",
+      "constelacion": "orion",
+      "posicion": [
+        -2,
+        3,
+        -0.5
+      ],
+      "color": "#ff9a6b",
+      "tamano": 1,
+      "proyecto": {
+        "nombre": "Mercaderismo · .NET + Angular",
+        "resumen": "Sistema de visitas con geolocalización para equipos de campo. App instalable (PWA) que funciona sin conexión, con mapa y seguimiento hacia la parada; la ubicación se valida en el servidor. Panel del analista en Angular y API en ASP.NET Core con SQL Server, pruebas, Docker e integración continua.",
+        "estado": "activo",
+        "tecnologia": [
+          "C#",
+          "ASP.NET Core",
+          "SQL Server",
+          "Angular",
+          "PWA",
+          "Docker"
+        ],
+        "brillo": 1,
+        "privada": false,
+        "abrir": {
+          "texto": "Ver código en GitHub",
+          "url": "https://github.com/HgNebula/mercaderismo-dotnet"
+        },
+        "enlaces": [],
+        "imagen": "proyectos/mercaderismo-mapa.webp"
+      }
+    },
+    {
+      "id": "bellatrix",
+      "constelacion": "orion",
+      "posicion": [
+        1.8,
+        2.8,
+        0.2
+      ],
+      "color": "#b9d2ff",
+      "tamano": 0.6,
+      "proyecto": null
+    },
+    {
+      "id": "alnitak",
+      "constelacion": "orion",
+      "posicion": [
+        -0.7,
+        0.1,
+        0.1
+      ],
+      "color": "#bcd4ff",
+      "tamano": 0.8,
+      "proyecto": {
+        "nombre": "Marcación de visitas",
+        "resumen": "App móvil para que el personal de campo registre su llegada a un punto de venta: valida la ubicación en el servidor, toma una foto y funciona sin conexión, sincronizando cuando hay señal.",
+        "estado": "en construcción",
+        "tecnologia": [
+          "React Native",
+          "Expo",
+          "SQLite",
+          "Spring Boot"
+        ],
+        "brillo": 0.8,
+        "privada": true,
+        "enlaces": []
+      }
+    },
+    {
+      "id": "alnilam",
+      "constelacion": "orion",
+      "posicion": [
+        0.05,
+        0.3,
+        0.4
+      ],
+      "color": "#bcd4ff",
+      "tamano": 0.5,
+      "proyecto": null
+    },
+    {
+      "id": "saiph",
+      "constelacion": "orion",
+      "posicion": [
+        -1.6,
+        -3,
+        -0.3
+      ],
+      "color": "#b9d2ff",
+      "tamano": 0.5,
+      "proyecto": null
+    }
+  ]
+}

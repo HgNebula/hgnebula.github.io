@@ -1,0 +1,24 @@
+# Stelario
+
+Portafolio interactivo de proyectos con forma de observatorio estelar. Cada proyecto es una estrella; las estrellas se agrupan en constelaciones.
+
+## Arrancar
+    npm install
+    npm run dev        # http://localhost:5173
+    npm run build      # genera dist/ (sitio estático)
+
+## Añadir un proyecto
+Edita `src/data/estrellas.json`: en una estrella con `"proyecto": null` (espacio libre) pon el objeto del proyecto.
+- `privada: true` oculta los enlaces y muestra la etiqueta "privada". Úsalo para lo que venga del trabajo.
+- `brillo` (0 a 1) es la actividad del proyecto y solo afecta al tamaño del halo.
+- Enlace directo a una ficha: `/#rigel`, `/#mintaka`.
+
+## Stack
+Vite, React, TypeScript, Three.js (react-three-fiber, drei, postprocessing).
+
+## Publicación
+
+El sitio se publica solo en **https://hgnebula.github.io** con GitHub Pages: cada push a `main` ejecuta `.github/workflows/pages.yml`, que compila con Vite y despliega la carpeta `dist`. En el repositorio hay que tener **Settings → Pages → Source = GitHub Actions**.
+
+- `index.html`: portafolio principal (rápido e indexable).
+- `stelario.html`: observatorio 3D con los proyectos como estrellas.
