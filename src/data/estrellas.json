@@ -78,8 +78,8 @@
       "tamano": 1,
       "proyecto": {
         "nombre": "MintakaRQ",
-        "resumen": "Plataforma para gestionar requerimientos: grilla tipo hoja de cálculo, flujo de estados controlado, historial de cambios, documentación y tablero Kanban.",
-        "estado": "en construcción",
+        "resumen": "Gestor de requerimientos (versión de demostración con datos de ejemplo): tabla, Kanban, calendario y cronograma, flujo de estados controlado por rol, editor de documentos, indicadores y acceso con Microsoft 365. API en Spring Boot y en PHP.",
+        "estado": "demostración",
         "tecnologia": [
           "React",
           "TypeScript",
@@ -88,8 +88,13 @@
           "MySQL"
         ],
         "brillo": 0.9,
-        "privada": true,
-        "enlaces": []
+        "privada": false,
+        "abrir": {
+          "texto": "Ver código en GitHub",
+          "url": "https://github.com/HgNebula/MintakaDemo"
+        },
+        "enlaces": [],
+        "imagen": "proyectos/mintaka-kanban.webp"
       }
     },
     {

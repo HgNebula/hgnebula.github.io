@@ -17,7 +17,9 @@
       content="Páginas web, sistemas a medida y apps móviles para negocios y equipos de campo. Cotización sin compromiso."
     />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='28'>✦</text></svg>" />
+    <script>try{if(localStorage.getItem('tema')!=='clasico')document.documentElement.classList.add('retro')}catch(e){document.documentElement.classList.add('retro')}</script>
     <link rel="stylesheet" href="/src/landing.css" />
+    <link rel="stylesheet" href="/src/retro.css" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -73,8 +75,17 @@
           <p class="nota">Cotización sin compromiso. Respondo de 18:00 a 21:00 (lunes a viernes) y sábados de 09:00 a 13:00.</p>
         </div>
         <div class="orbita" aria-hidden="true">
+          <span class="aro-oro a solo-retro" aria-hidden="true"></span><span class="aro-oro b solo-retro" aria-hidden="true"></span><span class="aro-oro c solo-retro" aria-hidden="true"></span>
           <svg class="malla" viewBox="-100 -100 200 200">
-            <circle r="42" /><circle r="70" /><circle r="94" />
+            <circle class="clasico" r="42" /><circle class="clasico" r="70" /><circle class="clasico" r="94" />
+            <circle class="solo-retro borde" r="61" />
+            <circle class="solo-retro teja-a" r="66.5" stroke-width="7" />
+            <circle class="solo-retro teja-b" r="66.5" stroke-width="7" stroke-dasharray="6.96 6.96" />
+            <circle class="solo-retro teja-a" r="73.5" stroke-width="7" />
+            <circle class="solo-retro teja-b" r="73.5" stroke-width="7" stroke-dasharray="7.7 7.7" stroke-dashoffset="7.7" />
+            <circle class="solo-retro borde" r="78" />
+            <circle class="solo-retro tubo" r="42" />
+            <circle class="solo-retro tubo-luz" r="40" />
             <line x1="-100" y1="0" x2="100" y2="0" /><line x1="0" y1="-100" x2="0" y2="100" />
             <line x1="-70" y1="-70" x2="70" y2="70" /><line x1="-70" y1="70" x2="70" y2="-70" />
           </svg>
@@ -110,9 +121,9 @@
       <section id="proyectos" aria-labelledby="t-proyectos">
         <h2 id="t-proyectos">Proyectos</h2>
         <p class="intro">
-          Mercaderismo es un proyecto personal: el código es abierto y usa datos de ejemplo. Los demás nacieron en un
-          entorno de trabajo real; por confidencialidad no publico datos ni nombres de clientes, y puedo mostrarte una
-          demostración con datos de ejemplo.
+          Mercaderismo es un proyecto personal con código abierto. MintakaRQ se muestra como una versión de
+          demostración con datos de ejemplo. Los demás proyectos nacieron en un entorno de trabajo real; por
+          confidencialidad no publico datos ni nombres de clientes, y puedo mostrarte una demostración con datos de ejemplo.
         </p>
         <div class="destacados">
         <article class="tarjeta proy destacado" id="mercaderismo">
@@ -153,6 +164,43 @@
             </figure>
           </div>
         </article>
+        <article class="tarjeta proy destacado" id="mintakarq">
+          <div class="destacado-txt">
+            <p class="etiqueta-proy">Versión de demostración · datos de ejemplo</p>
+            <h3>MintakaRQ · gestor de requerimientos</h3>
+            <p>
+              Plataforma web para gestionar los requerimientos de un equipo de desarrollo en lugar de una hoja de
+              cálculo: grilla, flujo de estados controlado por rol, tablero Kanban, cronograma, editor de documentos
+              e indicadores.
+            </p>
+            <ul class="puntos">
+              <li><strong>Flujo de estados estricto.</strong> Cada rol (administrador, coordinador, analista, desarrollador, QA y comercial) solo hace las transiciones que le corresponden.</li>
+              <li><strong>Cuatro vistas de los mismos datos:</strong> tabla, Kanban, calendario y cronograma, con presencia en vivo de quién está conectado.</li>
+              <li><strong>Acceso con Microsoft 365</strong> (Entra ID) o usuario y contraseña, adjuntos en Azure Blob Storage e importación desde una hoja de Smartsheet.</li>
+              <li><strong>Dos implementaciones de la API</strong> (Spring Boot y PHP) sobre la misma base MySQL; la versión PHP tiene 529 comprobaciones automáticas de punta a punta.</li>
+            </ul>
+            <ul class="tec">
+              <li>React</li><li>TypeScript</li><li>Tailwind CSS</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li><li>Azure</li>
+            </ul>
+            <div class="acciones">
+              <a class="btn" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código en GitHub</a>
+            </div>
+          </div>
+          <div class="capturas">
+            <figure class="ancha">
+              <img src="proyectos/mintaka-tabla.webp" width="1100" height="688" loading="lazy" alt="Tabla de requerimientos con filtros, estados y responsables" />
+              <figcaption>Tabla de requerimientos</figcaption>
+            </figure>
+            <figure>
+              <img src="proyectos/mintaka-kanban.webp" width="800" height="500" loading="lazy" alt="Tablero Kanban por estado" />
+              <figcaption>Kanban</figcaption>
+            </figure>
+            <figure>
+              <img src="proyectos/mintaka-indicadores.webp" width="800" height="500" loading="lazy" alt="Indicadores: RQs por estado y carga por persona" />
+              <figcaption>Indicadores</figcaption>
+            </figure>
+          </div>
+        </article>
         </div>
         <h3 class="sub-titulo">Proyectos de trabajo</h3>
         <div class="rejilla">
@@ -163,14 +211,6 @@
               el servidor, toma una foto y funciona sin conexión, enviando los datos cuando hay señal.
             </p>
             <ul class="tec"><li>React Native</li><li>Expo</li><li>SQLite</li><li>Spring Boot</li></ul>
-          </article>
-          <article class="tarjeta proy">
-            <h3>MintakaRQ · gestor de requerimientos</h3>
-            <p>
-              Plataforma para gestionar requerimientos con flujo de estados controlado, historial de cambios, tablero
-              Kanban y un editor de documentos, en lugar de una hoja de cálculo.
-            </p>
-            <ul class="tec"><li>React</li><li>TypeScript</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li></ul>
           </article>
           <article class="tarjeta proy">
             <h3>RigelTrace · monitoreo de errores</h3>
@@ -245,5 +285,6 @@
       <p>© 2026 Darlan Garcés · Guayaquil, Ecuador · <a href="stelario.html">Stelario</a></p>
     </footer>
     <script type="module" src="/src/landing.js"></script>
+    <script type="module" src="/src/retro.js"></script>
   </body>
 </html>

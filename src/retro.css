@@ -1,0 +1,117 @@
+/* Tema retro de 16 bits. Todo va bajo `html.retro`: sin esa clase se ve el tema clásico (landing.css). Arte y colores originales. */
+.solo-retro { display: none; }
+.tema-boton { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+
+.retro {
+  --azul: #1a2a7a; --azul-2: #0f1a5a; --azul-borde: #0a1240; --azul-luz: #3d58e0; --oro: #f5c842; --oro-2: #b88410;
+  --texto: #ffffff; --suave: #dfe6ff; --acento: #1fb5a8; --acento-2: #1fb5a8;
+  font-family: 'Pixelify Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  image-rendering: pixelated;
+}
+.retro body { background: #2a7ae8; font-size: 18px; line-height: 1.5; }
+.retro .cielo { display: none; }
+.retro .solo-retro { display: block; }
+.retro .classic-only { display: none; }
+
+/* La escena de fondo, fija detrás de todo */
+.escena { display: none; }
+.retro .escena { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; image-rendering: pixelated; }
+.retro #escena-frente { z-index: 1; }
+.retro main, .retro .pie { z-index: 3; }
+
+/* Paneles: caja de menú azul con borde dorado */
+.retro .cab, .retro .tarjeta, .retro .vidrio, .retro .extra {
+  background: var(--azul); -webkit-backdrop-filter: none; backdrop-filter: none; border: 4px solid var(--oro); border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--azul-borde), inset 0 0 0 3px var(--azul-luz), 0 8px 0 3px rgba(5, 10, 40, 0.55);
+}
+.retro .tarjeta:hover { transform: translateY(-2px); border-color: #ffe27a; }
+.retro .tarjeta p, .retro .stack p, .retro .dos p, .retro .intro { color: var(--suave); }
+
+/* Cabecera */
+.retro .cab { border-radius: 8px; padding: 6px 12px 6px 18px; }
+.retro .logo { font-weight: 700; letter-spacing: 0.02em; font-size: 1.15rem; text-shadow: 2px 2px 0 var(--azul-borde); }
+.retro .cab nav a { color: #fff; font-size: 1.02rem; border-radius: 4px; text-shadow: 2px 2px 0 var(--azul-borde); }
+.retro .cab nav a:hover { background: rgba(255, 255, 255, 0.14); }
+.retro .cab nav a.btn-mini {
+  background: #d8382c; border: 3px solid #6e140c; border-radius: 4px; box-shadow: inset 0 3px 0 #ff8a70, 0 3px 0 #4a0c08; color: #fff;
+}
+
+/* Textos sobre la escena: borde oscuro para que se lean sobre cualquier fondo */
+.retro h1, .retro h2 { font-weight: 700; letter-spacing: 0; -webkit-text-stroke: 7px var(--azul-borde); paint-order: stroke fill; text-shadow: 4px 4px 0 var(--azul-borde); }
+.retro h1 { font-size: clamp(1.7rem, 4.4vw, 2.7rem); line-height: 1.08; -webkit-text-stroke-width: 5px; }
+.retro .grad { background: none; -webkit-text-fill-color: #ffd54a; color: #ffd54a; }
+.retro h2 { color: var(--oro); font-size: clamp(1.7rem, 4vw, 2.2rem); }
+.retro h3 { font-weight: 700; color: #fff; }
+.retro .sub, .retro .nota, .retro .hero .nota {
+  color: #fff; font-size: 1.12rem; -webkit-text-stroke: 4px var(--azul-borde); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--azul-borde);
+}
+.retro .nota { font-size: 0.95rem; }
+.retro a { color: #ffe27a; }
+.retro a:hover { color: #fff; }
+
+/* Insignia con borde de cuadros dorados */
+.retro .badge {
+  border: 4px solid transparent; border-radius: 4px; color: #fff; font-size: 0.95rem; box-shadow: 0 4px 0 rgba(5, 10, 40, 0.5);
+  background: linear-gradient(var(--azul), var(--azul)) padding-box, repeating-conic-gradient(var(--oro) 0 25%, #7a5208 0 50%) border-box 0 0 / 8px 8px;
+}
+.retro .badge svg { fill: #ffd54a; }
+
+/* Botones */
+.retro .btn {
+  background: #1fb5a8; border: 4px solid #0b4f58; border-radius: 6px; color: #fff; font-weight: 700; font-size: 1.05rem; padding: 10px 22px;
+  text-shadow: 2px 2px 0 #0b3a40; box-shadow: inset 0 4px 0 #78f2e2, 0 5px 0 #062f35;
+}
+.retro .btn:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: inset 0 4px 0 #78f2e2, 0 7px 0 #062f35; }
+.retro .btn:active { transform: translateY(3px); box-shadow: inset 0 4px 0 #78f2e2, 0 2px 0 #062f35; }
+.retro .btn.sec { background: #c45a1c; border-color: #5e2408; text-shadow: 2px 2px 0 #4a1c06; box-shadow: inset 0 4px 0 #f6a45c, 0 5px 0 #3a1404; color: #fff; }
+.retro .btn.sec:hover { box-shadow: inset 0 4px 0 #f6a45c, 0 7px 0 #3a1404; }
+
+/* Etiquetas de tecnología */
+.retro .tec li { background: var(--azul-2); border: 2px solid var(--oro); border-radius: 3px; box-shadow: none; font-size: 0.85rem; color: #fff; padding: 2px 10px; }
+.retro .etiqueta-proy { background: #d8382c; border: 3px solid #6e140c; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.04em; }
+.retro .puntos strong { color: #ffe27a; }
+.retro .capturas img { border: 4px solid var(--oro); border-radius: 4px; box-shadow: 0 0 0 3px var(--azul-borde), 0 6px 0 3px rgba(5, 10, 40, 0.55); }
+.retro .capturas figcaption { color: #fff; text-shadow: 2px 2px 0 var(--azul-borde); }
+
+/* El anillo de tecnologías: bucle a cuadros con fichas doradas */
+.retro .malla .clasico { display: none; }
+.retro .malla .solo-retro { display: inline; }
+.retro .malla line { display: none; }
+.retro .malla .teja-a { fill: none; stroke: #d4701c; stroke-width: 7; }
+.retro .malla .teja-b { fill: none; stroke: #8e3e12; stroke-width: 7; }
+.retro .malla .borde { fill: none; stroke: #4ac22e; stroke-width: 2; }
+.retro .malla .tubo { fill: none; stroke: #2a9d8f; stroke-width: 6; }
+.retro .malla .tubo-luz { fill: none; stroke: #78f2e2; stroke-width: 1.5; opacity: 0.8; }
+.retro .orbita::before { background: radial-gradient(circle, rgba(10, 14, 70, 0.85) 42%, transparent 70%); filter: none; }
+.retro .ficha {
+  border-radius: 50%; color: #fff; border: 5px solid var(--oro); background: radial-gradient(circle at 35% 30%, #3d58e0, var(--azul-2) 70%);
+  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 2px var(--oro-2), 0 4px 0 2px #5a3c06;
+}
+
+/* Aros dorados flotando */
+.retro .aro-oro {
+  position: absolute; width: 20px; height: 28px; border: 5px solid var(--oro); border-radius: 50%; box-shadow: 0 0 0 2px var(--oro-2), inset 0 0 0 2px var(--oro-2);
+  animation: flota 2.6s ease-in-out infinite; pointer-events: none;
+}
+.retro .aro-oro.a { right: -9%; top: 24%; }
+.retro .aro-oro.b { right: -13%; top: 31%; animation-delay: 0.5s; }
+.retro .aro-oro.c { right: -4%; top: 74%; animation-delay: 1s; }
+@keyframes flota { 50% { transform: translateY(-8px); } }
+.retro .hero { position: relative; }
+
+.retro .pie { color: #fff; text-shadow: 2px 2px 0 var(--azul-borde); }
+.retro .pie a { color: #ffe27a; }
+.retro .tema-boton { color: #ffe27a; }
+
+@media (max-width: 520px) {
+  .retro body { font-size: 17px; }
+  .retro .aro-oro { display: none; }
+  .retro h1, .retro h2 { -webkit-text-stroke-width: 5px; }
+}
+@media (prefers-reduced-motion: reduce) { .retro .aro-oro { animation: none; } }
+
+/* Texto suelto sobre la escena (fuera de las cajas): borde oscuro para que se lea sobre nubes, cielo y colinas */
+.retro .intro, .retro .sub-titulo, .retro .cierre p, .retro .dos > div > p, .retro .pie p {
+  color: #fff; -webkit-text-stroke: 4px var(--azul-borde); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--azul-borde);
+}
+.retro .sub-titulo { color: var(--oro); font-size: 1.1rem; }

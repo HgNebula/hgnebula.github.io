@@ -22,3 +22,7 @@ El sitio se publica solo en **https://hgnebula.github.io** con GitHub Pages: cad
 
 - `index.html`: portafolio principal (rápido e indexable).
 - `stelario.html`: observatorio 3D con los proyectos como estrellas.
+
+## Temas
+
+La página principal tiene dos temas: **retro** (estilo de 16 bits, por defecto) y **clásico** (vidrio oscuro). Se cambia con el enlace del pie y se recuerda en el navegador (`localStorage`, clave `tema`). El fondo retro se dibuja por código en `src/retro.js` (sin imágenes), con arte original; los estilos están en `src/retro.css` y todos van bajo `html.retro`.

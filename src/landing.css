@@ -205,3 +205,4 @@ p { margin: 0 0 14px; }
 .capturas figcaption { margin-top: 6px; font-size: 0.78rem; color: var(--suave); text-align: center; }
 .capturas .ancha { grid-column: 1 / -1; }
 @media (max-width: 520px) { .destacado { padding: 18px; } }
+.destacado + .destacado { margin-top: 16px; }
