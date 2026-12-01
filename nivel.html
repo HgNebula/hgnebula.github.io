@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es" class="retro">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nivel | Darlan Garcés</title>
+    <meta name="description" content="Portafolio de Darlan Garcés como un nivel de plataformas de 16 bits: desplázate para avanzar y descubre servicios, proyectos y contacto." />
+    <meta name="theme-color" content="#2a7ae8" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='28'>✦</text></svg>" />
+    <link rel="stylesheet" href="/src/landing.css" />
+    <link rel="stylesheet" href="/src/retro.css" />
+    <link rel="stylesheet" href="/src/nivel.css" />
+  </head>
+  <body>
+    <canvas id="mundo" aria-hidden="true"></canvas>
+
+    <header class="hud" aria-live="off">
+      <div class="hud-caja">
+        <p><span>ZONA</span> <b id="hud-zona">Inicio</b></p>
+        <p><span>ANILLOS</span> <b id="hud-anillos">000</b></p>
+        <p><span>TIEMPO</span> <b id="hud-tiempo">0:00</b></p>
+      </div>
+      <a class="hud-salir" href="./">← Versión normal</a>
+    </header>
+
+    <!-- Las estaciones: se muestran según lo avanzado del recorrido (el contenido real está aquí, en HTML) -->
+    <main id="contenido">
+      <section class="estacion" data-i="0" aria-labelledby="e0">
+        <div class="tarjeta panel">
+          <p class="etiqueta-proy">Zona 1 · Acto 1</p>
+          <h1 id="e0">Darlan Garcés</h1>
+          <p class="badge">Ingeniero en Sistemas · Full stack · Guayaquil</p>
+          <p class="texto">Páginas web, sistemas a medida y apps móviles para negocios y equipos de campo.</p>
+          <p class="pista-scroll">Desplázate hacia abajo (o usa ← →) para avanzar. Espacio o toque: saltar.</p>
+        </div>
+      </section>
+
+      <section class="estacion" data-i="1" aria-labelledby="e1">
+        <div class="tarjeta panel">
+          <h2 id="e1">Qué hago</h2>
+          <ul class="lista">
+            <li><strong>Páginas web</strong> rápidas y claras, con WhatsApp, mapa y catálogo.</li>
+            <li><strong>Sistemas web a medida:</strong> inventarios, citas, requerimientos, con usuarios y permisos.</li>
+            <li><strong>Apps móviles</strong> con cámara, GPS y modo sin conexión.</li>
+            <li><strong>De Excel a un sistema:</strong> migro hojas de cálculo y procesos manuales.</li>
+            <li><strong>Paneles de reportes</strong> en tiempo real.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="estacion ancha" data-i="2" aria-labelledby="e2">
+        <div class="tarjeta panel">
+          <h2 id="e2">Proyectos</h2>
+          <div class="mini-rejilla">
+            <article>
+              <h3>Mercaderismo · .NET + Angular</h3>
+              <p>Visitas con geolocalización: app instalable que funciona sin conexión, ubicación validada en el servidor y panel del analista.</p>
+              <ul class="tec"><li>C#</li><li>ASP.NET Core</li><li>SQL Server</li><li>Angular</li><li>PWA</li></ul>
+              <a class="btn" href="https://github.com/HgNebula/mercaderismo-dotnet" target="_blank" rel="noopener">Ver código</a>
+            </article>
+            <article>
+              <h3>MintakaRQ · demo</h3>
+              <p>Gestor de requerimientos: flujo por rol, Kanban, cronograma, documentos e indicadores. Versión de demostración con datos de ejemplo.</p>
+              <ul class="tec"><li>React</li><li>TypeScript</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li></ul>
+              <a class="btn" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código</a>
+            </article>
+            <article>
+              <h3>App de marcación de visitas</h3>
+              <p>App móvil para registrar la llegada a un punto de venta, con foto y modo sin conexión.</p>
+              <ul class="tec"><li>React Native</li><li>Expo</li><li>SQLite</li><li>Spring Boot</li></ul>
+            </article>
+            <article>
+              <h3>RigelTrace</h3>
+              <p>Panel que reúne los errores de varias apps móviles y sugiere qué revisar.</p>
+              <ul class="tec"><li>PHP</li><li>MySQL</li><li>Java / Android</li></ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="estacion" data-i="3" aria-labelledby="e3">
+        <div class="tarjeta panel">
+          <h2 id="e3">Sobre mí</h2>
+          <p class="texto">Soy Ingeniero en Sistemas por la Universidad de Guayaquil. Construyo sistemas web y apps móviles que usan equipos de campo y de operaciones.</p>
+          <p class="texto"><strong>.NET:</strong> C#, ASP.NET Core, Entity Framework, SQL Server.<br /><strong>Frontend y móvil:</strong> Angular, React, TypeScript, React Native.<br /><strong>Backend:</strong> Java con Spring Boot y PHP, JWT, Azure.<br /><strong>Herramientas:</strong> Git, Docker, GitHub Actions.</p>
+        </div>
+      </section>
+
+      <section class="estacion" data-i="4" aria-labelledby="e4">
+        <div class="tarjeta panel">
+          <h2 id="e4">¡Zona completada!</h2>
+          <p class="texto">Cuéntame qué necesitas. Te respondo con una propuesta clara y sin compromiso.</p>
+          <div class="acciones">
+            <a class="btn" href="https://wa.me/593997524611?text=Hola%20Darlan%2C%20quiero%20cotizar%20un%20proyecto" target="_blank" rel="noopener">WhatsApp</a>
+            <a class="btn sec" href="mailto:darlangarces.dev@gmail.com">Correo</a>
+            <a class="btn sec" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener">LinkedIn</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="ruta" aria-label="Progreso del recorrido">
+      <span class="ruta-linea"><i id="ruta-barra"></i></span>
+      <span class="ruta-punto" style="--p:0"></span><span class="ruta-punto" style="--p:25"></span><span class="ruta-punto" style="--p:50"></span><span class="ruta-punto" style="--p:75"></span><span class="ruta-punto" style="--p:100"></span>
+    </nav>
+
+    <div id="recorrido" aria-hidden="true"></div>
+    <noscript><p class="sin-js">Esta página necesita JavaScript. <a href="./">Ver el portafolio normal</a>.</p></noscript>
+    <script type="module" src="/src/nivel.js"></script>
+  </body>
+</html>

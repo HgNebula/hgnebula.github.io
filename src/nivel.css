@@ -1,0 +1,57 @@
+/* Nivel horizontal: el mundo es un <canvas> fijo; las estaciones (paneles) aparecen según el avance. Se apoya en retro.css. */
+html.retro body { background: #2a7ae8; overflow-x: hidden; }
+#mundo { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; image-rendering: pixelated; display: block; }
+#recorrido { width: 1px; }
+
+/* HUD arriba, al estilo de los juegos de plataformas */
+.hud { position: fixed; top: 12px; left: 12px; right: 12px; z-index: 6; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; pointer-events: none; }
+.hud-caja {
+  background: var(--azul); border: 4px solid var(--oro); border-radius: 6px; padding: 6px 14px;
+  box-shadow: 0 0 0 3px var(--azul-borde), inset 0 0 0 3px var(--azul-luz), 0 6px 0 3px rgba(5, 10, 40, 0.5);
+}
+.hud-caja p { margin: 0; line-height: 1.35; color: #fff; text-shadow: 2px 2px 0 var(--azul-borde); font-size: 0.95rem; }
+.hud-caja span { color: #ffd54a; margin-right: 6px; }
+.hud-caja b { font-variant-numeric: tabular-nums; font-weight: 700; }
+.hud-salir {
+  pointer-events: auto; text-decoration: none; background: #c45a1c; color: #fff; border: 4px solid #5e2408; border-radius: 6px; padding: 6px 14px;
+  box-shadow: inset 0 3px 0 #f6a45c, 0 4px 0 #3a1404; font-weight: 700; text-shadow: 2px 2px 0 #4a1c06; font-size: 0.95rem;
+}
+
+/* Estaciones: paneles fijos que aparecen y desaparecen con el avance */
+.estacion { position: fixed; z-index: 5; right: 4vw; top: 15vh; width: min(560px, 56vw); opacity: 0; transform: translateX(40px); pointer-events: none; transition: none; }
+.estacion.ancha { width: min(820px, 62vw); }
+.estacion.activa { pointer-events: auto; }
+.estacion .panel { padding: 20px 22px; max-height: 68vh; overflow: auto; overscroll-behavior: auto; }
+.estacion h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 4px 0 12px; }
+.estacion h2 { margin: 0 0 12px; }
+.estacion .texto { color: #fff; margin: 12px 0 0; }
+.estacion .lista { margin: 0; padding-left: 20px; color: #fff; display: grid; gap: 8px; }
+.estacion .lista strong, .estacion .texto strong { color: #ffe27a; }
+.estacion .badge { display: inline-block; margin: 0; }
+.estacion .pista-scroll { margin: 16px 0 0; color: #ffe27a; animation: late 1.4s ease-in-out infinite; }
+@keyframes late { 50% { transform: translateY(4px); } }
+.estacion .acciones { margin-top: 18px; }
+.mini-rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mini-rejilla article { background: rgba(10, 18, 64, 0.7); border: 2px solid var(--oro); border-radius: 4px; padding: 12px; }
+.mini-rejilla h3 { margin: 0 0 6px; font-size: 1rem; color: #ffe27a; }
+.mini-rejilla p { margin: 0 0 8px; font-size: 0.85rem; color: #fff; }
+.mini-rejilla .tec { margin: 8px 0; }
+.mini-rejilla .btn { padding: 5px 14px; font-size: 0.9rem; }
+
+/* Barra de ruta abajo */
+.ruta { position: fixed; z-index: 6; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(420px, 70vw); height: 14px; pointer-events: none; }
+.ruta-linea { position: absolute; inset: 4px 0; background: var(--azul-borde); border: 2px solid var(--oro); border-radius: 2px; overflow: hidden; }
+.ruta-linea i { display: block; height: 100%; width: 0; background: #1fb5a8; }
+.ruta-punto { position: absolute; top: 0; left: calc(var(--p) * 1%); width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--oro); border: 3px solid var(--azul-borde); }
+
+.sin-js { position: fixed; inset: 40% 10% auto; z-index: 20; background: var(--azul); padding: 16px; border: 4px solid var(--oro); color: #fff; text-align: center; }
+
+@media (max-width: 700px) {
+  .estacion, .estacion.ancha { left: 3vw; right: 3vw; width: auto; top: 11vh; }
+  .estacion .panel { max-height: 54vh; padding: 14px; }
+  .mini-rejilla { grid-template-columns: 1fr; }
+  .hud-caja p { font-size: 0.8rem; }
+  .hud-salir { font-size: 0.8rem; padding: 4px 10px; }
+  .ruta { bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .estacion .pista-scroll { animation: none; } }

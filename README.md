@@ -26,3 +26,7 @@ El sitio se publica solo en **https://hgnebula.github.io** con GitHub Pages: cad
 ## Temas
 
 La página principal tiene dos temas: **retro** (estilo de 16 bits, por defecto) y **clásico** (vidrio oscuro). Se cambia con el enlace del pie y se recuerda en el navegador (`localStorage`, clave `tema`). El fondo retro se dibuja por código en `src/retro.js` (sin imágenes), con arte original; los estilos están en `src/retro.css` y todos van bajo `html.retro`.
+
+## Nivel (`nivel.html`)
+
+Versión interactiva del portafolio como un nivel de plataformas de 16 bits: el scroll avanza al personaje por un mundo con paralaje (el cielo pasa de día a noche), hay anillos que girar y recoger, enemigos que se aplastan saltando (espacio, ↑ o toque) y las secciones aparecen como estaciones del recorrido. El personaje y todos los sprites son **provisionales y originales** (dibujados por código en `src/nivel.js`). Pensado para cambiarlos por arte propio.
