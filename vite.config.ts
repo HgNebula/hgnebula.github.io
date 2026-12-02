@@ -11,6 +11,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         clasico: resolve(__dirname, 'clasico.html'),
+        nivel: resolve(__dirname, 'nivel.html'),
         stelario: resolve(__dirname, 'stelario.html'),
         fondo: resolve(__dirname, 'fondo.html'),
       },
