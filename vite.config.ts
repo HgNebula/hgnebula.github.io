@@ -10,8 +10,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        clasico: resolve(__dirname, 'clasico.html'),
         stelario: resolve(__dirname, 'stelario.html'),
-        nivel: resolve(__dirname, 'nivel.html'),
         fondo: resolve(__dirname, 'fondo.html'),
       },
     },
