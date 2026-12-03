@@ -31,9 +31,11 @@ La página `clasico.html` tiene dos temas: **retro** (estilo de 16 bits, por def
 
 ## Pueblo (`index.html`, página de inicio)
 
-El fondo es un canvas fijo (`src/pueblo/mundo.js`): un pueblo dibujado por código con piezas de Pixel Crawler, con ciclo de día y noche ligado al scroll, aldeanos, enemigos y un héroe que recorre el mapa solo. El contenido entra y sale con animaciones al hacer scroll (`src/pueblo/escena.js`) y la sección "Mi equipo" es un inventario con las tecnologías. La interfaz (marcos, botones, casillas y cursor) sale del pack Mana Soul GUI. Los assets están en `public/pueblo/`.
+El fondo es un canvas fijo (`src/pueblo/granja/`): una granja y un pueblo armados por código con estaciones del año, ciclo de día y noche, lluvia, tormenta y nieve, vecinos, animales y un modo jugar para caminar por el pueblo y entrar a mi casa. El reloj del pueblo y las cintas bajo el libro de «Mi equipo» cambian estación, hora y clima (`src/pueblo/reloj.js`). YO, la mascota (`src/pueblo/mascota.js` y `yo-dibujo.js`), está dibujada por código: sigue el cursor con la mirada, reacciona a caricias, se puede lanzar como una bola y saca fotos. La música de fondo es original y se toca en el navegador con Web Audio (`src/pueblo/musica.js`).
 
-Créditos: arte **Pixel Crawler** (Anokolisa, solo las piezas usadas; ver `public/pueblo/pack/Terms.txt`), interfaz **tiny RPG Mana Soul GUI** (tiopalada, CC0), logos de **Devicon** (MIT) y fuente **Pixelify Sans** (OFL).
+El código del pueblo se desarrolla en una carpeta local y se copia aquí con un script que pasa las rutas a las de producción y **solo copia del pack las imágenes que la página usa**.
+
+Créditos: arte **Tiny Farm RPG Asset Pack** de **Maeve Devs** (pack comprado; solo las piezas usadas, en `public/pueblo/farm/`). Su licencia **no permite redistribuir ni revender** esas imágenes, ni modificadas: no las reutilices fuera de este sitio. Interfaz **tiny RPG Mana Soul GUI** (tiopalada, CC0), logos de **Devicon** (MIT) y fuente **Pixelify Sans** (OFL).
 
 ## Nivel (`nivel.html`)
 

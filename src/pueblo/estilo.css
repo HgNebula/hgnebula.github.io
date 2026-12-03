@@ -6,7 +6,7 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:90px}
-body{margin:0;background:#1b2a1a;color:var(--crema);font:400 17px/1.55 'Pixelify','Courier New',monospace;-webkit-font-smoothing:none}
+body{overflow-x:clip;margin:0;background:#1b2a1a;color:var(--crema);font:400 17px/1.55 'Pixelify','Courier New',monospace;-webkit-font-smoothing:none}
 #mundo{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;z-index:-1}
 a{color:inherit}
 h1,h2,h3{font-weight:700;line-height:1.2;margin:0 0 .5em}
@@ -81,7 +81,7 @@ main{width:min(1100px,92vw);margin-inline:auto}
 .capturas figcaption{font-size:13px;opacity:.8;margin-top:4px}
 .pie{padding:0 0 18px;text-align:center;font-size:13px}
 .pie .marco{--borde:calc(14px * var(--u));border-image-width:var(--borde);display:inline-block;padding:0 4px}
-.pausa{position:fixed;z-index:20;right:14px;bottom:12px}
+.botones-fijos{position:fixed;z-index:20;right:14px;bottom:12px;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 
 @media (max-width:760px){
   :root{--u:1}
@@ -90,6 +90,8 @@ main{width:min(1100px,92vw);margin-inline:auto}
   .cab{justify-content:center}
   .marco{padding:0}
   .escena{padding-top:18vh}
+  .rejilla,.rejilla.dos{grid-template-columns:minmax(0,1fr)}
+  .marco{min-width:0}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.baja{animation:none}}
 
@@ -114,42 +116,223 @@ main{width:min(1100px,92vw);margin-inline:auto}
 .anima [data-anim][data-e="despues"]{transition-duration:.4s}
 @media (prefers-reduced-motion:reduce){.anima [data-anim]{transition:none;opacity:1!important;transform:none!important}}
 
-/* ---- pantalla de equipo ---- */
-.equipo{display:grid;grid-template-columns:minmax(210px,260px) 1fr;gap:18px;align-items:stretch;max-width:980px;margin-inline:auto;--slot:72px}
-.heroe-panel{text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.retrato{width:calc(48px * 3);height:calc(72px * 3);background:var(--retrato) center/100% 100% no-repeat;image-rendering:pixelated;display:grid;place-items:center;margin-bottom:8px}
-.retrato canvas{width:150px;height:150px;image-rendering:pixelated;margin-top:-10px}
-.heroe-panel h3{margin-bottom:.2em}
-.inv-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
-.inv{position:relative;width:calc(var(--slot) * 5);height:calc(var(--slot) * 2.5);flex:none}
-.casilla{
-  position:absolute;left:calc(var(--x) * var(--slot));top:calc(var(--f) * var(--slot) / 2);
-  width:var(--slot);height:var(--slot);padding:0;border:0;cursor:pointer;
-  background:var(--casilla, none) center/100% 100% no-repeat;image-rendering:pixelated;
-  font:700 calc(var(--slot) * .22)/1 'Pixelify',monospace;color:var(--crema);text-shadow:2px 2px 0 #000b;
-  display:grid;place-items:center;
+/* ---- pantalla de equipo (menú tipo RPG) ---- */
+.banner{
+  display:flex;align-items:center;gap:16px;max-width:980px;margin:0 auto 14px;height:calc(32px * var(--u));padding:0 calc(16px * var(--u));
+  border:0 solid transparent;border-width:0 calc(14px * var(--u));
+  border-image:var(--banner, none) 0 14 0 14 fill / 0 calc(14px * var(--u)) 0 calc(14px * var(--u)) stretch;image-rendering:pixelated;
+  font-size:clamp(20px,3vw,30px);font-weight:700;color:#fff;line-height:1;
+  text-shadow:2px 0 #3a2150,-2px 0 #3a2150,0 2px #3a2150,0 -2px #3a2150,2px 2px #3a2150,-2px -2px #3a2150,2px -2px #3a2150,-2px 2px #3a2150;
 }
-.casilla span{display:block;transition:transform .15s}
+.banner small{font-size:.5em;font-weight:400;letter-spacing:.03em;margin-left:auto;text-align:right;color:#6a4624;text-shadow:none}
+html:not(.gui-lista) .banner{background:#e9d3a0;border:3px solid var(--oro);color:#3a2150;text-shadow:none}
+.equipo{max-width:980px;margin-inline:auto;--slot:64px;--bd:calc(12px * var(--u));--borde:calc(18px * var(--u));border-image-width:var(--borde);padding:0 2px}
+.eq-cols{display:flex;gap:12px;justify-content:center;align-items:stretch;flex-wrap:wrap}
+.panel-e,.panel-b{position:relative;border:var(--bd) solid transparent;image-rendering:pixelated;padding:0}
+.panel-e{border-image:var(--panel-e, none) 24 fill / var(--bd) stretch}
+.panel-b{border-image:var(--panel-b, none) 24 fill / var(--bd) stretch}
+html:not(.gui-lista) .panel-e{background:#5f7f9e}html:not(.gui-lista) .panel-b{background:#4a2255}
+.eq-izq{width:calc(var(--slot) * 6 + 2 * var(--bd));height:calc(332px + 2 * var(--bd))}
+.eq-der{width:calc(var(--slot) * 5 + 2 * var(--bd) + 36px);display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 14px 12px}
+.yo-ancla{position:absolute;left:50%;top:-20px;width:160px;height:240px;margin-left:-80px;pointer-events:none}
+.eq-nombre{position:absolute;left:0;right:0;top:214px;text-align:center;line-height:1.15;text-shadow:2px 2px 0 #0007}
+.eq-nombre b{display:block;font-size:19px;color:#fff}
+.eq-nombre span{font-size:13px;color:#e9f3ff}
+.eq-flechas{position:absolute;left:0;right:0;top:272px;display:flex;justify-content:center;align-items:center;gap:14px}
+.flecha{border:0;padding:0;background:none center/100% 100% no-repeat;image-rendering:pixelated;cursor:var(--cur-h,pointer) 4 4,pointer;transition:transform .08s}
+.flecha.izq,.flecha.der{width:calc(21px * 2);height:calc(14px * 2)}
+.flecha.arr,.flecha.aba{width:calc(14px * 2);height:calc(21px * 2)}
+.flecha.izq{background-image:var(--fl-izq)}.flecha.der{background-image:var(--fl-der)}.flecha.arr{background-image:var(--fl-arr)}.flecha.aba{background-image:var(--fl-aba)}
+.flecha.izq:hover,.flecha.izq.sel{background-image:var(--fl-izq-h)}.flecha.der:hover,.flecha.der.sel{background-image:var(--fl-der-h)}
+.flecha.arr:hover,.flecha.arr.sel{background-image:var(--fl-arr-h)}.flecha.aba:hover,.flecha.aba.sel{background-image:var(--fl-aba-h)}
+.flecha.izq:active{background-image:var(--fl-izq-p)}.flecha.der:active{background-image:var(--fl-der-p)}.flecha.arr:active{background-image:var(--fl-arr-p)}.flecha.aba:active{background-image:var(--fl-aba-p)}
+.flecha:focus-visible{outline:3px dashed var(--oro);outline-offset:3px}
+.eq-titulo{margin:2px 0 0;align-self:flex-start;font-size:19px;font-weight:700;color:#fff;text-shadow:2px 2px 0 #0007}
+.inv{position:relative;width:calc(var(--slot) * 5);height:calc(var(--slot) * 2);flex:none;margin:2px 0}
+.casilla{
+  position:absolute;left:calc(var(--x) * var(--slot));top:calc(var(--y) * var(--slot));
+  width:var(--slot);height:var(--slot);padding:0;border:0;cursor:pointer;
+  background:var(--casilla, none) center/100% 100% no-repeat;image-rendering:pixelated;display:grid;place-items:center;
+}
 .casilla:hover,.casilla:focus-visible{background-image:var(--casilla-h, none);outline:0;z-index:2}
-.casilla:hover span,.casilla:focus-visible span{transform:translateY(-2px) scale(1.12)}
-.casilla.sel{background-image:var(--casilla-s, none);color:var(--oro);z-index:1}
+.casilla.sel{background-image:var(--casilla-s, none);z-index:1}
 .casilla.vacia{cursor:default;opacity:.55}
-.detalle{min-height:68px;text-align:center;display:flex;flex-direction:column;gap:2px;max-width:420px}
+.casilla img{width:54%;height:54%;object-fit:contain;transition:transform .15s;pointer-events:none;filter:drop-shadow(1px 0 0 #f4ecd0) drop-shadow(-1px 0 0 #f4ecd0) drop-shadow(0 1px 0 #f4ecd0) drop-shadow(0 -1px 0 #f4ecd0) drop-shadow(2px 2px 0 #0008)}
+.casilla:hover img,.casilla:focus-visible img{transform:translateY(-2px) scale(1.15)}
+.casilla.sel img{transform:scale(1.1)}
+.detalle{min-height:78px;width:100%;text-align:center;display:flex;flex-direction:column;gap:2px;justify-content:center;text-shadow:2px 2px 0 #0007}
 .detalle b{color:var(--oro);font-size:19px}
 .detalle small{font-size:13px;color:#9fe4c0;font-weight:400}
 .detalle span{font-size:15px}
+.boton.morado{--btn:var(--btn-b);--btn-h:var(--btn-b-h);--btn-p:var(--btn-b-p);align-self:flex-end;margin-top:2px}
 @media (max-width:760px){
-  .equipo{grid-template-columns:1fr;--slot:56px}
-  .retrato{width:96px;height:144px}.retrato canvas{width:100px;height:100px}
+  .equipo{--slot:48px}
+  .eq-cols{flex-direction:column;align-items:center}
+  .eq-der{width:calc(var(--slot) * 5 + 2 * var(--bd) + 20px);padding:4px 8px 10px}
 }
 
-.casilla img{width:46%;height:46%;object-fit:contain;transition:transform .15s;filter:drop-shadow(2px 2px 0 #0009);pointer-events:none}
-.casilla:hover img,.casilla:focus-visible img{transform:translateY(-2px) scale(1.15)}
-.casilla.sel img{transform:scale(1.1)}
-.casilla img{width:54%;height:54%;filter:drop-shadow(0 0 0 #fff) drop-shadow(1px 0 0 #f4ecd0) drop-shadow(-1px 0 0 #f4ecd0) drop-shadow(0 1px 0 #f4ecd0) drop-shadow(0 -1px 0 #f4ecd0) drop-shadow(2px 2px 0 #0008)}
+/* ---- cursor: mano del HUD del Farm RPG ---- */
+html.gui-lista,html.gui-lista body{cursor:var(--cursor,auto)}
+html.gui-lista a,html.gui-lista button,html.gui-lista .boton,html.gui-lista .casilla:not(.vacia),html.gui-lista .flecha,html.gui-lista .yo canvas{cursor:var(--cursor-h,pointer)}
+html.gui-lista a:active,html.gui-lista button:active,html.gui-lista .boton:active{cursor:var(--cursor-p,pointer)}
+html.gui-lista .casilla.vacia{cursor:var(--cursor,auto)}
 
-/* ---- cursor de pluma del pack ---- */
-html.gui-lista,html.gui-lista body{cursor:var(--cur) 4 4,auto}
-html.gui-lista a,html.gui-lista button,html.gui-lista .boton,html.gui-lista .casilla:not(.vacia){cursor:var(--cur-h) 4 4,pointer}
-html.gui-lista a:active,html.gui-lista button:active,html.gui-lista .boton:active{cursor:var(--cur-p) 4 4,pointer}
-html.gui-lista .casilla.vacia{cursor:var(--cur) 4 4,auto}
+
+/* ---- mascota «Yo»: se mueve con JS (transform) entre el marco del equipo y la esquina ---- */
+.yo{position:fixed;z-index:15;left:0;top:0;pointer-events:none;visibility:hidden;will-change:transform}
+.yo[hidden]{display:none}
+.yo canvas{display:block;width:120px;height:180px;image-rendering:pixelated;touch-action:none;user-select:none;-webkit-user-drag:none;pointer-events:auto;cursor:var(--cur-h,pointer) 4 4,pointer}
+.yo.viaja canvas{pointer-events:none;cursor:inherit}
+.yo.viaja .burbuja{opacity:0}
+/* globo de la mascota: cuadro de diálogo festoneado del Farm RPG (papel crema, tinta café) con su colita */
+.burbuja.marco{position:absolute;left:calc(100% - 4px);bottom:calc(100% - 96px);width:max-content;max-width:min(300px,62vw);font-size:15px;line-height:1.35;color:#4a2a1c;text-shadow:none;
+  border:calc(16px * var(--u)) solid transparent;border-image:var(--dialogo, none) 16 fill / calc(16px * var(--u)) stretch;background:none;padding:0 2px;
+  opacity:0;transform:translateY(8px) scale(.9);transform-origin:left bottom;transition:opacity .2s,transform .25s cubic-bezier(.2,.9,.3,1.3);pointer-events:none}
+.burbuja.ver{opacity:1;transform:none}
+.burbuja.zzz{font-size:20px;color:var(--oro)}
+@media (min-width:761px) and (min-height:800px){.burbuja.marco{bottom:calc(100% - 110px);left:calc(100% - 22px);max-width:340px}}
+@media (max-width:760px){.burbuja.marco{max-width:60vw;font-size:14px}}
+@media (prefers-reduced-motion:reduce){.burbuja.marco{transition:none}}
+
+html.gui-lista .burbuja.marco::after{content:'';position:absolute;left:calc(6px * var(--u));bottom:calc(-16px * var(--u) - 7px * var(--u));width:calc(10px * var(--u));height:calc(8px * var(--u));background:var(--cola) 0 0/100% 100%;image-rendering:pixelated}
+html:not(.gui-lista) .burbuja.marco{background:#f6dfb3;border:3px solid #6b3a22;padding:8px}
+.burbuja.zzz{color:#a05a1c}
+
+/* ---- modo jugar ---- */
+html.jugando main,html.jugando .cab nav,html.jugando .pie,html.jugando #yo,html.jugando .botones-fijos{display:none!important}
+html.jugando{overflow:hidden}
+html.jugando body{overflow:hidden;height:100vh}
+.hud{position:fixed;inset:0;z-index:30;pointer-events:none;font-size:15px}
+.hud>*{pointer-events:auto}
+.hud[hidden]{display:none}
+.hud-arriba{position:absolute;top:12px;right:14px;display:flex;gap:8px;align-items:center}
+.ayuda{margin:0;color:#4a2a1c;text-shadow:none;border:calc(16px * var(--u,2) / 2) solid transparent;border-image:var(--dialogo-liso, none) 16 fill / 16px stretch;padding:0 6px;font-size:14px;max-width:46vw}
+.ayuda b{color:#a0461c}
+.aviso{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);min-width:220px;max-width:min(520px,90vw);text-align:center;color:#4a2a1c;text-shadow:none;
+  border:24px solid transparent;border-image:var(--dialogo, none) 16 fill / 24px stretch;padding:0 6px;display:flex;flex-direction:column;gap:2px;animation:sube .2s ease-out}
+.aviso b{font-size:17px;color:#a0461c}.aviso span{font-size:15px}
+.aviso[hidden]{display:none}
+@keyframes sube{from{transform:translate(-50%,10px);opacity:0}}
+.libro{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(780px,94vw);max-height:84vh;display:flex;flex-direction:column;color:#4a2a1c;text-shadow:none;
+  border:36px solid transparent;border-image:var(--papel, none) 16 fill / 36px stretch;image-rendering:pixelated;animation:abre .22s cubic-bezier(.2,.9,.3,1.2)}
+.libro[hidden]{display:none}
+@keyframes abre{from{transform:translate(-50%,-46%) scale(.94);opacity:0}}
+.libro h2{margin:-8px 40px 10px 0;font-size:24px;color:#a0461c}
+.libro .cerrar{position:absolute;top:-14px;right:-14px;width:34px;height:34px;border:3px solid #6b3a22;background:#f6dfb3;color:#6b3a22;font:700 18px/1 'Pixelify',monospace;cursor:pointer}
+.libro .cerrar:hover,.libro .cerrar:focus-visible{background:#ffd75e;outline:0}
+.libro-c{overflow:auto;overflow-x:hidden;padding-right:6px;scrollbar-color:#a0461c #f0d6a8}
+.libro-c h3{color:#7a3418}
+.libro-c .etiqueta{color:#2f7a58}
+.libro-c .tec li{background:#fff3d6;border-color:#c48a4a;color:#7a3418}
+.libro-c .capturas img{border-color:#6b3a22}
+.libro-c a:not(.boton){color:#7a3418}
+.libro-c .menu{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.libro-c .menu article{border-bottom:2px dashed #c48a4a;padding-bottom:10px}
+.pad{display:none;position:absolute;left:14px;bottom:18px;width:150px;height:150px}
+.pad button{position:absolute;width:50px;height:50px;border:3px solid #6b3a22;background:#f6dfb3cc;color:#6b3a22;font:700 18px/1 'Pixelify',monospace;touch-action:none;user-select:none}
+.pad button:active{background:#ffd75e}
+.p-arr{left:50px;top:0}.p-izq{left:0;top:50px}.p-der{left:100px;top:50px}.p-aba{left:50px;top:100px}
+.pad .p-a{position:fixed;left:auto;right:22px;bottom:34px;width:64px;height:64px;border-radius:50%;font-size:24px}
+@media (pointer:coarse){.pad{display:block}.solo-teclado{display:none}.aviso{bottom:180px}}
+@media (max-width:760px){.libro{border-width:24px;border-image-width:24px}.libro h2{font-size:20px}.hud-arriba{left:10px;right:10px;justify-content:space-between}.ayuda{max-width:none}}
+.libro-c img,.libro-c video{max-width:100%;height:auto}.libro-c .proyecto{margin:0}.libro-c>*{min-width:0;max-width:100%}
+.libro-c .capturas .ancha{flex:1 1 100%;min-width:0}
+
+/* ---- «Mi equipo» como libro del inventario: personaje a la izquierda, tecnologías a la derecha ---- */
+.equipo{max-width:none;--k:3;padding:0}
+.libro-eq{position:relative;z-index:2;gap:0;flex-wrap:nowrap;filter:drop-shadow(0 10px 0 #0004)}
+.hoja{position:relative;border-style:solid;border-color:transparent;image-rendering:pixelated;background:none;padding:0}
+/* bordes (px del pack): hoja izquierda 18 arriba · 6 lomo · 22 abajo · 22 fuera; la derecha, al revés */
+.hoja-i{border-width:calc(18px * var(--k)) calc(6px * var(--k)) calc(22px * var(--k)) calc(22px * var(--k));border-image:var(--libro-i, none) 18 6 22 22 fill / calc(18px * var(--k)) calc(6px * var(--k)) calc(22px * var(--k)) calc(22px * var(--k)) stretch}
+.hoja-d{border-width:calc(18px * var(--k)) calc(22px * var(--k)) calc(22px * var(--k)) calc(6px * var(--k));border-image:var(--libro-d, none) 18 22 22 6 fill / calc(18px * var(--k)) calc(22px * var(--k)) calc(22px * var(--k)) calc(6px * var(--k)) stretch}
+html:not(.gui-lista) .hoja{background:#f7dbc6;border-color:#4a2123}
+.hoja-i.eq-izq{width:calc(var(--slot) * 6 + 28px * var(--k));height:calc(340px + 40px * var(--k))}
+.hoja-d.eq-der{width:calc(var(--slot) * 5 + 28px * var(--k) + 72px);height:calc(340px + 40px * var(--k));padding:0 6px 0 14px;gap:6px;justify-content:flex-start}
+.hoja .eq-nombre{text-shadow:none}.hoja .eq-nombre b{color:#4a2123}.hoja .eq-nombre span{color:#994e4a}
+.hoja .yo-ancla{top:-14px}
+.hoja .eq-titulo{color:#4a2123;text-shadow:none;border-bottom:2px dashed #d9a88a;width:100%;padding-bottom:4px}
+.hoja .detalle{text-shadow:none;min-height:86px}.hoja .detalle b{color:#ae4924}.hoja .detalle small{color:#2f7a58}.hoja .detalle span{color:#4a2123}
+.hoja-i::after{content:'';position:absolute;left:50%;bottom:58px;width:140px;height:14px;margin-left:-70px;border-radius:50%;background:#99604a33;pointer-events:none}
+.eq-pie{margin-top:auto;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.eq-pie .boton.morado{align-self:auto;margin:0;white-space:nowrap}
+.eq-pie .red::before{width:34px;height:34px}
+
+/* cintas colgando bajo el libro (Extras del inventario): la elegida baja un poco más */
+.cintas{position:relative;z-index:1;display:flex;justify-content:center;gap:clamp(14px,3vw,40px);margin-top:calc(-8px * var(--k, 3));flex-wrap:wrap}
+.c-grupo{display:flex;flex-direction:column;align-items:center}
+.c-fila{display:flex;gap:6px}
+.c-nombre{margin-top:16px;font-size:15px;font-weight:700;color:var(--crema);text-shadow:2px 2px 0 #000b}
+.cinta-c{width:54px;height:75px;padding:0;border:0;background:var(--fondo) center/100% 100% no-repeat;image-rendering:pixelated;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;
+  transform:translateY(-10px);transition:transform .18s cubic-bezier(.2,.9,.3,1.3),filter .15s;filter:brightness(.8) saturate(.75)}
+.cinta-c img{width:28px;height:28px;image-rendering:pixelated;pointer-events:none}
+.cinta-c:hover,.cinta-c:focus-visible{transform:translateY(-8px);filter:none;outline:0}
+.cinta-c[aria-pressed="true"]{transform:translateY(10px);filter:drop-shadow(0 3px 0 #0006)}
+.cinta-c:focus-visible{outline:3px dashed var(--oro);outline-offset:2px}
+
+/* ---- botones de redes (logos del pack) ---- */
+.redes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.red{display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:inherit}
+.red::before{content:'';width:40px;height:40px;flex:none;background:var(--ic) 0 0/100% 100% no-repeat;image-rendering:pixelated;filter:var(--tono,none);transition:transform .1s}
+.red:hover::before,.red:focus-visible::before{transform:translateY(-2px)}
+.red:active::before{background-image:var(--ic-p);transform:none}
+.red:focus-visible{outline:3px dashed var(--oro);outline-offset:3px}
+html:not(.gui-lista) .red::before{display:none}
+.redes:not(.con-texto) .red span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.redes.con-texto{justify-content:center;gap:10px 22px;margin:18px 0 6px}
+.redes.con-texto .red::before{width:48px;height:48px}
+.redes.con-texto .red span{font-weight:700;font-size:17px}
+.libro-c .redes.con-texto .red span{color:#4a2123}
+
+/* ---- reloj del pueblo (esfera + panel del Farm RPG) ---- */
+.reloj{--k:2.5;position:relative;flex:none;margin:0 auto 0 calc(12px * var(--k));width:calc(60px * var(--k));height:calc(28px * var(--k));background:var(--panel) 0 0/100% 100% no-repeat;image-rendering:pixelated;text-decoration:none;color:#4a2123;transition:transform .15s}
+.reloj[hidden]{display:none}
+.reloj:hover{transform:translateY(-2px)}
+.reloj .esfera{position:absolute;left:calc(-10px * var(--k));top:calc(-2px * var(--k));width:calc(32px * var(--k));height:calc(32px * var(--k));image-rendering:pixelated}
+.reloj .r-hora,.reloj .r-dia{position:absolute;left:calc(25px * var(--k));width:calc(33px * var(--k));display:flex;align-items:center;justify-content:center;gap:2px;white-space:nowrap;font-weight:700;line-height:1}
+.reloj .r-hora{top:calc(4px * var(--k));height:calc(9px * var(--k));font-size:20px}
+.reloj .r-dia{top:calc(16px * var(--k));height:calc(9px * var(--k));font-size:12px}
+.reloj .r-ic{width:20px;height:20px;flex:none;background:center/100% 100% no-repeat;image-rendering:pixelated}
+.reloj .r-hora{font-size:19px}.reloj .r-dia{font-size:12px}.reloj .r-ic{width:16px;height:16px}
+@media (max-width:1180px){.reloj{--k:2}.reloj .r-hora{font-size:15px}.reloj .r-dia{font-size:10px}.reloj .r-ic{width:13px;height:13px}}
+@media (max-width:1060px){.reloj .r-dia b{display:none}}
+@media (max-width:760px){
+  .reloj{margin:0 0 0 22px}
+  .equipo{--k:2;--slot:46px}
+  .libro-eq{flex-direction:column;align-items:center;filter:none}
+  .hoja-i.eq-izq,.hoja-d.eq-der{width:min(100%,calc(var(--slot) * 6 + 28px * var(--k)))}
+  .hoja-d.eq-der{height:auto;padding:0 4px 6px 10px}
+  .hoja-i.eq-izq{height:calc(330px + 40px * var(--k))}
+  .cinta-c{width:40px;height:56px;padding-bottom:14px}.cinta-c img{width:24px;height:24px}
+  .eq-pie{flex-wrap:wrap;justify-content:center}
+}
+
+/* ---- la foto real que enseña la mascota (marco de teléfono + papel del Farm RPG) ---- */
+.foto-yo{--w:190px;position:fixed;z-index:30;margin:0;width:var(--w);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:auto;
+  opacity:0;transform:translate(var(--ox,0),var(--oy,0)) scale(.12) rotate(-14deg);transform-origin:0 0;transition:opacity .25s,transform .5s cubic-bezier(.2,.9,.3,1.25)}
+.foto-yo[hidden]{display:none}
+.foto-yo.ver{opacity:1;transform:rotate(-3deg)}
+.fy-movil{width:100%;aspect-ratio:405/900;padding:7px;border-radius:20px;background:#1d1d22;box-shadow:0 0 0 3px #41503a,6px 8px 0 #0006;position:relative}
+.fy-movil::before{content:'';position:absolute;top:11px;left:50%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#0b0b0e;z-index:1}
+.fy-movil img{display:block;width:100%;height:100%;object-fit:cover;border-radius:14px;image-rendering:auto}
+.foto-yo figcaption{font-size:15px;line-height:1.3;text-align:center;color:#4a2a1c;text-shadow:none;width:calc(100% + 40px);
+  border:calc(12px * var(--u)) solid transparent;border-image:var(--dialogo, none) 16 fill / calc(12px * var(--u)) stretch;image-rendering:pixelated;padding:0 2px}
+html:not(.gui-lista) .foto-yo figcaption{background:#f6dfb3;border:3px solid #6b3a22;padding:6px}
+.foto-yo figcaption b{color:#ae4924}
+.fy-cerrar{position:absolute;top:-12px;right:-12px;width:30px;height:30px;border:3px solid #6b3a22;background:#f6dfb3;color:#6b3a22;font:700 15px/1 'Pixelify',monospace;z-index:2}
+.fy-cerrar:hover,.fy-cerrar:focus-visible{background:#ffd75e;outline:0}
+.destello{position:fixed;inset:0;z-index:29;background:#fff;opacity:0;pointer-events:none}
+.destello.va{animation:destello .45s ease-out}
+@keyframes destello{0%{opacity:0}12%{opacity:.85}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.foto-yo{transition:opacity .2s;transform:none}.foto-yo.ver{transform:none}}
+
+/* ---- botón de música (nota del HUD) ---- */
+.boton .ic-musica{display:inline-block;width:20px;height:20px;margin:0 6px -4px 0;background:var(--ic-musica-no) center/100% 100% no-repeat;image-rendering:pixelated}
+.boton[aria-pressed="true"] .ic-musica{background-image:var(--ic-musica);animation:late .5s ease-in-out infinite alternate}
+@keyframes late{to{transform:translateY(-2px) rotate(-8deg)}}
+@media (prefers-reduced-motion:reduce){.boton[aria-pressed="true"] .ic-musica{animation:none}}
+.hud-arriba{gap:6px}
+
+/* ---- globito que sale al acariciar a la mascota (hoja de emojis del Farm RPG) ---- */
+.yo .reaccion{position:absolute;width:48px;height:48px;image-rendering:pixelated;pointer-events:none;transform:translate(-50%,0);animation:reaccion 1.5s cubic-bezier(.2,.9,.3,1.2) forwards}
+@keyframes reaccion{0%{opacity:0;transform:translate(-50%,10px) scale(.3)}15%{opacity:1;transform:translate(-50%,-14px) scale(1.15)}25%{transform:translate(-50%,-10px) scale(1)}80%{opacity:1;transform:translate(-50%,-30px)}100%{opacity:0;transform:translate(-50%,-44px)}}
+@media (prefers-reduced-motion:reduce){.yo .reaccion{animation-duration:1.2s}}

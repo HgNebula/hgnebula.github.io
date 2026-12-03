@@ -1,0 +1,191 @@
+// Interior de la casa de la granja (Farm RPG - Tiny Asset Pack): cuatro cuartos armados con losetas y muebles del paquete.
+// Exporta el plano, el lienzo pintado y la lista de muebles (con su huella para chocar) y de puntos para interactuar.
+import { lienzo, datos, T } from './teselas.js'
+const enc = (s) => s.replace(/,/g, '').split('/').map(encodeURIComponent).join('/')
+const PACK = '/pueblo/farm/'
+const cargar = (u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = PACK + enc(u) })
+const IN = 'Objects/Interior/'
+const HOJAS = {
+  casa: 'Tileset/Tileset House.png', p1: IN + 'Part 1 copiar.png', p2: IN + 'Part 2 copiar.png', p11: IN + 'Part 11 copiar.png', otros: IN + 'Others.png',
+  cortinas: IN + 'Doors, windows and curtains.png', sillas: IN + 'Chairs.png', comodas: IN + 'Dressers.png', mesas: IN + 'Tables and desks.png', ropero: IN + 'Closet.png',
+  sofas: IN + 'Sofa and armchair.png', chimenea: IN + 'Fireplace.png', camas: IN + 'Beds.png', gatos: IN + 'cats furniture.png', navidad: IN + 'Xmas.png',
+  olla: 'Objects/Work Benches/Kitchen pot.png', vela: IN + 'candle.png', cocina: IN + 'Part 9 copiar.png', tablon: 'Objects/Exterior/Notice Boards.png',
+}
+
+// ============ plano (36 × 25 losetas) ============
+// # pared vista desde arriba · letras minúsculas = cara de la pared del cuarto · mayúsculas = piso del cuarto
+// K cocina, E estudio, S sala, D dormitorio, P pasillo/puertas
+export const PLANO = [
+  '####################################',
+  '#kkkkkkkkkkkkkkk#eeeeeeeeeeeeeeeeee#',
+  '#kkkkkkkkkkkkkkk#eeeeeeeeeeeeeeeeee#',
+  '#kkkkkkkkkkkkkkk#eeeeeeeeeeeeeeeeee#',
+  '#KKKKKKKKKKKKKKK#EEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKK#EEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKK#EEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKK#EEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKKPEEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKKPEEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKK#EEEEEEEEEEEEEEEEEE#',
+  '#KKKKKKKKKKKKKKK#EEEEEEEEEEEEEEEEEE#',
+  '#######PP###############PP#########',
+  '#sssssssPPssssss#dddddddPPddddddddd#',
+  '#sssssssPPssssss#dddddddPPddddddddd#',
+  '#sssssssPPssssss#dddddddPPddddddddd#',
+  '#SSSSSSSSSSSSSSS#DDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSS#DDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSSPDDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSSPDDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSS#DDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSS#DDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSS#DDDDDDDDDDDDDDDDDD#',
+  '#SSSSSSSSSSSSSSS#DDDDDDDDDDDDDDDDDD#',
+  '#######PP###########################',
+].map((f) => f.padEnd(36, '#'))
+export const AN = 36, AL = PLANO.length
+const celda = (x, y) => PLANO[y]?.[x] ?? '#'
+const esPared = (c) => c === '#'
+const esCara = (c) => c >= 'a' && c <= 'z'
+export const ENTRADA = { x: 8 * T, y: 24 * T - 6 } // al cruzar la puerta de abajo se sale al pueblo
+
+// estilo de cada cuarto: piso (losetas de la hoja de la casa, se alternan) y papel tapiz (columna base del grupo de 4 y filas de la pared)
+const ESTILO = {
+  k: { piso: [[23, 0], [24, 0]], ajedrez: true, pared: 25, filas: [10, 11, 23] },
+  e: { piso: [[19, 0], [20, 0], [21, 0], [22, 0]], pared: 37, filas: [10, 11, 23] },
+  s: { piso: [[17, 0]], pared: 1, filas: [10, 11, 23] },
+  d: { piso: [[25, 0], [26, 0]], ajedrez: true, pared: 29, filas: [16, 17, 23] },
+}
+const cuartoDe = (c) => (c === 'P' ? null : c.toLowerCase())
+
+// ============ muebles ============
+// [hoja, x, y, ancho, alto] en píxeles de la hoja; se colocan con su base (abajo al centro) en la loseta (tx, ty) del plano
+// opciones: pared (va colgado, sin choque) · suelo (alfombra, se dibuja primero) · huella [ancho, alto] en losetas para chocar
+const M = (hoja, r, tx, ty, op = {}) => ({ hoja, r, tx, ty, ...op })
+const MUEBLES = [
+  // ----- cocina (servicios) -----
+  M('cocina', [0, 72, 96, 40], 4, 5.6, { huella: [6, 2] }), // mesones con lavaplatos y cajones
+  M('cocina', [128, 16, 16, 32], 7.6, 5.4, { caja: true, huella: [1, 1] }), M('cocina', [128, 93, 16, 19], 8.7, 5.4, { huella: [1, 1] }),
+  M('olla', [32, 0, 32, 32], 14.2, 5.6, { caja: true, huella: [2, 1], anima: [32, 4] }),
+  M('mesas', [224, 225, 63, 30], 8, 9.4, { huella: [4, 1] }), M('p11', [84, 117, 70, 40], 8, 10.9, { suelo: true }),
+  M('sillas', [128, 0, 16, 32], 6.5, 8.3, { caja: true }), M('sillas', [128, 0, 16, 32], 9.5, 8.3, { caja: true }),
+  M('sillas', [144, 0, 16, 32], 6.5, 10.6, { caja: true }), M('sillas', [144, 0, 16, 32], 9.5, 10.6, { caja: true }),
+  M('p1', [210, 115, 12, 13], 7.3, 8.9, { z: 0.6 }), M('p1', [241, 115, 13, 13], 8.9, 8.9, { z: 0.6 }),
+  M('p1', [196, 11, 9, 21], 11.4, 5.2, { huella: [1, 1] }), M('p1', [180, 14, 9, 18], 12, 5.2, {}),
+  M('p1', [37, 0, 20, 16], 13.5, 2.5, { pared: true }), M('p1', [161, 2, 13, 13], 8.5, 2.3, { pared: true }),
+  M('p1', [96, 154, 48, 21], 14, 11.7, { huella: [2, 1] }), M('p1', [1, 160, 11, 16], 1.6, 11.7, { huella: [1, 1] }),
+  // ----- estudio (proyectos) -----
+  M('otros', [1, 46, 30, 34], 18.1, 4.9, { huella: [2, 1] }),
+  M('mesas', [136, 200, 51, 20], 21.3, 5.5, { huella: [3, 1] }), M('p2', [199, 73, 48, 22], 21.3, 5.0, { z: 0.6 }),
+  M('mesas', [136, 200, 51, 20], 26, 5.5, { huella: [3, 1] }), M('p2', [69, 72, 20, 16], 26, 4.75, { z: 0.8 }), M('p2', [69, 89, 16, 6], 26, 5.2, { z: 0.8 }),
+  M('mesas', [136, 200, 51, 20], 30.7, 5.5, { huella: [3, 1] }), M('p2', [69, 72, 20, 16], 30.7, 4.75, { z: 0.8 }), M('p2', [69, 89, 16, 6], 30.7, 5.2, { z: 0.8 }),
+  M('sillas', [16, 32, 16, 32], 21.3, 6.7, { caja: true }), M('sillas', [16, 64, 16, 32], 26, 6.7, { caja: true }), M('sillas', [80, 64, 16, 32], 30.7, 6.7, { caja: true }),
+  M('mesas', [136, 200, 51, 20], 26, 10.3, { huella: [3, 1] }), M('p2', [69, 72, 20, 16], 26, 9.55, { z: 0.8 }), M('p2', [69, 89, 16, 6], 26, 10, { z: 0.8 }),
+  M('sillas', [16, 0, 16, 32], 26, 11.6, { caja: true }),
+  M('p2', [0, 96, 16, 48], 33.6, 5.6, { huella: [1, 1] }), M('p2', [20, 96, 7, 16], 23.3, 5.2, { z: 0.6 }),
+  M('tablon', [1, 5, 30, 27], 24, 3.4, { pared: true }), M('p1', [18, 17, 12, 15], 20.5, 2.6, { pared: true }), M('p1', [161, 2, 13, 13], 34, 2.4, { pared: true }),
+  M('p11', [4, 165, 70, 40], 26, 9.4, { suelo: true }),
+  M('sofas', [162, 11, 29, 20], 19.4, 11.7, { huella: [2, 1] }), M('p1', [1, 160, 11, 16], 34, 11.7, { huella: [1, 1] }), M('p1', [65, 158, 14, 17], 21.4, 11.7, { huella: [1, 1] }),
+  // ----- sala (sobre mí + contacto) -----
+  M('chimenea', [34, 6, 28, 42], 4, 16.4, { huella: [2, 1] }), M('p1', [81, 42, 11, 22], 1.6, 16.6, { huella: [1, 1] }),
+  M('p1', [145, 3, 13, 29], 6.6, 16.4, { huella: [1, 1] }),
+  M('otros', [39, 45, 34, 35], 11, 16.5, { huella: [2, 1] }), M('otros', [34, 91, 29, 20], 14, 16.6, { huella: [2, 1] }),
+  M('p1', [7, 128, 33, 16], 4, 13.6, { pared: true, }),
+  M('p11', [4, 117, 70, 40], 6.5, 21.4, { suelo: true }),
+  M('sofas', [2, 11, 29, 20], 6.5, 19.3, { huella: [2, 1] }), M('p1', [183, 100, 18, 12], 6.5, 21, { huella: [1, 1] }),
+  M('sofas', [136, 107, 17, 20], 3.4, 21.6, { huella: [1, 1] }), M('sofas', [136, 107, 17, 20], 9.6, 21.6, { huella: [1, 1] }),
+  M('p1', [115, 123, 9, 21], 15.3, 18, {}),
+  M('comodas', [2, 98, 27, 12], 14, 21.6, { huella: [2, 1] }), M('p1', [179, 53, 12, 11], 13.6, 21.2, { z: 0.6 }), M('p1', [244, 85, 9, 11], 14.5, 21.2, { z: 0.6 }),
+  M('p1', [96, 154, 48, 21], 2.5, 23.7, { huella: [2, 1] }), M('p1', [1, 160, 11, 16], 14.8, 23.7, { huella: [1, 1] }),
+  M('p11', [167, 136, 33, 18], 8, 23.9, { suelo: true }), // tapete de la entrada
+  // ----- dormitorio (tecnologías) -----
+  M('ropero', [32, 304, 32, 32], 18.6, 16.9, { caja: true, huella: [2, 1] }), M('ropero', [64, 304, 48, 32], 21.6, 16.9, { caja: true, huella: [3, 1] }),
+  M('mesas', [136, 200, 51, 20], 28, 16.9, { huella: [3, 1] }), M('p2', [4, 10, 24, 20], 28, 16.4, { z: 0.6 }),
+  M('camas', [7, 269, 33, 34], 31.6, 18.6, { huella: [2, 2] }), M('p1', [152, 74, 17, 22], 31.6, 18.2, { z: 0.6 }),
+  M('comodas', [34, 98, 27, 12], 33.9, 16.9, { huella: [1, 1] }), M('p1', [66, 3, 11, 12], 33.9, 16.4, { z: 0.6 }),
+  M('p11', [84, 165, 70, 40], 28, 22, { suelo: true }), M('mesas', [6, 230, 22, 20], 28, 21, { huella: [1, 1] }), M('p1', [65, 158, 14, 17], 28, 20.4, { z: 0.7 }),
+  M('gatos', [4, 1, 22, 31], 18.2, 23.7, { huella: [1, 1] }), M('gatos', [99, 11, 24, 20], 20, 23.7, { huella: [1, 1] }), M('gatos', [290, 6, 12, 9], 21.5, 23.6, {}),
+  M('sofas', [168, 107, 17, 20], 33.8, 21.5, { huella: [1, 1] }), M('p1', [1, 160, 11, 16], 34, 23.7, { huella: [1, 1] }), M('p1', [113, 42, 11, 22], 25.8, 16.8, { huella: [1, 1] }),
+  M('p1', [129, 16, 11, 16], 33.6, 14.4, { pared: true }), M('p1', [1, 66, 14, 14], 25.8, 14, { pared: true }),
+]
+
+// puntos para interactuar: la sección del portafolio que abre cada uno
+export const PUNTOS = [
+  { x: 8, y: 9.4, id: 'servicios', titulo: 'Recetario de servicios' },
+  { x: 21.3, y: 7, id: 'proyecto-0', titulo: 'Mercaderismo' },
+  { x: 26, y: 7, id: 'proyecto-1', titulo: 'MintakaRQ' },
+  { x: 30.8, y: 7, id: 'proyecto-2', titulo: 'App de marcación' },
+  { x: 26, y: 11.8, id: 'proyecto-3', titulo: 'RigelTrace' },
+  { x: 4, y: 17.4, id: 'sobre-mi', titulo: 'Sobre mí' },
+  { x: 14, y: 20, id: 'contacto', titulo: 'Contacto' },
+  { x: 20.5, y: 17.4, id: 'tecnologias', titulo: 'Mi equipo' },
+]
+
+// ============ armado ============
+function recorte(img, [x0, y0, w, h]) { // ajusta el rectángulo a los píxeles visibles
+  const d = datos(img), W = img.width; let x1 = 1e9, y1 = 1e9, x2 = -1, y2 = -1
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (d[(y * W + x) * 4 + 3] > 8) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y) }
+  return x2 < 0 ? [x0, y0, w, h] : [x1, y1, x2 - x1 + 1, y2 - y1 + 1]
+}
+export async function armaInterior() {
+  const I = {}
+  await Promise.all(Object.entries(HOJAS).map(async ([k, u]) => { I[k] = await cargar(u) }))
+  const W = AN * T, H = AL * T, c = lienzo(W, H), g = c.getContext('2d'), casa = I.casa
+  const tile = (sx, sy, x, y) => g.drawImage(casa, sx * T, sy * T, T, T, x * T, y * T, T, T)
+  // pisos (también debajo de las caras de pared y de las puertas)
+  for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) {
+    const ch = celda(x, y); if (esPared(ch)) continue
+    let cu = ch === 'P' ? null : ch.toLowerCase()
+    if (!cu) { for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0], [0, -2], [0, 2]]) { const v = celda(x + dx, y + dy); if (!esPared(v) && v !== 'P') { cu = v.toLowerCase(); break } } }
+    const E = ESTILO[cu] || ESTILO.s, p = E.ajedrez ? E.piso[(x + y) % E.piso.length] : E.piso[(x + y * 3) % E.piso.length]
+    tile(p[0], p[1], x, y)
+  }
+  // caras de pared: tres filas (papel tapiz, moldura y zócalo); bordes del tramo con su remate
+  for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) {
+    const ch = celda(x, y); if (!esCara(ch)) continue
+    const E = ESTILO[ch]; let fila = 0; while (esCara(celda(x, y - fila - 1))) fila++
+    const izq = !esCara(celda(x - 1, y)), der = !esCara(celda(x + 1, y))
+    const col = E.pared + (izq ? 0 : der ? 2 : 1)
+    tile(col, E.filas[Math.min(fila, E.filas.length - 1)], x, y)
+  }
+  // paredes vistas desde arriba: relleno oscuro y moldura de madera hacia el lado del cuarto
+  const lleno = (x, y) => tile(6, 2, x, y)
+  const lado = (sx, sy, x, y, cx, cy, cw, ch, voltea) => {
+    g.save(); g.beginPath(); g.rect(x * T + cx, y * T + cy, cw, ch); g.clip()
+    if (voltea) { g.translate(x * T * 2 + T, 0); g.scale(-1, 1) }
+    tile(sx, sy, x, y); g.restore()
+  }
+  for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) {
+    if (!esPared(celda(x, y))) continue
+    lleno(x, y)
+    const abajo = !esPared(celda(x, y + 1)), arriba = !esPared(celda(x, y - 1)), izq = !esPared(celda(x - 1, y)), der = !esPared(celda(x + 1, y))
+    if (abajo) lado(6, 3, x, y, 0, 8, 16, 8)
+    if (arriba) lado(6, 0, x, y, 0, 0, 16, 8)
+    if (der) lado(4, 2, x, y, 8, 0, 8, 16, true)
+    if (izq) lado(4, 2, x, y, 0, 0, 8, 16)
+  }
+  // ventanas con cortinas en las paredes del fondo
+  const ventana = (x, y, ancho = 3) => {
+    for (let i = 0; i < ancho; i++) for (let j = 0; j < 2; j++) tile(41 + (ancho === 1 ? 0 : i === 0 ? 0 : i === ancho - 1 ? 2 : 1), 2 + j, x + i, y + j)
+  }
+  // [x, y, cortina izquierda x, y] en la hoja de cortinas (la derecha está 23 px más allá)
+  const VENTANAS = [[2, 1, 103, 131], [10, 1, 103, 131], [27, 1, 103, 195], [31, 1, 103, 195], [11, 13, 7, 131], [28, 13, 7, 195]]
+  for (const [x, y, cx, cy] of VENTANAS) {
+    ventana(x, y)
+    g.drawImage(I.cortinas, cx, cy, 10, 24, x * T - 2, y * T - 3, 10, 24); g.drawImage(I.cortinas, cx + 23, cy, 10, 24, (x + 3) * T - 8, y * T - 3, 10, 24)
+  }
+  // muebles
+  const muebles = MUEBLES.map((m) => {
+    const img = I[m.hoja]; if (!img) return null
+    const [sx, sy, w, h] = m.caja ? recorte(img, m.r) : m.r
+    const x = Math.round(m.tx * T - w / 2), y = Math.round(m.ty * T - h)
+    return { ...m, img, sx, sy, w, h, x, y, base: (m.ty + (m.z || 0)) * T }
+  }).filter(Boolean)
+  for (const m of muebles) if (m.suelo || m.pared) g.drawImage(m.img, m.sx, m.sy, m.w, m.h, m.x, m.y, m.w, m.h)
+  // choques: paredes, caras de pared y huellas de los muebles
+  const bloque = Array.from({ length: AL }, (_, y) => Array.from({ length: AN }, (_, x) => esPared(celda(x, y)) || esCara(celda(x, y))))
+  for (const m of muebles) if (m.huella) {
+    const [hw, hh] = m.huella, x0 = Math.round(m.tx - hw / 2), y0 = Math.ceil(m.ty) - hh
+    for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + hw; x++) if (bloque[y]) bloque[y][x] = true
+  }
+  return { fondo: c, muebles: muebles.filter((m) => !m.suelo && !m.pared), bloque, I }
+}
