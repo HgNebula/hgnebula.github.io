@@ -25,6 +25,21 @@ function pierna(g, x, alza, lado) { // x: cadera; alza: lo que se levanta el pie
   rr(g, bx, -30, bw, 16, 4.5); g.lineWidth = 2.8; g.strokeStyle = C.linea; g.stroke()
   g.restore()
 }
+// pierna doblada de perfil (sentado con las rodillas arriba): muslo de la cadera a la rodilla, canilla de la rodilla a la bota
+function piernaDoblada(g, hx, hy, kx, ky, px, alza) {
+  const seg = (x0, y0, x1, y1, w, fill) => { // rectángulo redondeado de (x0,y0) a (x1,y1)
+    g.save(); g.translate(x0, y0); g.rotate(Math.atan2(y1 - y0, x1 - x0)); const L = Math.hypot(x1 - x0, y1 - y0)
+    rr(g, -w / 2, -w / 2, L + w, w, w / 2); rellena(g, fill, 2.7); g.restore(); return L
+  }
+  const ay = -10 - alza
+  seg(kx, ky, px, ay, 9, C.piel) // canilla
+  g.save(); g.translate(0, -alza); bota(g, px - 2, true); g.restore()
+  const L = seg(hx, hy, kx, ky, 15, C.short) // muslo (short cargo)
+  g.save(); g.translate(hx, hy); g.rotate(Math.atan2(ky - hy, kx - hx))
+  g.fillStyle = C.shortO; g.fillRect(L * 0.35, -2, 7, 6); g.fillStyle = '#6a6c72'; g.fillRect(L * 0.35, -2, 7, 1.5) // bolsillo
+  g.fillStyle = C.shortO; g.fillRect(L + 3, -7.5, 4, 15) // ruedo
+  g.restore()
+}
 function bota(g, x, lado) { // bota de caña baja color tabaco, suela oscura y cordones claros
   if (lado) { rr(g, x - 6, -11, 18, 11, [4, 6, 3, 3]); rellena(g, C.pie, 2.8); g.fillStyle = C.suela; g.fillRect(x - 5, -3, 16.5, 2.4); g.fillStyle = C.cordon; g.fillRect(x + 2, -9, 4, 1.4); g.fillRect(x + 3, -6.5, 4, 1.4) }
   else { rr(g, x - 9, -11, 18, 11, [5, 5, 3, 3]); rellena(g, C.pie, 2.8); g.fillStyle = C.suela; g.fillRect(x - 8, -3, 16, 2.4); g.fillStyle = C.cordon; g.fillRect(x - 2.5, -9.5, 5, 1.4); g.fillRect(x - 2.5, -6.8, 5, 1.4) }
@@ -35,12 +50,22 @@ function movil(g) { // el teléfono (verde oscuro con dos cámaras doradas), vis
   g.fillStyle = C.movilL; g.fillRect(-5, -9, 10, 8)
   for (const [cx, cy] of [[1.8, -6.6], [1.8, -2.6]]) { g.beginPath(); g.arc(cx, cy, 2.1, 0, 7); g.fillStyle = C.oro; g.fill(); g.lineWidth = 1; g.strokeStyle = C.linea; g.stroke() }
 }
-function brazo(g, hx, hy, ang, sentido, azul, lejos, objeto) { // hombro (hx,hy); ang: 0 cuelga; sentido +1 / -1 gira hacia afuera o adelante
+function mazo(g) { // mazo de madera con cabeza de metal, en coordenadas del brazo (la mano está en y = 21.5)
+  rr(g, -2.8, 13, 5.6, 36, 2); rellena(g, C.pie, 2.4)
+  g.fillStyle = C.suela; g.fillRect(-2.8, 30, 5.6, 2); g.fillRect(-2.8, 35, 5.6, 2)
+  rr(g, -16, 44, 32, 19, 3.5); rellena(g, '#9aa1a8', 3)
+  g.fillStyle = C.plata; g.fillRect(-13, 46.5, 26, 3.5)
+  g.fillStyle = C.correaL; g.fillRect(-16, 51, 3, 9); g.fillRect(13, 51, 3, 9)
+  rr(g, -16, 44, 32, 19, 3.5); g.lineWidth = 3; g.strokeStyle = C.linea; g.stroke()
+}
+function brazo(g, hx, hy, ang, sentido, azul, lejos, objeto, largo = 1) { // hombro (hx,hy); ang: 0 cuelga; sentido +1 / -1 gira hacia afuera o adelante; largo > 1: estirado (colgando)
   g.save(); g.translate(hx, hy); g.rotate(ang * sentido)
-  rr(g, -5.6, -4, 11.2, 21, 5.4); rellena(g, lejos ? C.negroL : C.negro, 2.8)
+  const mano = 21.5 * largo
+  rr(g, -5.6, -4, 11.2, mano - 0.5, 5.4); rellena(g, lejos ? C.negroL : C.negro, 2.8)
   g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(-3.4, -2, 2, 12)
-  if (azul) { const cs = [C.cuenta2, C.cuenta1, C.plata, C.cuenta2, C.cuenta1]; cs.forEach((c, i) => { g.fillStyle = c; g.fillRect(-5.4 + i * 2.2, 11.5, 2.2, 3.6) }) } // pulseras de cuentas
-  elipse(g, 0, 21.5, 5.3, 5.3, C.piel, 2.6)
+  if (azul) { const cs = [C.cuenta2, C.cuenta1, C.plata, C.cuenta2, C.cuenta1]; cs.forEach((c, i) => { g.fillStyle = c; g.fillRect(-5.4 + i * 2.2, mano - 10, 2.2, 3.6) }) } // pulseras de cuentas
+  if (objeto === 'mazo') mazo(g) // sigue la dirección del brazo; la mano se pinta encima del mango
+  elipse(g, 0, mano, 5.3, 5.3, C.piel, 2.6)
   if (objeto === 'movil') { g.save(); g.translate(0, 19); g.rotate(-ang * sentido); movil(g); elipse(g, -1, 3, 4.6, 4.2, C.piel, 2.2); g.restore() }
   g.restore()
 }
@@ -144,14 +169,15 @@ function cabeza(g, vista, p) {
 
 // ---------- figura completa ----------
 export function dibuja(g, p = {}) {
-  const o = { vista: 'abajo', fase: 0, anda: 0, bob: 0, ojos: 'abiertos', boca: 'ninguna', brazoI: 0, brazoD: 0, agacha: 0, alto: 0, aire: 0, sentado: 0, cab: 0, cabX: 0, incl: 0, cuelga: 0, sombra: 1, objeto: null, golpe: 0, ...p }
+  const o = { vista: 'abajo', fase: 0, anda: 0, bob: 0, ojos: 'abiertos', boca: 'ninguna', brazoI: 0, brazoD: 0, agacha: 0, alto: 0, aire: 0, sentado: 0, cab: 0, cabX: 0, incl: 0, cuelga: 0, sombra: 1, objeto: null, golpe: 0, colgado: 0, patea: 0, ...p }
   const lado = o.vista === 'der' || o.vista === 'izq', flip = o.vista === 'izq'
   MIRA = o.mira ? [flip ? -o.mira[0] : o.mira[0], o.mira[1]] : [0, 0]
   g.save(); g.setTransform(g.canvas.width / CW, 0, 0, g.canvas.height / CH, 0, 0)
   g.clearRect(0, 0, CW, CH)
   // sombra (queda en el suelo aunque salte)
   if (o.sombra) { const k = 1 - Math.min(0.5, o.alto / 120); g.fillStyle = `rgba(20,14,10,${0.26 * k})`; g.beginPath(); g.ellipse(CW / 2, SUELO + 1, 30 * k, 5.2 * k, 0, 0, 7); g.fill() }
-  g.translate(CW / 2, SUELO - o.alto)
+  // sentado en un borde (colgado): todo sube 10 unidades para que las piernas quepan colgando bajo el asiento
+  g.translate(CW / 2, SUELO - o.alto - (o.colgado ? 10 : 0))
   if (flip) g.scale(-1, 1)
   // aplastar / estirar apoyado en los pies
   const sq = o.agacha, st = o.aire
@@ -163,7 +189,21 @@ export function dibuja(g, p = {}) {
   const sd = o.sentado // 0..1: se sienta (baja el cuerpo, estira las piernas)
 
   // piernas
-  if (sd) {
+  const rod = sd && o.rodillas && lado // sentado de perfil con las rodillas arriba: las piernas se dibujan entre el torso y el brazo cercano
+  const piernasRodillas = () => {
+    g.save(); g.translate(0, -20 - y0 * 0.6)
+    const p = Math.sin(o.patea), alza = Math.pow(Math.max(0, p), 6) * 5 // de vez en cuando levanta la punta del pie
+    piernaDoblada(g, -8, -9, 15, -29, 20, 0) // lejana
+    piernaDoblada(g, -3, -8, 22, -28, 28, alza) // cercana: la rodilla asoma delante del cuerpo
+    g.restore()
+  }
+  if (rod) { /* van más abajo */ }
+  else if (sd && o.colgado) { // sentado en el borde de una ventana: piernas colgando que patalean por turnos
+    // muslos hacia adelante (se ven cortos, de frente) y las piernas más separadas que de pie
+    g.save(); g.translate(0, 13); g.scale(1, 0.78)
+    pierna(g, -12, Math.max(0, Math.sin(o.patea)) * 7, false); pierna(g, 12, Math.max(0, -Math.sin(o.patea)) * 7, false)
+    g.restore()
+  } else if (sd) {
     g.save(); g.translate(0, 0)
     for (const sg of [-1, 1]) { g.save(); g.translate(sg * 15, -6); rr(g, -8.5, -12, 17, 14, 5); rellena(g, C.short, 2.8); elipse(g, sg * 1.5, 7.5, 9, 6, C.pie, 2.8); g.restore() }
     g.restore()
@@ -179,25 +219,26 @@ export function dibuja(g, p = {}) {
   }
 
   g.save(); g.translate(0, sd ? -4 + 0 : 0)
-  g.translate(0, y0 * 0 + (sd ? sd * 17 : 0))
+  g.translate(0, rod ? 24 : sd ? sd * 17 : 0) // con las rodillas arriba el cuerpo baja hasta el asiento (en total 20)
   g.save(); g.translate(0, y0 * 0.6)
   // brazos lejanos / torso / brazos cercanos
   const sh = -50, tarde = []
-  const B = (hx, ang, sent, azul, lejos, obj) => { if (ang > 1.7 || obj) tarde.push([hx, ang, sent, azul, lejos, obj]); else brazo(g, hx, sh, ang, sent, azul, lejos) }
+  const B = (hx, ang, sent, azul, lejos, obj, largo) => { if (ang > 1.7 || obj) tarde.push([hx, ang, sent, azul, lejos, obj, largo]); else brazo(g, hx, sh, ang, sent, azul, lejos, obj, largo) }
   if (lado) {
     const sw = a * s * 0.8
     B(0, -sw * 0.9 - o.brazoI, 1, false, true)
-    torso(g, o.vista, o); B(0, sw + o.brazoD, -1, true, false)
+    torso(g, o.vista, o); if (rod) piernasRodillas()
+    B(0, sw + o.brazoD, -1, true, false)
   } else {
     const sw = a * s * 0.55, d = o.vista === 'arriba' ? -1 : 1
     torso(g, o.vista, o)
-    B(-27 * d, 0.12 + sw + o.brazoI, 1, d > 0, false)
-    B(27 * d, 0.12 - sw + o.brazoD, -1, false, false, o.objeto)
+    B(-27 * d, 0.12 + sw + o.brazoI, 1, d > 0, false, null, o.estiraI)
+    B(27 * d, 0.12 - sw + o.brazoD, -1, false, false, o.objeto, o.estiraD)
   }
   g.restore()
   // cabeza
   g.save(); g.translate(o.cabX, -56 + y0 + (sd ? sd * 3 : 0)); g.rotate(o.cab); cabeza(g, o.vista, o); g.restore()
-  for (const [hx, ang, sent, azul, lejos, obj] of tarde) brazo(g, hx, sh + y0 * 0.6, ang, sent, azul, lejos, obj)
+  for (const [hx, ang, sent, azul, lejos, obj, largo] of tarde) brazo(g, hx, sh + y0 * 0.6, ang, sent, azul, lejos, obj, largo)
   g.restore()
   g.restore()
 }

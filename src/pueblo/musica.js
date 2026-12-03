@@ -2,6 +2,7 @@
 // No usa archivos de audio. Empieza apagada; se enciende con los botones [data-musica] y recuerda la preferencia.
 // Con lluvia o de noche suena más apagada (filtro), como si se oyera desde dentro de la casa.
 import { hojaFR, recorte } from './ui.js'
+import { ganancia } from './voz.js' // volumen «Música» del panel «Sonido»
 const BPM = 96, OCT = 60 / BPM / 2 // duración de una corchea
 // melodía por compás: 8 corcheas; número = nota MIDI, '-' = se sostiene, null = silencio
 const MELODIA = [
@@ -15,12 +16,13 @@ const AC = { C: [48, [60, 64, 67]], Am: [45, [57, 60, 64]], F: [41, [57, 60, 65]
 const ACORDES = ['C', 'Am', 'F', 'G', 'C', 'Em', 'F', 'G', 'Am', 'F', 'C', 'G', 'Am', 'F', 'G', 'C']
 const hz = (m) => 440 * 2 ** ((m - 69) / 12)
 
-let ctx = null, maestro = null, filtro = null, ruido = null, encendida = false, siguiente = 0, paso = 0, reloj = 0
+let ctx = null, volMusica = null, maestro = null, filtro = null, ruido = null, encendida = false, siguiente = 0, paso = 0, reloj = 0
 function prepara() {
   ctx = new (window.AudioContext || window.webkitAudioContext)()
   filtro = ctx.createBiquadFilter(); filtro.type = 'lowpass'; filtro.frequency.value = 5000; filtro.Q.value = 0.3
   maestro = ctx.createGain(); maestro.gain.value = 0
-  filtro.connect(maestro); maestro.connect(ctx.destination)
+  volMusica = ctx.createGain(); volMusica.gain.value = ganancia('musica')
+  filtro.connect(maestro); maestro.connect(volMusica); volMusica.connect(ctx.destination)
   const b = ctx.createBuffer(1, ctx.sampleRate * 0.2, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
   ruido = b
 }
@@ -84,3 +86,4 @@ document.addEventListener('visibilitychange', () => { if (!ctx || !encendida) re
 pinta()
 // icono de nota del HUD del pack
 hojaFR('HUD.png').then((hud) => { const r = document.documentElement.style; r.setProperty('--ic-musica', `url(${recorte(hud, 5 * 16, 3 * 16, 16, 16, 2).toDataURL()})`); r.setProperty('--ic-musica-no', `url(${recorte(hud, 9 * 16, 3 * 16, 16, 16, 2).toDataURL()})`) }).catch(() => {})
+addEventListener('volumen', () => { if (volMusica) volMusica.gain.setTargetAtTime(ganancia('musica'), ctx.currentTime, 0.05) })

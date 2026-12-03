@@ -22,6 +22,9 @@
     <canvas class="esfera" width="32" height="32"></canvas>
     <span class="r-hora">08:00</span><span class="r-dia"><i class="r-ic"></i><b>Primavera</b></span>
   </a>
+  <button class="despejar" id="despejar" type="button" aria-pressed="false" aria-label="Despejar pantalla para ver el fondo" title="Despejar pantalla">
+    <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" shape-rendering="crispEdges"><path class="ojo" d="M2 7h1V6h2V5h6v1h2v1h1v2h-1v1h-2v1H5v-1H3V9H2z"/><path class="pupila" d="M7 6h2v1h1v2H9v1H7V9H6V7h1z"/><path class="tacha" d="M2 13h1v-1h1v-1h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1H4v1H3v1H2z"/></svg>
+  </button>
   <nav aria-label="Principal">
     <a class="boton chico" href="#servicios">Servicios</a>
     <a class="boton chico" href="#tecnologias">Equipo</a>
@@ -165,8 +168,16 @@
 </div>
 <div class="botones-fijos">
   <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
+  <button class="boton chico" type="button" popovertarget="panel-sonido">Sonido</button>
   <button class="boton chico morado" type="button" data-jugar>Modo jugar</button>
   <button class="boton chico" id="pausa" type="button" aria-pressed="false">Pausar fondo</button>
+</div>
+<div class="panel-sonido" id="panel-sonido" popover aria-label="Volumen">
+  <p class="ps-titulo">Volumen</p>
+  <label>Música <input type="range" min="0" max="100" step="5" data-vol="musica" /><output></output></label>
+  <label>Voz de YO <input type="range" min="0" max="100" step="5" data-vol="voz" /><output></output></label>
+  <label>Clima y animales <input type="range" min="0" max="100" step="5" data-vol="efectos" /><output></output></label>
+  <p class="ps-nota">La música se enciende con su botón.</p>
 </div>
 
 <div class="hud" id="hud" hidden>
@@ -195,5 +206,8 @@
 <script type="module" src="/src/pueblo/jugar.js"></script>
 <script type="module" src="/src/pueblo/reloj.js"></script>
 <script type="module" src="/src/pueblo/musica.js"></script>
+<script type="module" src="/src/pueblo/ambiente.js"></script>
+<script type="module" src="/src/pueblo/fauna.js"></script>
+<script type="module" src="/src/pueblo/pantalla.js"></script>
 </body>
 </html>
