@@ -320,8 +320,16 @@ const visita = (c, desde) => { const [px, py] = puerta(c); return [{ ir: P(px, d
 const GENTE = [
   { yo: true, piel: 2, ropa: 'Red', ojos: 'Male/Black', pelo: 'Josh/Brown', usa: ['quieto', 'anda', 'riega'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
   { piel: 1, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Standard/Ginger', acc: 'Farm', usa: ['quieto', 'pesca'], en: [12.5, 19.6], guion: [{ pesca: 40, dir: 'arriba' }] },
-  { piel: 3, ropa: 'Pink', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [PLAZA[0] - 1.2, 38.6], vel: 18, guion: [{ charla: 3, dir: 'der' }, { espera: 3.4, dir: 'der' }] },
-  { piel: 4, ropa: 'Green', ojos: 'Male/Black', pelo: 'Sebastian/Black', usa: ['quieto', 'anda'], en: [PLAZA[0] + 1.0, 38.6], vel: 18, guion: [{ espera: 3, dir: 'izq' }, { charla: 3.4, dir: 'izq' }] },
+  { piel: 3, ropa: 'Pink', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [PLAZA[0] - 1.2, 38.6], vel: 18, guion: [{ charla: 3, dir: 'der' }, { espera: 3.4, dir: 'der' }], casa: [[82, 41.5], [82, 45], [89.7, 45.2], [89.7, 42.3]] },
+  { piel: 4, ropa: 'Green', ojos: 'Male/Black', pelo: 'Sebastian/Black', usa: ['quieto', 'anda'], en: [PLAZA[0] + 1.0, 38.6], vel: 18, guion: [{ espera: 3, dir: 'izq' }, { charla: 3.4, dir: 'izq' }], casa: [[82.3, 44.8], [65.75, 45.1], [65.75, 42.3]] },
+  // grupos que conversan por turnos (casa: ruta en losetas hasta su puerta; de noche o con lluvia fuerte se recogen)
+  { piel: 4, ropa: 'Pink', ojos: 'Female/Brown', pelo: 'Iridessa/Brown', usa: ['quieto', 'anda'], en: [69.6, 24.6], vel: 18, guion: [{ charla: 2.6, dir: 'der' }, { espera: 5.2, dir: 'der' }], casa: [[66.06, 24.6], [66.06, 22.3]], saludo: '¡Hola! Estábamos hablando de la feria del domingo.' },
+  { piel: 1, ropa: 'Red', ojos: 'Male/Green', pelo: 'Josh/Brown', acc: 'Beret', usa: ['quieto', 'anda'], en: [71.4, 24.6], vel: 18, guion: [{ espera: 2.6, dir: 'izq' }, { charla: 2.6, dir: 'izq' }, { espera: 2.6, dir: 'izq' }], casa: [[75.25, 24.6], [75.25, 22.7]], saludo: 'Dicen que este año la cosecha de calabazas viene enorme.' },
+  { piel: 3, ropa: 'Blue', ojos: 'Female/Black', pelo: 'Fawn/Black', usa: ['quieto', 'anda'], en: [70.5, 25.9], vel: 18, guion: [{ espera: 5.2, dir: 'arriba' }, { charla: 2.6, dir: 'arriba' }], casa: [[70.5, 25], [66.06, 25], [66.06, 22.3]], saludo: '¿Ya probaste el pan de la vecina? ¡Está buenísimo!' },
+  { piel: 2, ropa: 'Green', ojos: 'Male/Blue', pelo: 'Standard/Black', acc: 'Beard/Black', usa: ['quieto', 'anda'], en: [95.5, 45.4], vel: 16, guion: [{ charla: 3.2, dir: 'der' }, { espera: 2.8, dir: 'der' }], casa: [[89.7, 45.3], [89.7, 42.3]], saludo: 'Buen día. ¿Vienes por el camino del estanque?' },
+  { piel: 3, ropa: 'Purple', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [97.3, 45.4], vel: 16, guion: [{ espera: 3.2, dir: 'izq' }, { charla: 2.8, dir: 'izq' }], casa: [[100.06, 45.3], [100.06, 42.3]], saludo: '¡Qué lindo día para pasear!' },
+  { piel: 1, ropa: 'Red', ojos: 'Female/Blue', pelo: 'Silvermist/Ginger', usa: ['quieto', 'anda'], en: [83.6, 29.8], vel: 18, guion: [{ charla: 2.4, dir: 'der' }, { espera: 2.4, dir: 'der' }, { charla: 1.6, dir: 'der' }, { espera: 2, dir: 'der' }], casa: [[82.3, 26], [79.7, 25.2], [79.7, 22.2]], saludo: 'La fuente de la plaza es mi lugar favorito.' },
+  { piel: 4, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Sebastian/Black', acc: 'Farm', usa: ['quieto', 'anda'], en: [85.2, 30.2], vel: 18, guion: [{ espera: 2.4, dir: 'izq' }, { charla: 2.4, dir: 'izq' }, { espera: 1.6, dir: 'izq' }, { charla: 2, dir: 'izq' }], casa: [[82.6, 26.2], [88.75, 25.2], [88.75, 22.2]], saludo: 'Hoy ordeñé temprano. ¡Las vacas estaban de buen humor!' },
   { piel: 1, ropa: 'Purple', ojos: 'Female/Blue', pelo: 'Iridessa/Brown', usa: ['quieto', 'anda'], en: [10, 25], vel: 24, guion: [...ida([[6, 25], [40, 25.2]], 2), { ir: P(70, 25) }, { espera: 2, dir: 'arriba' }, { ir: P(112, 25) }, { espera: 2.5 }, { ir: P(70, 25) }, { ir: P(6, 25) }] },
   { piel: 2, ropa: 'Blue', ojos: 'Male/Green', pelo: 'Fawn/Black', acc: 'Beard/Black', usa: ['quieto', 'anda'], en: [86, 30], vel: 12, guion: [{ ir: P(86.6, 30) }, { ir: P(87, 36.4) }, { espera: 3, dir: 'izq' }, { ir: P(78, 36.6) }, { espera: 2, dir: 'arriba' }, { ir: P(77.4, 30) }, { espera: 2 }] },
   { piel: 3, ropa: 'Green', ojos: 'Female/Brown', pelo: 'Silvermist/Ginger', usa: ['quieto', 'anda'], en: [puerta(CASAS[3])[0], 25], vel: 22, guion: [...visita(CASAS[3], 25.2), { ir: P(PLAZA[0] + 2, 26.6) }, { espera: 3, dir: 'abajo' }, { ir: P(puerta(CASAS[3])[0], 25.2) }] },
@@ -353,8 +361,37 @@ function transiciones(dt, corre) {
 function ponClima(c) { Object.assign(clima, c); avisa('clima', { ...clima }) }
 
 // ============ simulación ============
+const esNoche = () => vivo.h > 0.8 || vivo.h < 0.25
+const quiereCasa = () => esNoche() || vivo.lluvia > 0.6 // de noche o con lluvia fuerte la gente se recoge
+// vecinos con casa: van por su ruta hasta la puerta, entran (se desvanecen) y vuelven a salir cuando amanece o escampa
+function hogar(g, dt) {
+  const quiere = quiereCasa(), ruta = g.casa, a = (p) => [p[0] * T, p[1] * T]
+  g.est ??= 'fuera'
+  if (g.est === 'fuera') { if (!quiere) return false; g.demora ??= Math.random() * 3; g.demora -= dt; if (g.demora > 0) return false; g.demora = null; g.est = 'yendo'; g.i = 0 }
+  g.t += dt; g.anda = false; g.accion = ''; g.charla = false
+  const camina = (dest) => { const dx = dest[0] - g.x, dy = dest[1] - g.y, d = Math.hypot(dx, dy); if (d < 1.2) return true; g.x += (dx / d) * Math.min(d, g.vel * dt); g.y += (dy / d) * Math.min(d, g.vel * dt); g.anda = true; g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return false }
+  if (g.est === 'yendo') { if (!quiere) { g.est = 'volviendo'; g.i-- } else if (camina(a(ruta[g.i])) && ++g.i >= ruta.length) { g.est = 'entrando'; g.tt = 0 } }
+  else if (g.est === 'entrando') { g.dir = 'arriba'; g.tt += dt; g.alfa = Math.max(0, 1 - g.tt / 0.5); if (g.alfa <= 0) { g.est = 'dentro'; g.demora = 1 + Math.random() * 4 } else if (!quiere) g.est = 'saliendo' }
+  else if (g.est === 'dentro') { g.alfa = 0; if (!quiere && (g.demora -= dt) <= 0) { g.est = 'saliendo'; g.tt = 0 } }
+  else if (g.est === 'saliendo') { g.dir = 'abajo'; g.tt += dt; g.alfa = Math.min(1, g.alfa + dt / 0.5); if (g.alfa >= 1) { g.est = 'volviendo'; g.i = ruta.length - 2 } }
+  else if (g.est === 'volviendo') {
+    if (quiere) { g.est = 'yendo'; g.i++ }
+    else if (camina(g.i >= 0 ? a(ruta[g.i]) : a(g.en)) && --g.i < -1) { g.est = 'fuera'; g.paso = 0; g.pasoT = 0 }
+  }
+  return true
+}
 function mueve(g, dt) {
   g.t += dt; g.pasoT += dt
+  // al cruzarse con alguien mientras camina: se paran, se miran y se saludan un momento
+  g.saludoCD = Math.max(0, (g.saludoCD || 0) - dt)
+  if (g.saluda > 0) { g.saluda -= dt; g.anda = false; g.accion = ''; g.charla = true; return }
+  if (g.anda && !g.saludoCD) for (const o of gente) {
+    if (o === g || o.alfa < 0.9 || Math.hypot(o.x - g.x, o.y - g.y) > 14) continue
+    g.saluda = 1.5; g.saludoCD = 14; g.dir = Math.abs(o.x - g.x) > Math.abs(o.y - g.y) ? (o.x < g.x ? 'izq' : 'der') : o.y > g.y ? 'abajo' : 'arriba'
+    // el otro también saluda (si no está pescando, regando o entrando a casa)
+    if (o !== gente[0] && !o.saludoCD && !o.accion && (o.est ?? 'fuera') === 'fuera') { o.saluda = 1.5; o.saludoCD = 14; o.dir = { izq: 'der', der: 'izq', abajo: 'arriba', arriba: 'abajo' }[g.dir] }
+    g.anda = false; g.charla = true; return
+  }
   const p = g.guion[g.paso % g.guion.length], sigue = () => { g.paso++; g.pasoT = 0 }
   g.anda = false; g.accion = ''; g.charla = false
   if (p.dir) g.dir = p.dir
@@ -414,7 +451,7 @@ function juega(dt) {
     if (Math.abs(g.x - px) < 10 && g.y < py + 8 && iy < 0) entra()
     let cerca = null
     for (const c of CASAS) if (!c.granja) { const [qx, qy] = puerta(c).map((v) => v * T); if (Math.hypot(g.x - qx, g.y - qy - 6) < 16) cerca = { id: 'cerrada', titulo: 'Casa de un vecino', texto: 'Está cerrada. La que tiene la puerta abierta es la mía, en la granja.' } }
-    for (const o of gente) if (o !== g && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = { id: 'vecino', titulo: 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.' }
+    for (const o of gente) if (o !== g && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = { id: 'vecino', titulo: 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.' }
     if (!cerca && Math.hypot(g.x - px, g.y - py - 26) < 34) cerca = { id: 'puerta', titulo: 'Mi casa', texto: 'Sube los escalones para entrar.' }
     marcaCerca(cerca)
   } else if (casa) {
@@ -451,16 +488,19 @@ async function jugar(si) {
   }
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
-window.__granja = { control, jugar, juego, clima, vivo, ponClima, hora, get yo() { return gente[0] } }
+window.__granja = { control, jugar, juego, clima, vivo, ponClima, hora, esNoche, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
   if (juego.cambio) { const c = juego.cambio; c.t += dt; if (c.t > 0.25 && !c.hecho) { c.hecho = true; c.fn() } if (c.t > 0.5) juego.cambio = null }
   juego.fundido = juego.cambio ? 1 - Math.abs(juego.cambio.t - 0.25) / 0.25 : 0
-  for (const g of gente) if (juego.modo === 'fondo' || g !== gente[0]) mueve(g, dt)
+  for (const g of gente) if (juego.modo === 'fondo' || g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) }
   if (juego.modo !== 'fondo') juega(dt)
+  const duermen = esNoche()
   for (const a of animales) {
     a.espera -= dt; a.f += dt * 6
+    a.duerme = duermen && a.tipo !== 'gato' && !BESTIARIO[a.tipo].nada // de noche se quedan quietos (el gato no: es nocturno; los patos siguen flotando)
+    if (a.duerme) { a.vx = a.vy = 0; a.espera = 0.5 + Math.random() * 2; continue }
     if (a.espera <= 0) {
       if (a.vx || a.vy) { a.vx = a.vy = 0; a.espera = 2 + Math.random() * 4 } else { const ang = Math.random() * 6.283; a.vx = Math.cos(ang) * a.v; a.vy = Math.sin(ang) * a.v * 0.5; a.espera = 1.2 + Math.random() * 2.5 }
     }
@@ -503,7 +543,7 @@ function dibujaPersona(g, t) {
 const REACCIONES = [[0, 7], [1, 7], [3, 7], [5, 7], [8, 7], [5, 8], [7, 8], [0, 9], [1, 9], [5, 9], [4, 12], [2, 12], [3, 12], [7, 13], [8, 13], [0, 13], [4, 8], [6, 9]]
 function dibujaAnimal(a) {
   const E = BESTIARIO[a.tipo], anda = a.vx || a.vy, vert = E.abajo != null && Math.abs(a.vy) > Math.abs(a.vx) * 1.2
-  const fila = anda ? (vert ? E[a.vy > 0 ? 'abajo' : 'arriba'] : E.anda) : E.quieta, fr = anda || E.picotea || E.nada ? Math.floor(a.f) % E.n : 0
+  const fila = anda ? (vert ? E[a.vy > 0 ? 'abajo' : 'arriba'] : E.anda) : E.quieta, fr = anda || (E.picotea && !a.duerme) || E.nada ? Math.floor(a.f) % E.n : 0
   if (!E.nada) sombra(a.x, a.y, E.cel * 0.28, 0.2)
   // a.volteo = va a la derecha; se voltea la hoja si mira al lado contrario
   const voltea = !(anda && vert) && (E.mira === 'izq' ? a.volteo : !a.volteo)

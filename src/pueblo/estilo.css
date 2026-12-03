@@ -184,6 +184,28 @@ html.gui-lista .casilla.vacia{cursor:var(--cursor,auto)}
 .yo canvas{display:block;width:120px;height:180px;image-rendering:pixelated;touch-action:none;user-select:none;-webkit-user-drag:none;pointer-events:auto;cursor:var(--cur-h,pointer) 4 4,pointer}
 .yo.viaja canvas{pointer-events:none;cursor:inherit}
 .yo.viaja .burbuja{opacity:0}
+/* furia: la mascota pasa por delante de todo, grita, rompe el «vidrio» y deja la pantalla negra */
+.yo.furia{z-index:40}
+.yo.furia canvas{pointer-events:none}
+.yo.furia .burbuja{display:none}
+.furia-texto{position:fixed;left:50%;top:9%;z-index:46;transform:translateX(-50%) scale(.4);opacity:0;pointer-events:none;white-space:nowrap;
+  font:700 clamp(30px,8vw,84px)/1 'Pixelify',monospace;color:#fff3d6;letter-spacing:.04em;
+  text-shadow:4px 0 #6b1f26,-4px 0 #6b1f26,0 4px #6b1f26,0 -4px #6b1f26,4px 4px #6b1f26,-4px 4px #6b1f26,4px -4px #6b1f26,-4px -4px #6b1f26,0 9px #24121a}
+.furia-texto.ver{animation:grito .35s cubic-bezier(.2,1.6,.4,1) forwards,sacude .09s linear .35s infinite}
+@keyframes grito{to{opacity:1;transform:translateX(-50%) scale(1)}}
+@keyframes sacude{0%{opacity:1;transform:translate(calc(-50% - 3px),1px)}50%{opacity:1;transform:translate(calc(-50% + 3px),-1px)}100%{opacity:1;transform:translate(calc(-50% - 3px),1px)}}
+.grieta{position:fixed;inset:0;width:100vw;height:100vh;z-index:45;pointer-events:none;fill:none;stroke:#fff;stroke-width:2.5;stroke-linejoin:round;
+  filter:drop-shadow(0 0 1px #24121a) drop-shadow(2px 2px 0 rgba(36,18,26,.55));transform-origin:var(--x) var(--y);animation:rompe .14s ease-out}
+.grieta polygon{stroke-width:1.6;opacity:.85}
+@keyframes rompe{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+.furia-fin{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;
+  background:#000;color:#e9d9c4;font:400 18px/1.4 'Pixelify',monospace;animation:apaga .5s steps(5) both}
+.furia-fin .ff-titulo{font-size:clamp(24px,5vw,44px);color:#fff}
+.furia-fin p{margin:0}
+.furia-fin button{margin-top:10px;padding:10px 18px;font:700 16px/1 'Pixelify',monospace;color:#4a2a1c;background:#f6dfb3;border:3px solid #6b3a22;cursor:pointer}
+.furia-fin button:hover,.furia-fin button:focus-visible{background:#ffd75e;outline:0}
+@keyframes apaga{from{opacity:0;clip-path:inset(49% 0 49% 0)}60%{opacity:1;clip-path:inset(49% 0 49% 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){.furia-texto.ver{animation:none;opacity:1;transform:translateX(-50%)}.furia-fin{animation:none}}
 /* globo de la mascota: cuadro de diálogo festoneado del Farm RPG (papel crema, tinta café) con su colita */
 .burbuja.marco{position:absolute;left:calc(100% - 4px);bottom:calc(100% - 96px);width:max-content;max-width:min(300px,62vw);font-size:15px;line-height:1.35;color:#4a2a1c;text-shadow:none;
   border:calc(16px * var(--u)) solid transparent;border-image:var(--dialogo, none) 16 fill / calc(16px * var(--u)) stretch;background:none;padding:0 2px;
@@ -200,6 +222,38 @@ html:not(.gui-lista) .burbuja.marco{background:#f6dfb3;border:3px solid #6b3a22;
 
 /* ---- modo jugar ---- */
 html.jugando main,html.jugando .cab nav,html.jugando .pie,html.jugando #yo,html.jugando .botones-fijos{display:none!important}
+html.jugando .despejar,html.jugando .panel-sonido{display:none!important}
+
+/* ---- despejar pantalla: solo quedan el nombre, el reloj y la mascota ---- */
+html.despejado main,html.despejado .cab nav,html.despejado .pie,html.despejado .botones-fijos,html.despejado .panel-sonido,html.despejado .foto-yo{display:none!important}
+.cab .reloj{margin-right:0}
+.despejar{flex:none;margin-right:auto;width:40px;height:40px;display:grid;place-items:center;padding:0;background:#1c2340;border:3px solid #e0b443;box-shadow:0 3px 0 #0e1226;cursor:pointer;color:#ffe9b0}
+.despejar svg{width:22px;height:22px;fill:currentColor}
+.despejar .tacha{display:none;fill:#e8454f}
+.despejar[aria-pressed="true"]{background:#e0b443;color:#1c2340;border-color:#fff3d6}
+.despejar[aria-pressed="true"] .tacha{display:block}
+.despejar:hover,.despejar:focus-visible{outline:3px solid #fff3d6;outline-offset:2px}
+
+/* ---- panel «Sonido» (popover nativo): un deslizador por canal ---- */
+.panel-sonido{position:fixed;inset:auto 14px 62px auto;margin:0;width:min(290px,calc(100vw - 28px));padding:12px 14px;
+  background:#f6dfb3;color:#4a2a1c;border:3px solid #6b3a22;box-shadow:0 4px 0 rgba(36,18,26,.45);font:400 15px/1.3 'Pixelify',monospace;accent-color:#ae4924}
+.panel-sonido:not(:popover-open){display:none}
+.panel-sonido .ps-titulo{margin:0 0 8px;font-weight:700;font-size:17px;color:#ae4924}
+.panel-sonido label{display:grid;grid-template-columns:1fr 3.2em;align-items:center;gap:2px 8px;margin:0 0 8px}
+.panel-sonido input[type=range]{grid-column:1;width:100%;margin:0;cursor:pointer}
+.panel-sonido output{grid-column:2;grid-row:1 / span 2;text-align:right;font-weight:700}
+.panel-sonido .ps-nota{margin:2px 0 0;font-size:12px;opacity:.75}
+@supports not selector(:popover-open){.panel-sonido[popover]:not(.\:popover-open){display:none}}
+/* deslizadores con la paleta del sitio donde no hay accent-color */
+@supports not (accent-color:#ae4924){
+  .panel-sonido input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:18px}
+  .panel-sonido input[type=range]::-webkit-slider-runnable-track{height:8px;background:linear-gradient(to right,#ae4924 var(--progreso,50%),#c9a874 var(--progreso,50%));border:2px solid #6b3a22}
+  .panel-sonido input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:18px;margin-top:-7px;background:#ffd75e;border:2px solid #6b3a22}
+  .panel-sonido input[type=range]::-moz-range-track{height:8px;background:#c9a874;border:2px solid #6b3a22}
+  .panel-sonido input[type=range]::-moz-range-progress{height:8px;background:#ae4924}
+  .panel-sonido input[type=range]::-moz-range-thumb{width:14px;height:18px;background:#ffd75e;border:2px solid #6b3a22;border-radius:0}
+  .panel-sonido input[type=range]:focus-visible{outline:2px solid #6b3a22;outline-offset:2px}
+}
 html.jugando{overflow:hidden}
 html.jugando body{overflow:hidden;height:100vh}
 .hud{position:fixed;inset:0;z-index:30;pointer-events:none;font-size:15px}
