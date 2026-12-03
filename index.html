@@ -18,6 +18,10 @@
 
 <header class="cab">
   <a class="logo marco" href="#inicio">✦ Darlan Garcés</a>
+  <a class="reloj" id="reloj" href="#tecnologias" aria-label="Reloj del pueblo" title="Cambiar estación, hora y clima" hidden>
+    <canvas class="esfera" width="32" height="32"></canvas>
+    <span class="r-hora">08:00</span><span class="r-dia"><i class="r-ic"></i><b>Primavera</b></span>
+  </a>
   <nav aria-label="Principal">
     <a class="boton chico" href="#servicios">Servicios</a>
     <a class="boton chico" href="#tecnologias">Equipo</a>
@@ -36,10 +40,11 @@
       <div class="acciones">
         <a class="boton" href="https://wa.me/593997524611?text=Hola%20Darlan%2C%20quiero%20cotizar%20un%20proyecto" target="_blank" rel="noopener">WhatsApp</a>
         <a class="boton" href="#proyectos">Ver proyectos</a>
+        <button class="boton morado" type="button" data-jugar>Modo jugar ▶</button>
       </div>
       <p class="nota">Cotización sin compromiso. Respondo de 18:00 a 21:00 (lunes a viernes) y sábados de 09:00 a 13:00.</p>
     </div>
-    <p class="baja" aria-hidden="true">▼ desliza para recorrer el pueblo</p>
+    <p class="baja" aria-hidden="true">▼ desliza · en «Mi equipo» cambias la estación, la hora y el clima</p>
   </section>
 
   <section class="escena" id="servicios" aria-labelledby="t-servicios">
@@ -54,17 +59,27 @@
   </section>
 
   <section class="escena" id="tecnologias" aria-labelledby="t-tec">
-    <h2 class="cinta" id="t-tec">Mi equipo</h2>
-    <div class="equipo">
-      <div class="marco heroe-panel" data-anim="izq">
-        <div class="retrato" aria-hidden="true"><canvas id="retrato" width="64" height="64"></canvas></div>
-        <h3>Darlan Garcés</h3>
-        <p class="etiqueta">Ingeniero en Sistemas · Full stack</p>
+    <h2 class="banner" id="t-tec" data-anim="zoom">Mi equipo <small>Tecnologías con las que trabajo</small></h2>
+    <div class="equipo" id="equipo" data-anim="arriba">
+      <div class="eq-cols libro-eq">
+        <div class="hoja hoja-i eq-izq" id="eq-izq">
+          <div class="yo-ancla" id="yo-ancla" aria-hidden="true"></div>
+          <div class="eq-nombre"><b>Darlan Garcés</b><span>Ingeniero en Sistemas · Full stack</span></div>
+          <div class="eq-flechas" role="group" aria-label="Girar al personaje">
+            <button class="flecha izq" type="button" data-v="izq" aria-label="Mirar a la izquierda"></button>
+            <button class="flecha arr" type="button" data-v="arriba" aria-label="Mirar hacia arriba"></button>
+            <button class="flecha aba sel" type="button" data-v="abajo" aria-label="Mirar hacia abajo"></button>
+            <button class="flecha der" type="button" data-v="der" aria-label="Mirar a la derecha"></button>
+          </div>
+        </div>
+        <div class="hoja hoja-d eq-der">
+          <p class="eq-titulo">Tecnologías</p>
+          <div class="inv" id="inv" role="list" aria-label="Tecnologías"></div>
+          <div class="detalle" id="detalle" aria-live="polite"><b>Elige una casilla</b><span>Pasa el cursor o toca una tecnología para ver con qué la uso.</span></div>
+          <div class="eq-pie"><div class="redes" data-redes><a class="red" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener"><span>LinkedIn</span></a><a class="red" href="https://github.com/HgNebula" target="_blank" rel="noopener"><span>GitHub</span></a><a class="red" href="https://wa.me/593997524611" target="_blank" rel="noopener"><span>WhatsApp</span></a><a class="red" href="mailto:darlangarces.dev@gmail.com"><span>Correo</span></a></div><a class="boton chico morado" href="#proyectos">Ver proyectos</a></div>
+        </div>
       </div>
-      <div class="marco inv-panel" data-anim="der">
-        <div class="inv" id="inv" role="list" aria-label="Tecnologías"></div>
-        <div class="detalle" id="detalle" aria-live="polite"><b>Elige una casilla</b><span>Pasa el cursor o toca una tecnología para ver con qué la uso.</span></div>
-      </div>
+      <div class="cintas" id="cintas" role="toolbar" aria-label="Clima del pueblo: estación, hora y tiempo"></div>
     </div>
   </section>
 
@@ -84,9 +99,9 @@
       </ul>
       <ul class="tec"><li>C#</li><li>ASP.NET Core</li><li>SQL Server</li><li>Entity Framework</li><li>Angular</li><li>TypeScript</li><li>PWA</li><li>Docker</li></ul>
       <div class="capturas">
-        <figure><img src="proyectos/mercaderismo-hoy.webp" width="240" height="516" loading="lazy" alt="Pantalla Plan de hoy" /><figcaption>Plan de hoy</figcaption></figure>
-        <figure><img src="proyectos/mercaderismo-mapa.webp" width="240" height="516" loading="lazy" alt="Mapa con la ruta hacia la parada" /><figcaption>Mapa con seguimiento</figcaption></figure>
-        <figure class="ancha"><img src="proyectos/mercaderismo-panel.webp" width="550" height="326" loading="lazy" alt="Panel del analista" /><figcaption>Panel del analista (Angular)</figcaption></figure>
+        <figure><img src="/proyectos/mercaderismo-hoy.webp" width="240" height="516" loading="lazy" alt="Pantalla Plan de hoy" /><figcaption>Plan de hoy</figcaption></figure>
+        <figure><img src="/proyectos/mercaderismo-mapa.webp" width="240" height="516" loading="lazy" alt="Mapa con la ruta hacia la parada" /><figcaption>Mapa con seguimiento</figcaption></figure>
+        <figure class="ancha"><img src="/proyectos/mercaderismo-panel.webp" width="550" height="326" loading="lazy" alt="Panel del analista" /><figcaption>Panel del analista (Angular)</figcaption></figure>
       </div>
       <div class="acciones"><a class="boton" href="https://github.com/HgNebula/mercaderismo-dotnet" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
@@ -103,8 +118,8 @@
       </ul>
       <ul class="tec"><li>React</li><li>TypeScript</li><li>Tailwind CSS</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li><li>Azure</li></ul>
       <div class="capturas">
-        <figure class="ancha"><img src="proyectos/mintaka-tabla.webp" width="550" height="344" loading="lazy" alt="Tabla de requerimientos" /><figcaption>Tabla de requerimientos</figcaption></figure>
-        <figure><img src="proyectos/mintaka-kanban.webp" width="400" height="250" loading="lazy" alt="Tablero Kanban" /><figcaption>Kanban</figcaption></figure>
+        <figure class="ancha"><img src="/proyectos/mintaka-tabla.webp" width="550" height="344" loading="lazy" alt="Tabla de requerimientos" /><figcaption>Tabla de requerimientos</figcaption></figure>
+        <figure><img src="/proyectos/mintaka-kanban.webp" width="400" height="250" loading="lazy" alt="Tablero Kanban" /><figcaption>Kanban</figcaption></figure>
       </div>
       <div class="acciones"><a class="boton" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
@@ -127,7 +142,7 @@
       <div class="marco">
         <h3>Tecnologías con las que trabajo</h3>
         <p><b>.NET:</b> C#, ASP.NET Core, Entity Framework, SQL Server y pruebas con xUnit.</p>
-        <p><b>Frontend y móvil:</b> Angular, React, TypeScript, React Native, Expo y Tailwind CSS.</p>
+        <p><b>Frontend y móvil:</b> Angular, React, TypeScript, React Native, Expo, Android Studio y Tailwind CSS.</p>
         <p><b>Backend:</b> Java con Spring Boot y PHP, con autenticación JWT y servicios en Azure.</p>
         <p><b>Datos y herramientas:</b> SQL Server, MySQL, SQLite, Git, Docker y GitHub Actions.</p>
       </div>
@@ -138,20 +153,47 @@
     <div class="marco grande centro">
       <h2 id="t-contacto" class="dorado">Cuéntame qué necesitas</h2>
       <p>Te respondo con una propuesta clara y sin compromiso.</p>
-      <div class="acciones centro">
-        <a class="boton" href="https://wa.me/593997524611?text=Hola%20Darlan%2C%20quiero%20cotizar%20un%20proyecto" target="_blank" rel="noopener">WhatsApp</a>
-        <a class="boton" href="mailto:darlangarces.dev@gmail.com">Correo</a>
-        <a class="boton" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener">LinkedIn</a>
-      </div>
+      <div class="redes con-texto" data-redes="texto"><a class="red" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener"><span>LinkedIn</span></a><a class="red" href="https://github.com/HgNebula" target="_blank" rel="noopener"><span>GitHub</span></a><a class="red" href="https://wa.me/593997524611" target="_blank" rel="noopener"><span>WhatsApp</span></a><a class="red" href="mailto:darlangarces.dev@gmail.com"><span>Correo</span></a></div>
     </div>
   </section>
 </main>
 
-<footer class="pie"><span class="marco">© 2026 Darlan Garcés · Guayaquil, Ecuador · Arte: Pixel Crawler (Anokolisa) · Interfaz: Mana Soul GUI (tiopalada, CC0)</span></footer>
-<button class="boton chico pausa" id="pausa" type="button" aria-pressed="false">Pausar fondo</button>
+<footer class="pie"><span class="marco">© 2026 Darlan Garcés · Guayaquil, Ecuador · Arte: <a href="https://maevedevs.itch.io/farm-rpg" target="_blank" rel="noopener">Tiny Farm RPG por Maeve Devs</a> · Interfaz: Mana Soul GUI (tiopalada, CC0)</span></footer>
+<div id="yo" class="yo" hidden>
+  <div class="burbuja marco" role="status" aria-live="polite"><span></span></div>
+  <canvas width="64" height="120" role="img" aria-label="Mascota: la versión pixelada de Darlan. Haz clic para que hable."></canvas>
+</div>
+<div class="botones-fijos">
+  <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
+  <button class="boton chico morado" type="button" data-jugar>Modo jugar</button>
+  <button class="boton chico" id="pausa" type="button" aria-pressed="false">Pausar fondo</button>
+</div>
+
+<div class="hud" id="hud" hidden>
+  <div class="hud-arriba">
+    <p class="ayuda"><b>Modo jugar</b> <span class="solo-teclado">Flechas o WASD · E para revisar · Esc para salir</span></p>
+    <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
+    <button class="boton chico" id="salir" type="button">Salir del juego</button>
+  </div>
+  <div class="aviso" id="aviso" role="status" aria-live="polite" hidden><b></b><span></span></div>
+  <div class="pad" id="pad" aria-hidden="true">
+    <button type="button" data-d="arr" class="p-arr">▲</button><button type="button" data-d="izq" class="p-izq">◀</button>
+    <button type="button" data-d="der" class="p-der">▶</button><button type="button" data-d="aba" class="p-aba">▼</button>
+    <button type="button" id="pad-a" class="p-a">A</button>
+  </div>
+  <div class="libro" id="libro" role="dialog" aria-modal="true" aria-labelledby="libro-t" hidden>
+    <h2 id="libro-t"></h2>
+    <button class="cerrar" type="button" aria-label="Cerrar">✕</button>
+    <div class="libro-c"></div>
+  </div>
+</div>
 
 <script type="module" src="/src/pueblo/ui.js"></script>
-<script type="module" src="/src/pueblo/mundo.js"></script>
+<script type="module" src="/src/pueblo/granja/granja.js"></script>
 <script type="module" src="/src/pueblo/escena.js"></script>
+<script type="module" src="/src/pueblo/mascota.js"></script>
+<script type="module" src="/src/pueblo/jugar.js"></script>
+<script type="module" src="/src/pueblo/reloj.js"></script>
+<script type="module" src="/src/pueblo/musica.js"></script>
 </body>
 </html>
