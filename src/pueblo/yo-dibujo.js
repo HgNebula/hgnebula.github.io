@@ -50,21 +50,12 @@ function movil(g) { // el teléfono (verde oscuro con dos cámaras doradas), vis
   g.fillStyle = C.movilL; g.fillRect(-5, -9, 10, 8)
   for (const [cx, cy] of [[1.8, -6.6], [1.8, -2.6]]) { g.beginPath(); g.arc(cx, cy, 2.1, 0, 7); g.fillStyle = C.oro; g.fill(); g.lineWidth = 1; g.strokeStyle = C.linea; g.stroke() }
 }
-function mazo(g) { // mazo de madera con cabeza de metal, en coordenadas del brazo (la mano está en y = 21.5)
-  rr(g, -2.8, 13, 5.6, 36, 2); rellena(g, C.pie, 2.4)
-  g.fillStyle = C.suela; g.fillRect(-2.8, 30, 5.6, 2); g.fillRect(-2.8, 35, 5.6, 2)
-  rr(g, -16, 44, 32, 19, 3.5); rellena(g, '#9aa1a8', 3)
-  g.fillStyle = C.plata; g.fillRect(-13, 46.5, 26, 3.5)
-  g.fillStyle = C.correaL; g.fillRect(-16, 51, 3, 9); g.fillRect(13, 51, 3, 9)
-  rr(g, -16, 44, 32, 19, 3.5); g.lineWidth = 3; g.strokeStyle = C.linea; g.stroke()
-}
 function brazo(g, hx, hy, ang, sentido, azul, lejos, objeto, largo = 1) { // hombro (hx,hy); ang: 0 cuelga; sentido +1 / -1 gira hacia afuera o adelante; largo > 1: estirado (colgando)
   g.save(); g.translate(hx, hy); g.rotate(ang * sentido)
   const mano = 21.5 * largo
   rr(g, -5.6, -4, 11.2, mano - 0.5, 5.4); rellena(g, lejos ? C.negroL : C.negro, 2.8)
   g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(-3.4, -2, 2, 12)
   if (azul) { const cs = [C.cuenta2, C.cuenta1, C.plata, C.cuenta2, C.cuenta1]; cs.forEach((c, i) => { g.fillStyle = c; g.fillRect(-5.4 + i * 2.2, mano - 10, 2.2, 3.6) }) } // pulseras de cuentas
-  if (objeto === 'mazo') mazo(g) // sigue la dirección del brazo; la mano se pinta encima del mango
   elipse(g, 0, mano, 5.3, 5.3, C.piel, 2.6)
   if (objeto === 'movil') { g.save(); g.translate(0, 19); g.rotate(-ang * sentido); movil(g); elipse(g, -1, 3, 4.6, 4.2, C.piel, 2.2); g.restore() }
   g.restore()

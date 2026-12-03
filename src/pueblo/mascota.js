@@ -17,15 +17,11 @@ const AL_AZAR = ['El pueblo del fondo está armado por código, loseta por loset
 const AY = ['¡Oye, ten cuidado!', '¡Oye, eso dolió!', '¡Auch! Todo me da vueltas…', '¡No soy una pelota, eh!', 'Uff… creo que vi estrellitas.']
 const WII = ['¡Wiii! ¿Otra vez?', '¡Qué vueltas! Me encantó.', '¡Aterrizaje perfecto!']
 const SALUDO = '¡Hola! Soy la versión de Darlan en dibujo. Te acompaño en el recorrido.'
-// si lo molestas mucho (arrastrarlo, lanzarlo, estrellarlo): dos advertencias y luego se enoja, salta hacia la pantalla con un mazo y «cierra» la ventana
-const AVISO1 = ['Oye, ya basta… me estás mareando.', 'Eh, eh, tranquilo. No soy un juguete.', 'Una vez más y me voy a enojar, ¿eh?']
-const AVISO2 = ['¡ÚLTIMA advertencia! Si me sigues molestando, me enojo de verdad.', 'Te lo digo en serio… no me hagas enojar.']
 // sentado o colgado de una ventana de la página ({t} = título de esa ventana)
 const SENTADO = ['¡Qué buena vista desde aquí arriba!', 'Me siento un ratito sobre «{t}».', 'Desde aquí vigilo «{t}». Todo en orden.', 'Ojo, no muevas la página que me caigo.', 'Este marco es más cómodo de lo que parece.']
 const CLIC_SENTADO = ['¿Me bajas? Bueno, no: aquí estoy bien.', 'Puedes agarrarme y llevarme a otra ventana.', 'Si caigo justo al lado de una esquina, me agarro con una mano.', 'Si haces scroll, voy montado en «{t}».']
 const COLGADO = ['¡Uy! ¡Me agarré de la esquina justo a tiempo!', '¡Ayuda! ¡Me resbalo!', '¡No mires abajo, no mires abajo!', '¡Uf, por poco! Una mano basta… creo.']
 const SUBE = ['¡Uf! Lo logré.', 'Escalada completada.', 'Nada mal para alguien de 80 píxeles.']
-const PERDON = 'Hmpf… te perdono. Pero pórtate bien con mi pantalla.'
 const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2)
 const lerp = (a, b, t) => a + (b - a) * t
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -65,19 +61,37 @@ async function iniciar() {
   const rincon = () => { const s = escRincon(); return { x: limiteX(casaX ?? (innerWidth >= 761 ? 6 : -6), s), y: innerHeight - (CH - 6) * s, s } }
   const enAncla = () => { const r = ancla.getBoundingClientRect(); return { x: r.left, y: r.top, s: r.width / CW } }
   const meta = (d) => (d === 'ancla' ? enAncla() : rincon())
-  let modo = 'rincon', pos = rincon(), vj = null, vistaDock = 'abajo', arrastre = null, caida = null, bola = null, furia = null, percha = null
+  let modo = 'rincon', pos = rincon(), vj = null, vistaDock = 'abajo', arrastre = null, caida = null, bola = null, percha = null
   const aplica = () => {
     cont.style.transform = `translate3d(${Math.round(pos.x)}px,${Math.round(pos.y)}px,0)`
     lienzo.style.width = Math.round(CW * pos.s) + "px"; lienzo.style.height = Math.round(CH * pos.s) + "px"
     cont.classList.toggle('viaja', modo === 'viaje' || !!arrastre || !!caida || !!bola)
     cont.classList.toggle('en-libro', modo === 'ancla')
+    acomodaBurbuja()
+  }
+  // el globo sale a la derecha; si no cabe, a la izquierda; y se corre lo necesario para no salirse por arriba ni por los lados
+  const acomodaBurbuja = () => {
+    if (!burbuja.classList.contains('ver')) return
+    const w = burbuja.offsetWidth, cw = CW * pos.s, M = 6
+    const cabeDer = pos.x + cw + w <= innerWidth - M, cabeIzq = pos.x - w >= M
+    cont.classList.toggle('burbuja-izq', !cabeDer && (cabeIzq || pos.x + cw / 2 > innerWidth / 2))
+    const x = pos.x + burbuja.offsetLeft, y = pos.y + burbuja.offsetTop // posición sin el corrimiento (offset* ignora translate)
+    const dx = Math.max(M - x, Math.min(0, innerWidth - M - w - x)), dy = Math.max(0, 96 - y) // 96: debajo del nombre, el reloj y la barra de navegación
+    burbuja.style.translate = dx || dy ? `${Math.round(dx)}px ${Math.round(dy)}px` : ''
+    // la colita apunta a la cabeza: se desliza por el borde del globo, se voltea según el lado y, si el globo quedó más abajo que la cabeza, sale por arriba
+    const caX = pos.x + cw / 2, caY = pos.y + 60 * pos.s, izq = x + dx + burbuja.clientLeft, ancho = burbuja.clientWidth
+    const colaW = burbuja.clientLeft * 0.625 // la colita mide 10/16 del borde del marco
+    const cx = Math.max(4, Math.min(ancho - colaW - 4, caX - izq - colaW / 2))
+    const s = burbuja.style; s.setProperty('--cola-x', Math.round(cx) + 'px')
+    s.setProperty('--cola-sx', caX > izq + cx + colaW / 2 ? -1 : 1) // el dibujo apunta hacia abajo a la izquierda
+    burbuja.classList.toggle('cola-arriba', y + dy > caY - 10)
   }
 
   // ---------- comportamiento en la esquina ----------
   // act: quieto | habla | saluda | salta | musica | duerme
   let act = 'quieto', actT = 0, ocupado = false, ultimaActividad = Date.now(), ciclo = 0, cola = 0, ultimaCharla = 0, guiño = 0
   const pon = (a) => { act = a; actT = performance.now() }
-  const puedeActuar = () => (modo === 'rincon' || modo === 'ancla') && !arrastre && !caida && !bola && !furia
+  const puedeActuar = () => (modo === 'rincon' || modo === 'ancla') && !arrastre && !caida && !bola
   let fotoVista = false, clics = 0, toques = []
   const oculta = () => burbuja.classList.remove('ver')
   ;(async function parpadeo() { for (;;) { await espera(2400 + Math.random() * 2600); if (act !== 'quieto' || modo !== 'rincon') continue; guiño = Math.random() < 0.25 ? 2 : 1; await espera(guiño === 2 ? 420 : 150); guiño = 0 } })()
@@ -174,8 +188,8 @@ async function iniciar() {
   })
 
   // ---------- se estrelló contra el suelo: aplastado, estrellitas y enojado ----------
-  async function estrellado(culpa = true) { // culpa: lo lanzaste tú (suma a su paciencia); si se cayó solo, no
-    const mio = ++ciclo; ocupado = true; pon('estrellado'); oculta(); if (culpa) molesta(2)
+  async function estrellado() {
+    const mio = ++ciclo; ocupado = true; pon('estrellado'); oculta()
     await espera(1500); if (mio !== ciclo) return
     ocupado = false; habla(AY[Math.floor(Math.random() * AY.length)], { como: 'enojado' })
   }
@@ -188,100 +202,10 @@ async function iniciar() {
   function duerme() { if (ocupado || act === 'duerme' || modo !== 'rincon' || arrastre) return; pon('duerme'); oculta() }
   function despierta() { ultimaActividad = Date.now(); if (act === 'duerme') { pon('quieto'); habla('¡Ah! Estaba descansando un momento.') } }
 
-  // ---------- paciencia: cada molestia suma; si lo dejas en paz 90 s se le pasa ----------
-  // arrastrarlo +1, lanzarlo +2, estrellarlo +2. Con 3 avisa, con 6 da la última advertencia y con 9 se enoja (≈ tres lanzamientos que se estrellan).
-  let molestia = 0, ultMolestia = 0, avisos = 0, tRevisa = 0
   const elige = (l) => l[Math.floor(Math.random() * l.length)]
-  function molesta(n) {
-    if (furia) return
-    const ahora = Date.now(); if (ahora - ultMolestia > 90000) { molestia = 0; avisos = 0 } // 90 s en paz y se le pasa
-    ultMolestia = ahora; molestia += n
-    clearTimeout(tRevisa); tRevisa = setTimeout(() => revisaEnojo(0), 1600)
-  }
-  function revisaEnojo(intento) {
-    if (furia) return
-    // espera a que termine lo que está haciendo (aterrizar, quejarse del golpe…), sin pisarle la frase
-    if (!puedeActuar() || ocupado) { if (intento < 14) tRevisa = setTimeout(() => revisaEnojo(intento + 1), 700); return }
-    // siempre en orden: aviso 1 → aviso 2 → furia (aunque sume muchos puntos de golpe)
-    if (avisos >= 2 && molestia >= 9) { if (modo === 'rincon') empiezaFuria(); else if (intento < 14) tRevisa = setTimeout(() => revisaEnojo(intento + 1), 700); return }
-    if (avisos === 1 && molestia >= 6) { avisos = 2; habla(elige(AVISO2), { como: 'enojado' }) }
-    else if (avisos === 0 && molestia >= 3) { avisos = 1; habla(elige(AVISO1), { como: 'enojado' }) }
-  }
-
-  // ---------- furia: tiembla, salta hacia la pantalla (crece), levanta el mazo, golpea el vidrio y «cierra» la ventana ----------
-  const textoFuria = document.createElement('div'); textoFuria.className = 'furia-texto'; textoFuria.setAttribute('aria-live', 'assertive'); document.body.append(textoFuria)
-  const grita = (t) => {
-    if (textoFuria.textContent === t) return
-    textoFuria.textContent = t; textoFuria.classList.remove('ver'); void textoFuria.offsetWidth; textoFuria.classList.add('ver')
-    ;[...t].filter(suena).forEach((_, i) => setTimeout(() => blip('grito'), i * 55)) // el grito también «habla», grave y rápido
-  }
-  function empiezaFuria() {
-    percha = null
-    ++ciclo; ocupado = true; oculta(); if (act === 'foto') cierraFoto(); caida = null; clearTimeout(tRevisa)
-    furia = { t0: performance.now(), from: { ...pos }, golpe: false, fin: false }
-    pon('furia'); cont.classList.add('furia')
-    if (calmo) { furia.fin = true; grita('¡YA ME CANSASTE!'); setTimeout(cierraVentana, 1200) } // sin animación si el sistema pide reducir movimiento
-  }
-  function vidrioRoto(x, y) { // grietas que salen del punto del golpe (SVG a pantalla completa)
-    const W = innerWidth, H = innerHeight, R = Math.hypot(W, H), rayos = [], anillos = []
-    const n = 11 + Math.floor(Math.random() * 4), angs = []
-    for (let i = 0; i < n; i++) angs.push((i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.4)
-    for (const a of angs) { // cada rayo es una línea quebrada que se aleja del centro
-      let px = x, py = y, d = 0, pts = [`${x},${y}`]; const largo = R * (0.35 + Math.random() * 0.5)
-      while (d < largo) { d += 30 + Math.random() * 60; const b = a + (Math.random() - 0.5) * 0.35; px = x + Math.cos(b) * d; py = y + Math.sin(b) * d; pts.push(`${px.toFixed(1)},${py.toFixed(1)}`) }
-      rayos.push(pts.join(' '))
-    }
-    for (const r of [38, 95, 170]) anillos.push(angs.map((a) => { const k = r * (0.8 + Math.random() * 0.4); return `${(x + Math.cos(a) * k).toFixed(1)},${(y + Math.sin(a) * k).toFixed(1)}` }).join(' '))
-    const svg = `<svg class="grieta" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true" style="--x:${x}px;--y:${y}px">
-      <circle cx="${x}" cy="${y}" r="26" fill="rgba(255,255,255,.35)"/>
-      ${anillos.map((p) => `<polygon points="${p}"/>`).join('')}${rayos.map((p) => `<polyline points="${p}"/>`).join('')}</svg>`
-    document.body.insertAdjacentHTML('beforeend', svg)
-  }
-  function furiaFrame(ahora) {
-    const t = furia.fijo ?? ahora - furia.t0, f = furia, s0 = f.from.s
-    // tamaño final: casi todo el alto; la cabeza del mazo (y ≈ 168 del lienzo) queda al 80 % del alto de la ventana
-    const sB = Math.min((innerWidth / CW) * 0.95, innerHeight / 200), to = { x: (innerWidth - CW * sB) / 2, y: innerHeight * 0.8 - 168 * sB, s: sB }, abajo = -0.3
-    const cara = { ojos: 'enojado', boca: Math.floor(ahora / 120) % 2 ? 'abierta' : 'o' }
-    if (f.fin) { pos = { ...to }; return pinta({ ...cara, agacha: 0.5, brazoI: 0.35, brazoD: abajo, objeto: 'mazo' }) }
-    if (t < 1000) { // temblando de rabia
-      grita('¡YA ME CANSASTE!')
-      pos = { ...f.from, x: f.from.x + Math.sin(t / 22) * 3 }
-      return pinta({ ...cara, brazoI: -0.45, brazoD: -0.45, agacha: 0.15 + Math.abs(Math.sin(t / 60)) * 0.1, incl: Math.sin(t / 35) * 0.05 }, 'estrellas')
-    }
-    if (t < 1250) { pos = { ...f.from }; return pinta({ ...cara, agacha: (t - 1000) / 250, brazoI: 0.2, brazoD: 0.2 }) } // se agacha para tomar impulso
-    if (t < 1900) { // salto hacia ti: crece hasta llenar la pantalla
-      const p = (t - 1250) / 650, e = ease(p)
-      pos = { x: lerp(f.from.x, to.x, e), y: lerp(f.from.y, to.y, e) - Math.sin(Math.PI * p) * innerHeight * 0.22, s: lerp(s0, sB, e) }
-      return pinta({ ...cara, aire: 1, alto: 2, brazoI: 2.6, brazoD: 2.9 * Math.min(1, p * 1.6), objeto: 'mazo' })
-    }
-    if (t < 2250) { pos = { ...to, x: to.x + Math.sin(t / 30) * 4 }; return pinta({ ...cara, brazoI: 2.7, brazoD: 2.95, agacha: 0.15, objeto: 'mazo' }) } // mazo arriba
-    if (t < 2400) { // ¡mazazo!
-      const p = (t - 2250) / 150, k = p * p
-      pos = { ...to }; return pinta({ ...cara, brazoI: lerp(2.7, 0.35, k), brazoD: lerp(2.95, abajo, k), agacha: k * 0.5, objeto: 'mazo' })
-    }
-    if (!f.golpe) { // impacto donde quedó la cabeza del mazo: destello, vidrio roto y temblor
-      f.golpe = true; grita('¡¡BAM!!')
-      destello.classList.remove('va'); void destello.offsetWidth; destello.classList.add('va')
-      vidrioRoto(to.x + 72 * sB, to.y + 168 * sB)
-    }
-    if (t > 3900) { f.fin = true; cierraVentana() }
-    const tiembla = Math.max(0, 1 - (t - 2400) / 500) * 10
-    pos = { ...to, x: to.x + Math.sin(t / 18) * tiembla, y: to.y + Math.cos(t / 23) * tiembla }
-    return pinta({ ...cara, brazoI: 0.35, brazoD: abajo, agacha: 0.5, objeto: 'mazo' })
-  }
-  function cierraVentana() {
-    try { sessionStorage.setItem('yo-furia', '1') } catch {} // al volver, te «perdona»
-    const fin = document.createElement('div'); fin.className = 'furia-fin'; fin.setAttribute('role', 'alertdialog'); fin.setAttribute('aria-label', 'La mascota cerró la ventana')
-    fin.innerHTML = '<p class="ff-titulo">Yo cerró esta ventana.</p><p>Te lo advertí… 😤</p><button type="button">Pedir perdón y volver a abrir</button>'
-    document.body.append(fin); textoFuria.classList.remove('ver')
-    const b = fin.querySelector('button'); b.addEventListener('click', () => location.reload()); setTimeout(() => b.focus(), 50)
-    // el navegador solo deja cerrar pestañas abiertas por un script; si no, se queda en la pantalla negra
-    setTimeout(() => { try { window.close() } catch {} }, 900)
-  }
 
   // solo en desarrollo (npm run dev): window.__yo para probar sin arrastrarlo 20 veces; no entra en el build
-  // __yo.verFuria(ms) congela la animación en ese instante (para capturas)
-  if (import.meta.env?.DEV) window.__yo = { molesta, furia: empiezaFuria, verFuria: (ms) => { if (!furia) empiezaFuria(); furia.fijo = ms }, estado: () => ({ molestia, avisos, act, modo, ocupado, furia: !!furia, percha: percha?.tipo || null, arrastre: !!arrastre, pos: [Math.round(pos.x), Math.round(pos.y)], bola: !!bola, caida: !!caida, burbuja: burbuja.classList.contains('ver') ? texto.textContent : '' }) }
+  if (import.meta.env?.DEV) window.__yo = { habla: (t) => habla(t), casa: (x) => { casaX = x }, sienta: (el, x) => sentarse(el, x), estado: () => ({ act, modo, ocupado, percha: percha?.tipo || null, arrastre: !!arrastre, pos: [Math.round(pos.x), Math.round(pos.y)], bola: !!bola, caida: !!caida, burbuja: burbuja.classList.contains('ver') ? texto.textContent : '' }) }
 
   // ---------- ventanas de la página: se sienta en el borde de arriba, se cuelga si llega rápido y va montado al hacer scroll ----------
   const SUPERFICIES = 'main .marco, main .cinta'
@@ -387,7 +311,7 @@ async function iniciar() {
   let mov = 0
   lienzo.style.touchAction = 'none'
   lienzo.addEventListener('pointerdown', (e) => {
-    if (modo !== 'rincon' || e.button > 0 || act === 'foto' || furia) return
+    if (modo !== 'rincon' || e.button > 0 || act === 'foto') return
     e.preventDefault(); try { lienzo.setPointerCapture(e.pointerId) } catch {} despierta(); ++ciclo; ocupado = true; oculta(); caida = null
     bola = null; percha = null; arrastre = { id: e.pointerId, px: e.clientX, py: e.clientY, vx: 0, vy: 0, t: performance.now(), t0: performance.now(), inc: 0, hist: [[e.clientX, e.clientY, performance.now()]] }; mov = 0
   })
@@ -405,7 +329,6 @@ async function iniciar() {
     const vx = (a1[0] - a0[0]) / dtl, vy = (a1[1] - a0[1]) / dtl, quieta = performance.now() - arrastre.t > 90
     casaX = limiteX(pos.x, pos.s); arrastre = null
     const v = Math.hypot(vx, vy), lanzado = !quieta && v > 0.7 && !calmo
-    if (mov > 20) molesta(lanzado ? 2 : 1) // un clic no cuenta; arrastrarlo sí, y lanzarlo más
     if (lanzado) { // ¡lanzado! se hace bola y rebota por la pantalla
       const r = 29 * pos.s
       bola = { x: pos.x + (CW / 2) * pos.s, y: pos.y + (SUELO - 31) * pos.s, vx: lim(vx, -4, 4), vy: lim(vy, -4, 4), r, ang: 0, ax: 1, ay: 1, v0: v, golpes: 0 }
@@ -456,7 +379,7 @@ async function iniciar() {
   let anterior = performance.now()
   const frame = (ahora) => {
     const dtf = Math.min(50, ahora - anterior); anterior = ahora
-    if (!arrastre && !bola && !furia && !percha) {
+    if (!arrastre && !bola && !percha) {
       const q = quiere()
       if (modo === 'rincon' && q) viaja('ancla')
       else if (modo === 'ancla' && !q) viaja('rincon')
@@ -498,8 +421,6 @@ async function iniciar() {
         if (fin === 'percha' || fin === 'esquina') { bola = null; if (fin === 'percha') sentarse(borde, b.x); else colgarse(esq.el, esq.lado); perchaFrame(ahora, resp) }
         else if (fin) { bola = null; casaX = limiteX(pos.x, s); pos = { ...rincon() }; if (fin === 'estrellado') estrellado(); else aterriza(); poseAccion(ahora, resp) }
         else pinta({ bola: 1, ang: b.ang, ax: b.ax, ay: b.ay })
-      } else if (furia) {
-        furiaFrame(ahora)
       } else if (percha) {
         perchaFrame(ahora, resp)
       } else if (caida) {
@@ -512,7 +433,7 @@ async function iniciar() {
           if (borde || esq) { caida = null; if (borde) sentarse(borde, cx); else colgarse(esq.el, esq.lado); perchaFrame(ahora, resp) }
           else {
             pinta({ aire: 1, alto: 2, brazoI: 2.4, brazoD: 2.4, ojos: 'asombro', boca: 'o' })
-            if (pos.y >= suelo) { pos.y = suelo; if (caida.dura && caida.vy > 0.9) { caida = null; casaX = limiteX(pos.x, s); estrellado(false) } else caida.aterrizado = ahora } // de muy alto (se soltó de una ventana): se estrella
+            if (pos.y >= suelo) { pos.y = suelo; if (caida.dura && caida.vy > 0.9) { caida = null; casaX = limiteX(pos.x, s); estrellado() } else caida.aterrizado = ahora } // de muy alto (se soltó de una ventana): se estrella
           }
         }
       } else {
@@ -562,7 +483,7 @@ async function iniciar() {
     else { salta(); await espera(800); habla(m) }
   })
   setInterval(() => {
-    if (modo !== 'rincon' || arrastre || caida || bola || furia) return
+    if (modo !== 'rincon' || arrastre || caida || bola) return
     const quieto = Date.now() - ultimaActividad
     if (!ocupado && act !== 'duerme' && quieto > 60000) duerme()
     else if (!ocupado && act !== 'duerme' && quieto > 14000 && Date.now() - ultimaCharla > 20000) { ultimaCharla = Date.now(); if (cola++ % 2 === 0) musica(22000); else habla(AL_AZAR[Math.floor(cola / 2) % AL_AZAR.length]) }
@@ -571,7 +492,6 @@ async function iniciar() {
   // ---------- arranque ----------
   if (quiere()) { modo = 'ancla'; pos = enAncla() }
   cont.hidden = false; requestAnimationFrame(frame)
-  let perdon = false; try { perdon = sessionStorage.getItem('yo-furia') === '1'; sessionStorage.removeItem('yo-furia') } catch {}
-  if (modo === 'rincon') { await espera(1800); if (modo === 'rincon' && !arrastre) { ultimaCharla = Date.now(); if (perdon) habla(PERDON, { como: 'enojado' }); else habla(SALUDO, { saluda: true }) } }
+  if (modo === 'rincon') { await espera(1800); if (modo === 'rincon' && !arrastre) { ultimaCharla = Date.now(); habla(SALUDO, { saluda: true }) } }
 }
 if (!window.__sinMascota) iniciar().catch((e) => console.warn('Mascota no disponible', e))
