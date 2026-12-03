@@ -24,7 +24,6 @@ const TONOS = {
   normal: { f: 520, onda: 'square', dur: 0.045, vari: 0.06, vol: 0.05 },
   feliz: { f: 640, onda: 'square', dur: 0.04, vari: 0.08, vol: 0.05 },
   enojado: { f: 230, onda: 'sawtooth', dur: 0.05, vari: 0.04, vol: 0.06 },
-  grito: { f: 170, onda: 'sawtooth', dur: 0.07, vari: 0.1, vol: 0.08 },
 }
 
 function prepara() {

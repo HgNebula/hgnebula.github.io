@@ -184,28 +184,6 @@ html.gui-lista .casilla.vacia{cursor:var(--cursor,auto)}
 .yo canvas{display:block;width:120px;height:180px;image-rendering:pixelated;touch-action:none;user-select:none;-webkit-user-drag:none;pointer-events:auto;cursor:var(--cur-h,pointer) 4 4,pointer}
 .yo.viaja canvas{pointer-events:none;cursor:inherit}
 .yo.viaja .burbuja{opacity:0}
-/* furia: la mascota pasa por delante de todo, grita, rompe el «vidrio» y deja la pantalla negra */
-.yo.furia{z-index:40}
-.yo.furia canvas{pointer-events:none}
-.yo.furia .burbuja{display:none}
-.furia-texto{position:fixed;left:50%;top:9%;z-index:46;transform:translateX(-50%) scale(.4);opacity:0;pointer-events:none;white-space:nowrap;
-  font:700 clamp(30px,8vw,84px)/1 'Pixelify',monospace;color:#fff3d6;letter-spacing:.04em;
-  text-shadow:4px 0 #6b1f26,-4px 0 #6b1f26,0 4px #6b1f26,0 -4px #6b1f26,4px 4px #6b1f26,-4px 4px #6b1f26,4px -4px #6b1f26,-4px -4px #6b1f26,0 9px #24121a}
-.furia-texto.ver{animation:grito .35s cubic-bezier(.2,1.6,.4,1) forwards,sacude .09s linear .35s infinite}
-@keyframes grito{to{opacity:1;transform:translateX(-50%) scale(1)}}
-@keyframes sacude{0%{opacity:1;transform:translate(calc(-50% - 3px),1px)}50%{opacity:1;transform:translate(calc(-50% + 3px),-1px)}100%{opacity:1;transform:translate(calc(-50% - 3px),1px)}}
-.grieta{position:fixed;inset:0;width:100vw;height:100vh;z-index:45;pointer-events:none;fill:none;stroke:#fff;stroke-width:2.5;stroke-linejoin:round;
-  filter:drop-shadow(0 0 1px #24121a) drop-shadow(2px 2px 0 rgba(36,18,26,.55));transform-origin:var(--x) var(--y);animation:rompe .14s ease-out}
-.grieta polygon{stroke-width:1.6;opacity:.85}
-@keyframes rompe{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
-.furia-fin{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;
-  background:#000;color:#e9d9c4;font:400 18px/1.4 'Pixelify',monospace;animation:apaga .5s steps(5) both}
-.furia-fin .ff-titulo{font-size:clamp(24px,5vw,44px);color:#fff}
-.furia-fin p{margin:0}
-.furia-fin button{margin-top:10px;padding:10px 18px;font:700 16px/1 'Pixelify',monospace;color:#4a2a1c;background:#f6dfb3;border:3px solid #6b3a22;cursor:pointer}
-.furia-fin button:hover,.furia-fin button:focus-visible{background:#ffd75e;outline:0}
-@keyframes apaga{from{opacity:0;clip-path:inset(49% 0 49% 0)}60%{opacity:1;clip-path:inset(49% 0 49% 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
-@media (prefers-reduced-motion:reduce){.furia-texto.ver{animation:none;opacity:1;transform:translateX(-50%)}.furia-fin{animation:none}}
 /* globo de la mascota: cuadro de diálogo festoneado del Farm RPG (papel crema, tinta café) con su colita */
 .burbuja.marco{position:absolute;left:calc(100% - 4px);bottom:calc(100% - 96px);width:max-content;max-width:min(300px,62vw);font-size:15px;line-height:1.35;color:#4a2a1c;text-shadow:none;
   border:calc(16px * var(--u)) solid transparent;border-image:var(--dialogo, none) 16 fill / calc(16px * var(--u)) stretch;background:none;padding:0 2px;
@@ -218,6 +196,11 @@ html.gui-lista .casilla.vacia{cursor:var(--cursor,auto)}
 
 html.gui-lista .burbuja.marco::after{content:'';position:absolute;left:calc(6px * var(--u));bottom:calc(-16px * var(--u) - 7px * var(--u));width:calc(10px * var(--u));height:calc(8px * var(--u));background:var(--cola) 0 0/100% 100%;image-rendering:pixelated}
 html:not(.gui-lista) .burbuja.marco{background:#f6dfb3;border:3px solid #6b3a22;padding:8px}
+/* sin espacio a la derecha: el globo sale hacia la izquierda, con la colita del otro lado (mascota.js pone la clase) */
+.yo.burbuja-izq .burbuja.marco{left:auto;right:calc(100% - 4px);transform-origin:right bottom}
+@media (min-width:761px) and (min-height:800px){.yo.burbuja-izq .burbuja.marco{left:auto;right:calc(100% - 22px)}}
+html.gui-lista .burbuja.marco::after{left:var(--cola-x,calc(6px * var(--u)));transform:scaleX(var(--cola-sx,1))}
+html.gui-lista .burbuja.marco.cola-arriba::after{bottom:auto;top:calc(-16px * var(--u) - 7px * var(--u));transform:scale(var(--cola-sx,1),-1)}
 .burbuja.zzz{color:#a05a1c}
 
 /* ---- modo jugar ---- */
