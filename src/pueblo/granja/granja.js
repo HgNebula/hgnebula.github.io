@@ -10,7 +10,8 @@ const Q = new URLSearchParams(location.search)
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // ============ utilidades ============
-const cargar = (u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = PACK + enc(u) })
+// cada imagen cuenta para la barra de la pantalla de carga (window.__carga)
+const cargar = (u) => new Promise((ok) => { const C = (window.__carga ??= { total: 0, hechas: 0 }); C.total++; const listo = (v) => { C.hechas++; ok(v) }; const i = new Image(); i.onload = () => listo(i); i.onerror = () => { console.warn('No cargó', u); listo(null) }; i.src = PACK + enc(u) })
 const lerp = (a, b, t) => a + (b - a) * t
 const suave = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 function hash(x, y) { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296 }
