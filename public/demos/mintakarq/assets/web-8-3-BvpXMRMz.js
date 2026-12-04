@@ -1,0 +1,1 @@
+import{t as e}from"./php-worker-Clihejzi.js";async function t(){return await e(),await import(`./php_8_3-D8JUkV6u.js`)}async function n(){return await e(),(await import(`./php-worker-Clihejzi.js`).then(e=>e.n)).default}export{n as getIntlExtensionPath,t as getPHPLoaderModule};

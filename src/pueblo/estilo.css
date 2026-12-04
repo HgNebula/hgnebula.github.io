@@ -65,6 +65,7 @@ main{width:min(1100px,92vw);margin-inline:auto}
 .rejilla.dos{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
 .acciones{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 10px}
 .acciones.centro{justify-content:center}
+.demo-nota{margin:16px 0 0;padding:8px 12px;border-left:3px solid #ffd75e;background:rgba(255,215,94,.12)}
 .etiqueta{font-size:14px;letter-spacing:.04em;color:#9fe4c0;margin-bottom:.4em}
 .nota{font-size:14px;opacity:.85}
 .intro{max-width:760px;margin:0 auto 26px}
@@ -286,8 +287,10 @@ html.jugando .cab .reloj{position:fixed;top:74px;right:14px;margin:0;z-index:31}
 .pad .p-a{position:fixed;left:auto;right:22px;bottom:34px;width:64px;height:64px;border-radius:50%;font-size:24px}
 /* barra de inventario (casillas del pack): abajo al centro; en pantallas táctiles, en columna a la derecha */
 .mochila{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:2px}
-.mochila .casilla{position:relative;width:46px;height:46px;padding:0;border:0;background:var(--casilla,#6b3a22) center/100% 100% no-repeat;image-rendering:pixelated;cursor:inherit;color:#fff3c4;font:inherit}
-.mochila .casilla.sel{background-image:var(--casilla-sel,none);transform:translateY(-3px)}
+.mochila .casilla{position:relative;width:46px;height:46px;padding:0;border:0;background:var(--mochila-casilla,#6b3a22) center/100% 100% no-repeat;image-rendering:pixelated;cursor:inherit;color:#fff3c4;font:inherit}
+.mochila .casilla.sel{background-image:var(--mochila-casilla-sel,none);transform:translateY(-3px)}
+.mochila .casilla:hover,.mochila .casilla:focus-visible{background-image:var(--mochila-casilla,none)}
+.mochila .casilla.sel:hover,.mochila .casilla.sel:focus-visible{background-image:var(--mochila-casilla-sel,none)}
 .mochila .casilla:disabled{cursor:inherit}
 .mochila canvas{position:absolute;left:7px;top:7px;width:32px;height:32px;image-rendering:pixelated}
 .mochila b{position:absolute;right:4px;bottom:1px;font-size:13px;text-shadow:1px 1px 0 #2e1a12,-1px 1px 0 #2e1a12,1px -1px 0 #2e1a12,-1px -1px 0 #2e1a12}
@@ -421,3 +424,29 @@ html:not(.gui-lista) .foto-yo figcaption{background:#f6dfb3;border:3px solid #6b
   .dl-retrato canvas{width:calc(44px * var(--z));height:calc(44px * var(--z))}
   .dl-nombre{font-size:18px}
 }
+
+/* ---- carrusel de capturas de los proyectos (carrusel.js) ---- */
+.carrusel{position:relative;display:block;width:100%;margin:14px 0}
+.car-pista{display:flex;container-type:inline-size;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;background:#0a0d1c;border:3px solid #0a0d1c;cursor:grab}
+.car-pista::-webkit-scrollbar{display:none}
+.car-pista:focus-visible{outline:3px solid #ffd75e;outline-offset:2px}
+.car-pista.arrastrando{scroll-snap-type:none;cursor:grabbing;user-select:none}
+.carrusel figure{flex:0 0 100%;margin:0;scroll-snap-align:center;scroll-snap-stop:always;display:flex;flex-direction:column;align-items:center}
+.carrusel figure img,.carrusel figure:not(.ancha) img{width:auto;max-width:100%;height:min(62.5cqi,70vh);min-height:200px;object-fit:contain;border:0;-webkit-user-drag:none}
+.carrusel figcaption{width:100%;margin:0;padding:6px 8px;text-align:center;background:#0a0d1c;color:#fff3c4;opacity:1}
+.car-btn{border:3px solid #6b3a22;background:#f6dfb3;color:#6b3a22;font:700 22px/1 'Pixelify',monospace;cursor:pointer}
+.car-btn:hover,.car-btn:focus-visible{background:#ffd75e;outline:0}
+.car-ant,.car-sig{position:absolute;top:calc(50% - 36px);width:38px;height:44px;padding:0}
+.car-ant{left:6px}.car-sig{right:6px}
+.car-pie{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:8px}
+.car-pausa{width:32px;height:28px;padding:0;font-size:13px}
+.car-pausa::before{content:'❚❚'}
+.car-pausa[aria-pressed="true"]::before{content:'▶'}
+.car-quieto .car-pausa{display:none}
+.car-puntos{display:flex;gap:8px}
+.car-puntos button{width:14px;height:14px;padding:0;border:3px solid #0a0d1c;background:#f6dfb3;cursor:pointer}
+.car-puntos button[aria-current]{background:#ffd75e;transform:scale(1.25)}
+.car-puntos button:focus-visible{outline:3px solid #ffd75e;outline-offset:2px}
+.libro-c .carrusel{max-width:100%}
+.libro-c .car-pista,.libro-c .carrusel figcaption{border-color:#6b3a22;background:#6b3a22}
+@media (max-width:760px){.car-ant,.car-sig{width:30px;height:38px;font-size:18px}.car-ant{left:2px}.car-sig{right:2px}}

@@ -1,0 +1,25 @@
+import{n as e,r as t,t as n}from"./index-Drf0gaDp.js";var r=`
+.demo-carga{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#0f1115;color:#e8e8ea;font:15px/1.5 Inter,system-ui,sans-serif}
+.demo-carga .caja{max-width:420px;padding:28px;text-align:center}
+.demo-carga h1{margin:0 0 6px;font:800 22px Manrope,system-ui,sans-serif}
+.demo-carga .barra{height:4px;margin:18px 0 10px;border-radius:4px;background:#262a33;overflow:hidden}
+.demo-carga .barra i{display:block;width:40%;height:100%;border-radius:4px;background:#7c5cff;animation:demo-ir 1.2s ease-in-out infinite}
+.demo-carga small{color:#9a9da3}
+@keyframes demo-ir{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){.demo-carga .barra i{animation:none;width:100%}}
+.demo-etiqueta{position:fixed;right:12px;bottom:12px;z-index:9998;display:grid;justify-items:end;gap:8px;font:13px/1.45 Inter,system-ui,sans-serif}
+.demo-etiqueta>button{border:0;border-radius:999px;padding:5px 14px;font-weight:700;letter-spacing:.08em;color:#fff;cursor:pointer;background:linear-gradient(135deg,#7c5cff,#e0569a);box-shadow:0 4px 14px rgba(60,30,120,.35)}
+.demo-etiqueta .panel{width:min(340px,calc(100vw - 24px));padding:14px 16px;border-radius:14px;color:#1d1f24;background:#fff;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+.demo-etiqueta .panel p{margin:0 0 8px}
+.demo-etiqueta .panel .acciones{display:flex;gap:12px;align-items:center;margin-top:10px}
+.demo-etiqueta .panel .acciones button{border:0;border-radius:9px;padding:6px 12px;font:inherit;font-weight:600;color:#fff;background:#7c5cff;cursor:pointer}
+.demo-etiqueta .panel a{color:#6a4dff}
+`;function i(){let e=document.createElement(`style`);e.textContent=r,document.head.append(e);let t=document.createElement(`div`);return t.className=`demo-carga`,t.setAttribute(`role`,`status`),t.innerHTML=`<div class="caja"><h1>MintakaRQ · demo en vivo</h1>
+    <p>La API PHP real va a correr dentro de tu navegador, compilada a WebAssembly, con una base SQLite.</p>
+    <div class="barra"><i></i></div><small class="paso">Preparando…</small></div>`,document.body.append(t),{paso:e=>t.querySelector(`.paso`).textContent=e,error:e=>{t.querySelector(`.barra`).remove(),t.querySelector(`.paso`).textContent=`No se pudo iniciar la demo: `+e},quitar:()=>t.remove()}}function a(t){let r=document.createElement(`aside`);r.className=`demo-etiqueta`,r.setAttribute(`aria-label`,`Demo`),r.innerHTML=`<button type="button" aria-expanded="false">DEMO</button>`;let i=r.querySelector(`button`);i.addEventListener(`click`,()=>{let a=i.getAttribute(`aria-expanded`)===`true`;if(i.setAttribute(`aria-expanded`,String(!a)),r.querySelector(`.panel`)?.remove(),a)return;let o=document.createElement(`div`);o.className=`panel`,o.innerHTML=`
+      <p><b>Todo corre en tu navegador.</b> La API es el código PHP real del proyecto, ejecutado con PHP 8.3 compilado a
+      WebAssembly; la base de datos es SQLite. Tus cambios se guardan solo aquí.</p>
+      <p>Entra con cualquiera de los usuarios de la pantalla de inicio: cada rol ve y puede hacer cosas distintas
+      (prueba el coordinador para asignar y el desarrollador para mover sus RQs).</p>
+      <div class="acciones"><button type="button">Restablecer demo</button>
+      <a href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código</a></div>`,o.querySelector(`button`).addEventListener(`click`,()=>{t.addEventListener(`message`,t=>{t.data?.tipo===`borrado`&&(n(null),localStorage.removeItem(`mintakarq:ori`),location.href=`${e}/`)}),t.postMessage({tipo:`borrar`})}),r.append(o)}),document.body.append(r)}async function o(){let n=i();try{if(!(`serviceWorker`in navigator))throw Error(`este navegador no admite service workers`);let r=new Worker(new URL(`/demos/mintakarq/assets/php-worker-Clihejzi.js`,``+import.meta.url),{type:`module`}),i=new Promise((e,t)=>{r.addEventListener(`message`,r=>{r.data?.tipo===`progreso`&&n.paso(r.data.texto),r.data?.tipo===`listo`&&e(),r.data?.tipo===`error`&&t(Error(r.data.texto))}),r.addEventListener(`error`,e=>t(Error(e.message||`el worker no arrancó`)))});navigator.serviceWorker.addEventListener(`message`,e=>{if(e.data?.tipo!==`demo-php`)return;let t=e.data.peticion;r.postMessage(t,[e.ports[0],...t.body?[t.body.buffer]:[]])});let o=await navigator.serviceWorker.register(`${e}/sw-demo.js`,{scope:`${e}/`});if(await navigator.serviceWorker.ready,!navigator.serviceWorker.controller){let e=new Promise(e=>navigator.serviceWorker.addEventListener(`controllerchange`,e,{once:!0}));o.active?.postMessage(`reclamar`),await e}await i,n.quitar(),a(r),t(()=>import(`./ori-mintaka-D0uAzhyL.js`).then(e=>e.iniciarOri()),[]).catch(e=>console.warn(`ORI no disponible`,e))}catch(e){throw n.error(e instanceof Error?e.message:String(e)),e}}export{o as iniciarDemo};
