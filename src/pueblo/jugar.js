@@ -1,5 +1,9 @@
 // Modo jugar: el fondo pasa a ser un juego. Caminas con el granjero por el pueblo, entras a mi casa
 // y cada rincón (escritorios, recetario, chimenea, ropero, teléfono) abre una parte del portafolio.
+import { conversa, dialogoAbierto, avanzaDialogo, cierraDialogo } from './dialogo.js'
+import { bienvenida, charlaNathaly } from './charlas.js'
+import { retrato } from './personajes.js'
+import { hojaFR, recorte } from './ui.js'
 const raiz = document.documentElement
 const hud = document.getElementById('hud'), aviso = document.getElementById('aviso'), libro = document.getElementById('libro')
 const libroT = document.getElementById('libro-t'), libroC = libro.querySelector('.libro-c')
@@ -22,7 +26,8 @@ const CONTENIDO = {
   tecnologias: () => ['Mi equipo', limpia(document.querySelectorAll('#sobre-mi .marco')[1])],
   contacto: () => ['Contacto', limpia(document.querySelector('#contacto .marco'))],
 }
-const VERBO = { servicios: 'Leer', 'sobre-mi': 'Mirar', tecnologias: 'Abrir', contacto: 'Llamar', vecino: 'Hablar', cerrada: 'Tocar' }
+const KIRARA = ['Prrr... ronronea feliz.', 'Te mira con sus ojitos azules y parpadea lento.', 'Se estira y se deja acariciar la cabecita.', 'Mrrau. Parece que le caes bien.']
+const VERBO = { servicios: 'Leer', 'sobre-mi': 'Mirar', tecnologias: 'Abrir', contacto: 'Llamar', vecino: 'Hablar', cerrada: 'Tocar', nathaly: 'Hablar', kirara: 'Acariciar', cosa: 'Mirar' }
 
 // ---------- avisos (abajo al centro) ----------
 function muestraAviso(titulo, texto, ms = 0) {
@@ -34,33 +39,106 @@ function pintaCerca() {
   if (abierto) return
   if (!cerca) { aviso.hidden = true; return }
   if (cerca.id === 'puerta') return muestraAviso(cerca.titulo, cerca.texto)
-  muestraAviso(cerca.titulo, `${tecla()} · ${VERBO[cerca.id] || 'Ver'}`)
+  muestraAviso(cerca.titulo, `${tecla()} · ${cerca.verbo || VERBO[cerca.id] || 'Ver'}`)
 }
 addEventListener('granja:cerca', (e) => { cerca = e.detail; pintaCerca() })
+addEventListener('granja:mensaje', (e) => muestraAviso(e.detail.titulo, e.detail.texto, 2400))
+addEventListener('granja:recoge', (e) => { muestraAviso('+1 ' + e.detail.nombre, `Llevas ${e.detail.n} en el inventario`, 1600); pintaInv() })
+addEventListener('granja:inv', () => pintaInv())
 addEventListener('granja:abrir', (e) => {
   const p = e.detail
   if (p.id === 'vecino' || p.id === 'cerrada') return muestraAviso(p.titulo, p.texto, 3500)
+  if (p.id === 'nathaly') return hablaCon('nathaly', charlaNathaly())
+  if (p.id === 'kirara') return muestraAviso('Kirara', KIRARA[Math.floor(Math.random() * KIRARA.length)], 2600)
+  if (p.id === 'cosa') return hablaCon(null, p.lineas)
   const f = CONTENIDO[p.id]; if (!f) return
   const [titulo, nodo] = f()
   libroT.textContent = titulo; libroC.replaceChildren(nodo)
   abierto = true; libro.hidden = false; aviso.hidden = true; G().control.quieto = true
   libroC.scrollTop = 0; libro.querySelector('.cerrar').focus()
 })
+// conversación con un personaje con nombre: se detiene a Darlan y el otro lo mira mientras hablan
+async function hablaCon(id, lineas) {
+  const o = G().gente.find((g) => g.id === id)
+  aviso.hidden = true; G().control.quieto = true; if (o) o.conversa = true
+  await conversa(lineas)
+  if (o) o.conversa = false
+  if (activo) { G().control.quieto = false; pintaCerca() }
+}
 function cierraLibro() { abierto = false; libro.hidden = true; G().control.quieto = false; pintaCerca() }
 libro.querySelector('.cerrar').addEventListener('click', cierraLibro)
+
+// ---------- HUD del personaje: retrato de Darlan, vida (corazones) y energía (baja al correr) ----------
+const hudPj = document.getElementById('hud-pj')
+let hudListo = false, rafHud = 0
+async function montaHud() {
+  if (hudListo) return
+  hudListo = true
+  try {
+    const [barras, cara] = await Promise.all([hojaFR('Bars.png'), retrato('darlan')])
+    const st = raiz.style, url = (c) => `url(${c.toDataURL()})`
+    st.setProperty('--corazon', url(recorte(barras, 0, 0, 16, 16))); st.setProperty('--corazon-m', url(recorte(barras, 16, 0, 16, 16))); st.setProperty('--corazon-v', url(recorte(barras, 32, 0, 16, 16)))
+    st.setProperty('--barra', url(recorte(barras, 0, 96, 48, 16))); st.setProperty('--barra-v', url(recorte(barras, 144, 96, 48, 16)))
+    hudPj.querySelector('canvas').getContext('2d').drawImage(cara.limpia, 0, 0, 64, 64, 0, 0, 64, 64)
+  } catch (e) { console.warn('HUD sin arte', e) }
+}
+let vidaPintada = -1
+function pintaHud() {
+  const J = G()?.juego; if (!J) return
+  const vida = J.vida ?? 10
+  if (vida !== vidaPintada) { // 5 corazones = 10 medios
+    vidaPintada = vida; const v = hudPj.querySelector('.hp-vida')
+    v.replaceChildren(...Array.from({ length: 5 }, (_, i) => { const e = document.createElement('i'); if (vida < i * 2 + 1) e.className = 'vacio'; else if (vida < i * 2 + 2) e.className = 'medio'; return e }))
+    v.setAttribute('aria-label', `Vida: ${vida / 2} de 5 corazones`)
+  }
+  hudPj.querySelector('.hp-energia').style.setProperty('--e', (J.energia ?? 1).toFixed(3))
+  if (activo) rafHud = requestAnimationFrame(pintaHud)
+}
+
+// ---------- inventario: herramientas (1-3) y lo que vas recogiendo ----------
+const invEl = document.getElementById('mochila'), CASILLAS = 8
+let invListo = false
+async function montaInv() {
+  if (invListo) return
+  invListo = true
+  try {
+    const hoja = await hojaFR('Inventory/inventory.png'), st = raiz.style, url = (c) => `url(${c.toDataURL()})`
+    st.setProperty('--casilla', url(recorte(hoja, 7, 9, 18, 18))); st.setProperty('--casilla-sel', url(recorte(hoja, 7, 41, 18, 18)))
+  } catch (e) { console.warn('Inventario sin arte', e) }
+  invEl.replaceChildren(...Array.from({ length: CASILLAS }, (_, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'casilla'
+    b.append(Object.assign(document.createElement('canvas'), { width: 16, height: 16 }), document.createElement('b'), Object.assign(document.createElement('small'), { textContent: i + 1 }))
+    b.addEventListener('click', () => G().elige(i))
+    return b
+  }))
+  pintaInv()
+}
+function pintaInv() {
+  const g = G(); if (!g?.inv || !invEl.children.length) return
+  const { inv, HERRAMIENTAS, ITEMS } = g, claves = [...HERRAMIENTAS.map((h) => h.k), ...inv.orden].slice(0, CASILLAS)
+  ;[...invEl.children].forEach((b, i) => {
+    const k = claves[i], ic = k && g.icono(k), cx = b.querySelector('canvas').getContext('2d'), herr = i < HERRAMIENTAS.length
+    cx.clearRect(0, 0, 16, 16); if (ic?.img) { cx.imageSmoothingEnabled = false; cx.drawImage(ic.img, ic.sx, ic.sy, 16, 16, 0, 0, 16, 16) }
+    b.querySelector('b').textContent = !herr && k ? inv.items[k] : ''
+    const nombre = herr ? HERRAMIENTAS[i].nombre : k ? ITEMS[k]?.nombre : ''
+    b.title = nombre ? `${nombre}${herr ? ' (' + (i + 1) + ')' : ''}` : 'Vacío'; b.setAttribute('aria-label', b.title)
+    b.classList.toggle('sel', herr && inv.sel === i); b.setAttribute('aria-pressed', String(herr && inv.sel === i)); b.disabled = !herr
+  })
+}
 
 // ---------- entrar / salir ----------
 async function activar() {
   if (activo || !G()) return
   activo = true; volverA = scrollY
   raiz.classList.add('jugando'); hud.hidden = false
+  montaHud(); montaInv(); cancelAnimationFrame(rafHud); rafHud = requestAnimationFrame(pintaHud)
   await G().jugar(true)
-  muestraAviso('Modo jugar', matchMedia('(pointer: coarse)').matches ? 'Usa las flechas de la pantalla. Mi casa es la de la granja.' : 'Flechas o WASD para caminar. Mi casa es la de la granja.', 5000)
+  if (!dialogoAbierto()) { G().control.quieto = true; await conversa(bienvenida(matchMedia('(pointer: coarse)').matches)); if (activo) { G().control.quieto = false; pintaCerca() } }
 }
 async function desactivar() {
   if (!activo) return
-  activo = false; if (abierto) cierraLibro()
-  Object.assign(G().control, { x: 0, y: 0, accion: false, quieto: false })
+  activo = false; if (abierto) cierraLibro(); cierraDialogo()
+  Object.assign(G().control, { x: 0, y: 0, accion: false, quieto: false, corre: false })
   await G().jugar(false)
   raiz.classList.remove('jugando'); hud.hidden = true; aviso.hidden = true
   scrollTo({ top: volverA, behavior: 'instant' })
@@ -73,14 +151,16 @@ const DIRS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
 const pulsadas = new Set()
 const recalcula = () => { let x = 0, y = 0; for (const k of pulsadas) { const d = DIRS[k] || PAD[k]; if (d) { x += d[0]; y += d[1] } } Object.assign(G().control, { x, y }) }
 addEventListener('keydown', (e) => {
-  if (!activo) return
+  if (!activo || dialogoAbierto()) return
   if (e.code === 'Escape') { e.preventDefault(); abierto ? cierraLibro() : desactivar(); return }
   if (abierto) { if (e.code === 'KeyE') { e.preventDefault(); cierraLibro() } return }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G().control.corre = true; return }
+  if (/^Digit[1-8]$/.test(e.code)) { G().elige(Number(e.code.slice(5)) - 1); return }
   if (DIRS[e.code]) { e.preventDefault(); pulsadas.add(e.code); recalcula() }
   else if (['KeyE', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); G().control.accion = true }
 })
-addEventListener('keyup', (e) => { if (pulsadas.delete(e.code)) recalcula() })
-addEventListener('blur', () => { pulsadas.clear(); if (activo) recalcula() })
+addEventListener('keyup', (e) => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (G()) G().control.corre = false; return } if (pulsadas.delete(e.code)) recalcula() })
+addEventListener('blur', () => { pulsadas.clear(); if (activo) { G().control.corre = false; recalcula() } })
 
 // ---------- controles táctiles ----------
 const PAD = { arr: [0, -1], aba: [0, 1], izq: [-1, 0], der: [1, 0] }
@@ -90,4 +170,4 @@ document.querySelectorAll('#pad [data-d]').forEach((b) => {
   const off = () => { pulsadas.delete(k); recalcula() }
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off)
 })
-document.getElementById('pad-a').addEventListener('pointerdown', (e) => { e.preventDefault(); if (abierto) cierraLibro(); else G().control.accion = true })
+document.getElementById('pad-a').addEventListener('pointerdown', (e) => { e.preventDefault(); if (dialogoAbierto()) avanzaDialogo(); else if (abierto) cierraLibro(); else G().control.accion = true })

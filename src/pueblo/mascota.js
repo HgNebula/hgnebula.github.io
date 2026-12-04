@@ -5,7 +5,7 @@ import { hojaFR, recorte } from './ui.js'
 import { blip, suena } from './voz.js'
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
 const DICHOS = {
-  inicio: ['¡Hola! Soy la versión pixelada de Darlan. Te acompaño en el recorrido.'],
+  inicio: ['¡Hola! Soy ORI, la versión pixelada de Darlan. Te acompaño en el recorrido.'],
   servicios: ['Aquí está lo que hago: webs, sistemas a medida y apps móviles.', '¿Tienes todo en hojas de Excel? De eso se encarga la tarjeta de en medio.'],
   proyectos: ['Mercaderismo funciona sin conexión: guarda las marcaciones y las envía al volver la señal.', 'La ubicación se valida en el servidor, no en la app. Así no se puede falsear.'],
   'sobre-mi': ['Darlan es Ingeniero en Sistemas por la Universidad de Guayaquil.', 'Le gusta explicar las cosas sin tecnicismos.'],
@@ -16,7 +16,7 @@ const TRAS_FOTO = ['Sí, el gorro y los lentes son los de verdad.', 'En persona 
 const AL_AZAR = ['El pueblo del fondo está armado por código, loseta por loseta. ¡Saluda a los vecinos!', 'Debajo del libro de «Mi equipo» hay cintas: cambian la estación, la hora y el clima del pueblo.', 'Si el fondo te distrae, usa el botón «Pausar fondo».', '¿Quieres verme caminar? Vuelve a «Mi equipo» y salto para allá.', 'Puedes agarrarme y llevarme a otro lado. ¡Prueba!', 'Haz clic en mí: a veces bailo, a veces te enseño una foto.', 'Si me sueltas encima de una ventana, me siento en ella. Si caigo junto a una esquina, me agarro.']
 const AY = ['¡Oye, ten cuidado!', '¡Oye, eso dolió!', '¡Auch! Todo me da vueltas…', '¡No soy una pelota, eh!', 'Uff… creo que vi estrellitas.']
 const WII = ['¡Wiii! ¿Otra vez?', '¡Qué vueltas! Me encantó.', '¡Aterrizaje perfecto!']
-const SALUDO = '¡Hola! Soy la versión de Darlan en dibujo. Te acompaño en el recorrido.'
+const SALUDO = '¡Hola! Soy ORI, la versión de Darlan en dibujo. Te acompaño en el recorrido.'
 // sentado o colgado de una ventana de la página ({t} = título de esa ventana)
 const SENTADO = ['¡Qué buena vista desde aquí arriba!', 'Me siento un ratito sobre «{t}».', 'Desde aquí vigilo «{t}». Todo en orden.', 'Ojo, no muevas la página que me caigo.', 'Este marco es más cómodo de lo que parece.']
 const CLIC_SENTADO = ['¿Me bajas? Bueno, no: aquí estoy bien.', 'Puedes agarrarme y llevarme a otra ventana.', 'Si caigo justo al lado de una esquina, me agarro con una mano.', 'Si haces scroll, voy montado en «{t}».']

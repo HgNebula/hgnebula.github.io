@@ -32,6 +32,8 @@ async function montar() {
     const [dlg, ban] = await Promise.all([cargar(FR + encodeURIComponent('dialogue box.png')), cargar(FR + 'Inventory/Banner.png')])
     const p = (k, v) => raiz.setProperty(k, v)
     p('--papel', trozo(ban, 0, 0, 48, 48)); p('--dialogo', trozo(dlg, 0, 0, 48, 48)); p('--dialogo-liso', trozo(dlg, 0, 48, 48, 48))
+    // cuadro de conversación de los personajes con nombre: marco del retrato y placa del nombre
+    p('--marco-retrato', trozo(ban, 67, 3, 42, 42)); p('--placa', trozo(ban, 2, 113, 44, 15))
     // colita del globo: mismos colores que el cuadro (relleno del centro y el contorno más oscuro)
     const c = document.createElement('canvas'); c.width = dlg.width; c.height = dlg.height; const g0 = c.getContext('2d'); g0.drawImage(dlg, 0, 0)
     const d = g0.getImageData(0, 0, 48, 48).data, at = (x, y) => [...d.slice((y * 48 + x) * 4, (y * 48 + x) * 4 + 3)]
@@ -76,13 +78,14 @@ function iconoRed(sheet, r, fila) {
 async function farmUI() {
   const raiz2 = document.documentElement.style, p = (k, v) => raiz2.setProperty(k, v)
   const [hud, libro, redes] = await Promise.all([hojaFR('HUD.png'), hojaFR('Inventory/Book.png'), hojaFR('social network logos.png')])
-  // cursor: mano que señala (normal), mano clara (sobre algo que se puede pulsar) y puño (al pulsar); punto activo = punta del dedo
+  // cursor: la flecha café del pack (normal y al pulsar) y la clara sobre lo que se puede pulsar; punto activo = la punta
+  // (las manos de la misma hoja son para el modo construir del pack, no para señalar)
   const mano = (cx, cy) => {
     const c = recorte(hud, cx * 16, cy * 16, 16, 16, 2), d = c.getContext('2d').getImageData(0, 0, 32, 32).data
     let hx = 0, hy = 0; buscar: for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y * 32 + x) * 4 + 3] > 10) { hx = x + 1; hy = y + 1; break buscar }
     return `url(${c.toDataURL()}) ${hx} ${hy}`
   }
-  p('--cursor', mano(2, 4) + ', auto'); p('--cursor-h', mano(2, 3) + ', pointer'); p('--cursor-p', mano(1, 4) + ', pointer')
+  p('--cursor', mano(0, 0) + ', auto'); p('--cursor-h', mano(1, 0) + ', pointer'); p('--cursor-p', mano(0, 0) + ', pointer')
   // libro abierto partido en dos hojas (cada una se estira como marco de 9 cortes)
   p('--libro-i', `url(${recorte(libro, 0, 0, 121, 144).toDataURL()})`); p('--libro-d', `url(${recorte(libro, 120, 0, 120, 144).toDataURL()})`)
   // botones de redes
