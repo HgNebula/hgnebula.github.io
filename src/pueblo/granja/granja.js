@@ -1,7 +1,8 @@
 // Fondo «pueblo granja» estilo Stardew: mapa armado por código con el Farm RPG - Tiny Asset Pack (EmanuelleDev, versión completa con licencia comercial).
 // Cada estación usa sus propias losetas y árboles del paquete (primavera → verano → otoño → invierno con el scroll) y el día pasa solo.
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
-import { armaInterior, PUNTOS, ENTRADA, AN as AN_I, AL as AL_I } from './interior.js'
+import { armaInterior } from './interior.js'
+import { retocaSprite } from '../personajes.js'
 const enc = (s) => s.replace(/,/g, '').split('/').map(encodeURIComponent).join('/')
 export const PACK = '/pueblo/farm/'
 const cv = document.getElementById('mundo'), ctx = cv.getContext('2d')
@@ -31,7 +32,7 @@ const CASAS = [
   { img: '10', x: 72, y: 16, puerta: [52, 102] },
   { img: '11', x: 78, y: 16, puerta: [27, 95] },
   { img: '7', inv: '1', x: 87, y: 16, puerta: [28, 95] },
-  { img: '6', inv: '5', x: 96, y: 17, puerta: [26, 88] },
+  { img: '6', inv: '5', x: 96, y: 17, puerta: [26, 88], id: 'nathaly' }, // casa de Nathaly (se puede entrar)
   { img: '7', inv: '1', x: 64, y: 36, puerta: [28, 95] },
   { img: '11', x: 88, y: 36, puerta: [27, 95] },
   { img: '3', inv: '4', x: 97, y: 36, puerta: [49, 96] },
@@ -49,11 +50,17 @@ const CAMINOS = [ // [puntos, semiancho] en losetas
   [[[55.5, CORRAL.y + CORRAL.h], [55.5, 25]], 1.1],
   ...CASAS.map((c) => { const [px, py] = puerta(c); return [[[px, py + 0.6], [px, c.y < 30 ? 25 : 45]], 1] }),
 ]
+// plaza empedrada (rectángulo en losetas) alrededor de la fuente
+const PLAZA_R = [75, 27.6, 89.6, 39.4]
+const MERCADO_R = [89.6, 27.6, 111, 35.4] // mercadito de puestos con toldo, pegado al este de la plaza
+const PUEBLO_X = 58.5 // de aquí al este las calles son de ladrillo; la granja (al oeste) sigue con tierra
 const distCamino = (x, y) => {
   let m = Math.hypot(x - PLAZA[0], (y - PLAZA[1]) * 1.1) - PLAZA[2] - (ruido(x * 0.5, y * 0.5) - 0.5) * 0.3
+  for (const R of [PLAZA_R, MERCADO_R]) m = Math.min(m, Math.max(R[0] - x, x - R[2], R[1] - y, y - R[3]))
   for (const [p, a] of CAMINOS) m = Math.min(m, distPoli(x, y, p) - a - (ruido(x * 0.5, y * 0.5) - 0.5) * 0.3)
   return m
 }
+const esLosa = (x, y) => x >= PUEBLO_X && distCamino(x, y) <= 0
 const enParcela = (x, y) => x >= PARCELA.x && x <= PARCELA.x + PARCELA.w && y >= PARCELA.y && y <= PARCELA.y + PARCELA.h
 const PATIO = [27, 12, 40, 14.5] // tierra frente a la casa de la granja
 const esPasto = (x, y) => distCamino(x, y) > 0 && !(x >= PARCELA.x - 1 && x <= PARCELA.x + PARCELA.w + 1 && y >= PARCELA.y - 1 && y <= PARCELA.y + PARCELA.h + 1) &&
@@ -62,9 +69,10 @@ const esPasto = (x, y) => distCamino(x, y) > 0 && !(x >= PARCELA.x - 1 && x <= P
 // ============ estado ============
 let A, suelos = [], objetos = [], animales = [], cultivos = [], destellos = [], copos = [], luciernagas = [], mariposas = [], gente = [], solidos = []
 // modo: 'fondo' (el granjero sigue su guion) · 'fuera' / 'dentro' (lo controla el visitante)
-const juego = { t: 0, scroll: 0, camx: 0, camy: 0, escala: 2, modo: 'fondo', fundido: 0 }
-const control = { x: 0, y: 0, accion: false, quieto: false }
-let casa = null, cercaDe = null // interior cargado y punto con el que se puede interactuar
+const juego = { t: 0, scroll: 0, camx: 0, camy: 0, escala: 2, modo: 'fondo', fundido: 0, vida: 10, energia: 1 }
+const control = { x: 0, y: 0, accion: false, quieto: false, corre: false }
+let casa = null, cercaDe = null // interior en el que se está y punto con el que se puede interactuar
+const casas = {} // interiores ya armados (la casa de Darlan y la de Nathaly)
 
 // ============ carga ============
 const ARBOLES = { // rectángulos 32×46 por estación (con sombra incluida); el tronco toca el suelo en y=44
@@ -78,6 +86,17 @@ const SUELTOS = {
   cerca: EXT + 'Fence and Bridge/Fence Wood.png', pozo: EXT + 'Well .png', farol: EXT + 'Street Lamp.png', buzon: EXT + 'Mailbox.png', tablon: EXT + 'Notice Boards.png',
   fuente: EXT + 'Water fountain.png', espanta: EXT + 'Scarescrow.png', heno: EXT + 'Hay Bales.png', barriles: EXT + 'Village Barrels.png', tendedero: EXT + 'Village Clotheslines.png',
   baldes: EXT + 'Wooden Buckets.png', muneco: EXT + 'Snowman.png', picnic: EXT + 'Picnic.png', letreros: EXT + 'Village Signs.png', pila: EXT + 'Stacked Barrels.png', pajarera: EXT + 'Birdhouse.png',
+  losas: 'Tileset/Path tiles.png', palomitas: EXT + 'Popcorn .png', algodon: EXT + 'Cotton candy cart.png', helados: EXT + 'ice cream cart.png',
+  cajas: EXT + 'Box.png', banca: EXT + 'Beach/Wooden Bench.png', caravana: EXT + 'Houses/NPCS houses/trailer.png', perrera: EXT + 'Houses/dog house.png',
+  tina: EXT + 'dog bathtub.png', abejas: 'Animals/Forest/Bugs/Bee/Bees.png', colmena: 'Animals/Forest/Bugs/Bee/Beehive.png', grillo: 'Animals/Forest/Bugs/Cricket.png',
+  bici0: 'Character/Character/Pre-made/Alex/Bicycle/Run Bicycle.png', bici1: 'Character/Character/Pre-made/Lyria/bicycle/run bicycle.png',
+  tienda: EXT + 'Beach/Tent.png', vallaB: EXT + 'Fence and Bridge/White Fence.png', tendedero2: EXT + 'Village Clotheslines 2.png',
+  charca: 'Objects/Props/Spring/props water.png', oruga: 'Animals/Forest/Bugs/Caterpillar.png', caracol: 'Animals/Forest/Bugs/Snail/Green.png', rana: 'Animals/Forest/Frog/Frogs-Sheet.png',
+  manzano: 'Crops/Fruits Tree/Fall/Apple Tree.png', cerezo: 'Crops/Fruits Tree/Spring/Cherry Tree.png', naranjo: 'Crops/Fruits Tree/Summer/Orange Tree.png',
+  icRegadera: 'Icons/RPG icons/Weapons and Armor/1. Wood/Watering can.png', icHoz: 'Icons/RPG icons/Weapons and Armor/1. Wood/Sickle.png', icHacha: 'Icons/RPG icons/Weapons and Armor/1. Wood/Axe.png',
+  icManzana: 'Icons/Food Icons/Apple.png', icCereza: 'Icons/Food Icons/Cherry.png', icNaranja: 'Icons/Food Icons/Orange.png',
+  cuerda: "Character/NPC'S/Child/Premade/Jump rope.png",
+  venadoAnda: 'Animals/Forest/Deer/Male/Walk.png', venadoQuieto: 'Animals/Forest/Deer/Male/Idle.png',
   escalon: EXT + 'Houses/Door, windows, and chimney/Stairs.png', emojis: 'UI/speech bubble, emojis, reaction.png', props: 'Tileset/ALL props seasons.png', agua1: 'Tileset/Water tile.png', arada: 'Tileset/Tilled Soil and wet soil.png',
 }
 const CULTIVOS = [ // por estación (en invierno el campo queda en descanso)
@@ -85,6 +104,17 @@ const CULTIVOS = [ // por estación (en invierno el campo queda en descanso)
   ['Crops/Summer/Tomato.png', 'Crops/Summer/Melon.png', 'Crops/Summer/Sunflower.png', 'Crops/Summer/Hot Pepper.png'],
   ['Crops/Fall/Pumpkin.png', 'Crops/Fall/Beetroot.png', 'Crops/Fall/Grapes.png', 'Crops/Fall/Corn.png'],
 ]
+const NOMBRES_CULTIVO = [['Zanahoria', 'Repollo', 'Coliflor', 'Fresa'], ['Tomate', 'Melón', 'Girasol', 'Ají'], ['Calabaza', 'Remolacha', 'Uvas', 'Maíz']]
+// árboles frutales: columna (x en px) de cada estación con fruta / sin fruta; la fruta sale solo en su estación; 'sil' = silueta blanca (destello al golpearlo)
+const FRUTALES = {
+  manzano: { nombre: 'Manzano', est: [128, 128, 224, 256], vacio: [128, 128, 160, 256], fruta: 2, sil: 384, item: 'manzana' },
+  cerezo: { nombre: 'Cerezo', est: [160, 192, 224, 256], vacio: [128, 192, 224, 256], fruta: 0, sil: 384, item: 'cereza' },
+  naranjo: { nombre: 'Naranjo', est: [96, 160, 192, 224], vacio: [96, 96, 192, 224], fruta: 1, sil: 352, item: 'naranja' },
+}
+// inventario: herramientas fijas en las primeras casillas y lo recogido después
+const HERRAMIENTAS = [{ k: 'regadera', nombre: 'Regadera', ic: 'icRegadera', accion: 'riega' }, { k: 'hoz', nombre: 'Hoz', ic: 'icHoz', accion: 'hoz' }, { k: 'hacha', nombre: 'Hacha', ic: 'icHacha', accion: 'hacha' }]
+const ITEMS = { manzana: { nombre: 'Manzana', ic: 'icManzana' }, cereza: { nombre: 'Cereza', ic: 'icCereza' }, naranja: { nombre: 'Naranja', ic: 'icNaranja' } }
+CULTIVOS.forEach((l, e) => l.forEach((u, i) => { ITEMS[u] = { nombre: NOMBRES_CULTIVO[e][i], cult: u } }))
 const AN = 'Animals/'
 const BICHOS = {
   gallina: [AN + 'Farm/Chicken/Chicken White.png', AN + 'Farm/Chicken/Chicken Brown White.png', AN + 'Farm/Chicken/Chicken Blonde.png', AN + 'Farm/Chicken/Chicken Black.png'],
@@ -93,8 +123,17 @@ const BICHOS = {
   oveja: [AN + 'Farm/Sheep/Sheep Female.png', AN + 'Farm/Sheep/Sheep Male.png'],
   cerdo: [AN + 'Farm/Pig/Pig Pink.png'], cabra: [AN + 'Farm/Goat/Goat Female Brown.png'],
   pato: [AN + 'Farm/Ducks/Duck Mallad.png', AN + 'Farm/Ducks/Duck White.png', AN + 'Farm/Ducks/Duck Mallad Female.png'],
-  perro: [AN + 'Pets/Dogs/1/1.png'], gato: [AN + 'Pets/Cats/1/Ginger.png'], conejo: [AN + 'Forest/Rabbit/Rabbit Brown.png'], cuervo: [AN + 'Forest/Crow/Crow.png'],
+  perro: [AN + 'Pets/Dogs/1/1.png'], gato: [AN + 'Pets/Cats/1/Ginger.png'], kirara: [AN + 'Pets/Cats/4/1.png'],
+  zorro: [AN + 'Forest/Fox/Red Fox.png', AN + 'Forest/Fox/White Fox.png'], capibara: [AN + 'Forest/Capybara/Brown Capybara.png', AN + 'Forest/Capybara/Light Brown Capybara.png'], conejo: [AN + 'Forest/Rabbit/Rabbit Brown.png'], cuervo: [AN + 'Forest/Crow/Crow.png'],
   mariposa: [AN + 'Forest/Bugs/Butterfly/Butterflies.png'],
+}
+// Kirara, la gata siamesa de Nathaly: el gato de cabeza oscura del pack, recoloreado (cuerpo crema, máscara café y ojos azules)
+function siames(img) {
+  const c = lienzo(img.width, img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0)
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data
+  const MAPA = { '3c3e3a': [92, 60, 44], ffffff: [246, 234, 212], e1eafa: [230, 211, 178], c7cfde: [200, 172, 134], '000000': [70, 140, 220] }
+  for (let i = 0; i < px.length; i += 4) { if (!px[i + 3]) continue; const k = [px[i], px[i + 1], px[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''), n = MAPA[k]; if (n) [px[i], px[i + 1], px[i + 2]] = n }
+  g.putImageData(d, 0, 0); return c
 }
 async function cargarTodo() {
   const I = {}, tareas = []
@@ -106,6 +145,12 @@ async function cargarTodo() {
   CULTIVOS.flat().forEach((u) => pide(u, u))
   for (const [k, l] of Object.entries(BICHOS)) l.forEach((u, i) => pide(k + i, u))
   await Promise.all(tareas)
+  if (I.kirara0) I.kirara0 = siames(I.kirara0)
+  // cultivos: cuadros con dibujo; el primero es la semilla y el último el producto cosechado (sale al cortarlo)
+  const fases = {}
+  for (const u of CULTIVOS.flat()) { const im = I[u]; if (!im) continue; const d = datos(im), W = im.width, n = W / 16, llenos = []; for (let f = 0; f < n; f++) { let hay = false; for (let y = 0; y < im.height && !hay; y++) for (let x = f * 16; x < f * 16 + 16; x++) if (d[(y * W + x) * 4 + 3] > 20) { hay = true; break } if (hay) llenos.push(f) } fases[u] = { crece: llenos.slice(1, -1), producto: llenos[llenos.length - 1] } }
+  // venado: el pack trae caminar y quieto en hojas aparte; se juntan en una (fila 0 lado, 1 abajo, 2 arriba, 3 quieto de lado)
+  if (I.venadoAnda && I.venadoQuieto) { const c = lienzo(128, 128), g = c.getContext('2d'); g.drawImage(I.venadoAnda, 0, 64, 128, 32, 0, 0, 128, 32); g.drawImage(I.venadoAnda, 0, 0, 128, 64, 0, 32, 128, 64); g.drawImage(I.venadoQuieto, 0, 64, 64, 32, 0, 96, 64, 32); I.venado0 = c }
   // autoteselado: pasto (islas sobre transparente) y orilla del agua; la tierra llena sale de las losetas limpias del bloque de tierra
   const opaco = (r, g, b, a) => a > 128, macizo = (r, g, b, a) => a > 250
   const capas = ES.map((s, e) => {
@@ -116,7 +161,11 @@ async function cargarTodo() {
     return { pasto, tierra, orilla }
   })
   const arada = aprendeBlob(I.arada, [[0, 0, 12, 4]], opaco, { lleno: macizo })
-  return { I, capas, arada }
+  const mojada = aprendeBlob(I.arada, [[0, 4, 12, 4]], opaco, { lleno: macizo }) // tierra regada (se oscurece donde cae el agua)
+  // las losas son opacas hasta el borde: el contorno (#38242e) marca lo que queda fuera de la forma
+  const ladrillo = (r, g, b, al) => al > 128 && !(r === 0x38 && g === 0x24 && b === 0x2e)
+  const losas = I.losas ? aprendeBlob(I.losas, [[0, 0, 24, 4]], ladrillo, { lleno: ladrillo }) : null // relleno: solo losas lisas (sin tapas redondas)
+  return { I, capas, arada, mojada, losas, fases }
 }
 
 // ============ suelo por estación ============
@@ -125,7 +174,7 @@ function pintaSuelo(e) {
   const imgP = I['pasto' + e]
   for (let y = 0; y < FILAS; y++) for (let x = 0; x < COLS; x++) { const [sx, sy] = tierra[Math.floor(hash(x + 7, y + 3) * tierra.length)]; g.drawImage(imgP, sx, sy, T, T, x * T, y * T, T, T) }
   const cen = (f) => (x, y) => f(x + 0.5, y + 0.5)
-  pintaBlob(g, pasto, COLS, FILAS, cen(esPasto), (x, y) => hash(x * 7, y * 11))
+  pintaBlob(g, pasto, COLS, FILAS, cen((x, y) => esPasto(x, y) || esLosa(x, y)), (x, y) => hash(x * 7, y * 11)) // bajo las losas va pasto (se ve por su borde)
   // agua: relleno bajo el agua y bajo la orilla; la orilla (pasto con borde de agua) solo en las celdas secas junto al agua
   const seco = cen((x, y) => !esAgua(x, y))
   const junto = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!seco(x + dx, y + dy)) return true; return false }
@@ -148,6 +197,8 @@ function pintaSuelo(e) {
     if (distCamino(x, y) > -0.3 || esAgua(Math.round(x), Math.round(y))) continue
     g.drawImage(I.props, Math.floor(r() * 3) * T, 6 * T, T, T, Math.round(x * T), Math.round(y * T), T, T)
   }
+  // calles y plaza del pueblo: ladrillo del pack con su borde (autoteselado blob)
+  if (A.losas) pintaBlob(g, A.losas, COLS, FILAS, cen(esLosa), (x, y) => hash(x * 13, y * 7))
   return c
 }
 
@@ -213,6 +264,33 @@ function construir() {
   spr(I.pajarera, 3, 10, 11, 21, 62 * T, 14.6 * T)
   spr(I.pila, 2, 5, 43, 38, 92 * T, 47.2 * T); spr(I.barriles, 41, 8, 15, 17, 75 * T, 23.4 * T); spr(I.baldes, 51, 3, 10, 12, 76.2 * T, 23.5 * T)
   objetos.push({ tipo: 'muneco', x: (PLAZA[0] + 2.8) * T, y: (PLAZA[1] + 4.2) * T })
+  // más muñecos de nieve (solo se ven en invierno)
+  for (const [mx, my] of [[34, 27.8], [70.5, 28.4], [95, 48.4], [12, 30]]) { objetos.push({ tipo: 'muneco', x: mx * T, y: my * T }); ocupa(mx * T, my * T, 10) }
+  // plaza: carritos de comida (animados), quiosco, mercadito de cajas, bancas, teléfono
+  const pon = (img, sx, sy, w, h, tx, ty, op = {}) => { if (!img) return; spr(img, sx, sy, w, h, tx * T, ty * T, op); ocupa(tx * T, ty * T, Math.max(w, h) * 0.45) }
+  pon(I.palomitas, 0, 0, 48, 48, 76.6, 33.6, { anim: [2, 2.5] })
+  pon(I.algodon, 0, 0, 32, 48, 88.4, 33.6, { anim: [2, 2.5] })
+  pon(I.helados, 0, 0, 32, 48, 93.4, 34.8, { anim: [2, 2.5] })
+  for (let i = 0; i < 5; i++) pon(I.cajas, 48 + i * 16, 32 + (i % 2) * 16, 16, 16, 84.4 + i, 28.5)
+  pon(I.banca, 32, 0, 32, 32, 79, 39.4); pon(I.banca, 32, 0, 32, 32, 85.4, 39.4)
+  // caravana amarilla al oeste de la plaza y la casita del perro con su tina
+  pon(I.caravana, 560, 0, 112, 96, 69.4, 33.8)
+  if (I.caravana) for (let dx = -3; dx <= 3; dx += 1.5) ocupa((69.4 + dx) * T, 32.5 * T, 16)
+  pon(I.perrera, 0, 0, 48, 48, 106.6, 41.8); pon(I.tina, 32, 0, 32, 32, 109.2, 42)
+  // mercadito al este de la plaza: puestos con toldo del pack (verduras, frutas y panes, pescado)
+  for (const [sx, sy, tx] of [[0, 48, 93.6], [48, 96, 97.2], [96, 48, 100.8], [0, 144, 104.4]]) pon(I.tienda, sx, sy, 48, 48, tx, 30.9)
+  pon(I.cajas, 48, 32, 16, 16, 109.4, 30.6); pon(I.cajas, 64, 48, 16, 16, 109.4, 31.7); pon(I.cajas, 80, 32, 16, 16, 110.4, 30.7); pon(I.barriles, 41, 8, 15, 17, 91.6, 30.8)
+  pon(I.banca, 32, 0, 32, 32, 107.6, 35.3);
+  // niños saltando la cuerda en medio del mercadito (de noche se van a sus casas y la escena se deshace)
+  objetos.push({ tipo: 'cuerda', x: 98.6 * T, y: 33.8 * T }); spr(I.farol, 4, 1, 25, 37, 102.6 * T, 35.2 * T, { luz: [0, -30] }); ocupa(102.6 * T, 35.2 * T, 8)
+  // tendedero con ropa junto a la casa del oeste
+  pon(I.tendedero2, 1, 10, 63, 21, 61.4, 40.4)
+  // huerto de frutales al sur del pueblo (manzanos, cerezos y naranjos) con su valla blanca y una entrada al medio
+  A.frutales = []; A.caidas = []
+  const TIPOS_F = ['manzano', 'cerezo', 'naranjo']
+  for (let x = 72; x <= 90; x += 1.5) for (let y = 47; y <= 54.5; y += 1.5) ocupa(x * T, y * T, 10) // el huerto queda despejado
+  ;[75, 78, 81, 84, 87].forEach((fx, i) => [49.9, 52.8].forEach((fy, j) => { const o = { tipo: 'frutal', f: TIPOS_F[(i + j * 2) % 3], x: fx * T, y: fy * T, golpe: 0, cosechado: 0 }; objetos.push(o); A.frutales.push(o); ocupa(o.x, o.y, 22) }))
+  if (I.vallaB) for (const vx of [72.5, 74.5, 76.5, 78.5, 84.5, 86.5, 88.5]) pon(I.vallaB, 48, 16, 32, 13, vx + 1, 47.3)
   // cultivos: 4 filas de 9; cada fila un tipo y en distintas etapas
   for (let j = 0; j < 4; j++) for (let i = 0; i < 9; i++) cultivos.push({ fila: j, x: (PARCELA.x + 1 + i) * T, y: (PARCELA.y + 1.9 + j * 1.25) * T, d: hash(i, j) })
   // árboles: borde denso de bosque + sueltos (evitando agua, caminos y construcciones)
@@ -235,13 +313,25 @@ function construir() {
   }
   // animales
   const zona = (x, y, w, h) => ({ x, y, w, h })
-  const anim = (tipo, var_, n, z, v) => { for (let i = 0; i < n; i++) animales.push({ tipo, img: I[tipo + (var_ + i) % BICHOS[tipo].length], x: (z.x + 1.5 + r() * (z.w - 3)) * T, y: (z.y + 1.5 + r() * (z.h - 3)) * T, zona: z, v, vx: 0, vy: 0, espera: r() * 3, f: r() * 4, volteo: r() < 0.5 }) }
+  const anim = (tipo, var_, n, z, v) => { for (let i = 0; i < n; i++) animales.push({ tipo, img: I[tipo + (var_ + i) % (BICHOS[tipo]?.length || 1)], x: (z.x + 1.5 + r() * (z.w - 3)) * T, y: (z.y + 1.5 + r() * (z.h - 3)) * T, zona: z, v, vx: 0, vy: 0, espera: r() * 3, f: r() * 4, volteo: r() < 0.5 }) }
   anim('vaca', 0, 2, CORRAL, 7); anim('oveja', 0, 2, CORRAL, 7); anim('cerdo', 0, 1, CORRAL, 8); anim('cabra', 0, 1, CORRAL, 8)
   anim('gallina', 0, 4, zona(26, 11, 14, 4), 10); anim('pollito', 0, 3, zona(26, 11, 14, 4), 9)
   anim('gallina', 2, 2, zona(68, 38, 8, 5), 10)
   anim('pato', 0, 3, zona(ESTANQUE[0] - ESTANQUE[2] + 1.5, ESTANQUE[1] - ESTANQUE[3] + 1, ESTANQUE[2] * 2 - 2, ESTANQUE[3] * 2 - 1.5), 6)
   anim('pato', 1, 2, zona(LAGO[0] - 6, LAGO[1] - 3, 12, 5), 6)
-  anim('perro', 0, 1, zona(PLAZA[0] - 7, PLAZA[1] - 5, 14, 11), 16); anim('gato', 0, 1, zona(92, 22, 6, 3), 9)
+  anim('perro', 0, 1, zona(PLAZA[0] - 7, PLAZA[1] - 5, 14, 11), 16); anim('kirara', 0, 1, zona(92, 22, 6, 3), 9)
+  anim('perro', 0, 1, zona(91, 41, 7, 3), 12)
+  // por estación: zorros en otoño, venados en invierno; capibaras junto al estanque (menos en invierno)
+  const temporada = (desde, est) => { for (let i = desde; i < animales.length; i++) animales[i].temporada = est }
+  let n0 = animales.length; anim('zorro', 0, 3, zona(4, 36, 20, 14), 18); anim('zorro', 1, 1, zona(98, 50, 16, 8), 18); temporada(n0, [2])
+  n0 = animales.length; anim('venado', 0, 2, zona(5, 36, 20, 14), 10); anim('venado', 0, 2, zona(96, 50, 18, 8), 10); temporada(n0, [3])
+  n0 = animales.length; anim('capibara', 0, 2, zona(ESTANQUE[0] - 6, ESTANQUE[1] + 2.5, 12, 4), 5); temporada(n0, [0, 1, 2])
+  // abejas: enjambres en algunos árboles (y colmenas colgando en unos pocos); grillos saltando en el pasto
+  const arboles = objetos.filter((o) => o.tipo === 'arbol' && o.x > 20 * T && o.x < 112 * T && o.y > 12 * T && o.y < 52 * T)
+  A.abejas = []; for (let i = 0; i < 12 && arboles.length; i++) { const a = arboles[Math.floor(hash(i, 77) * arboles.length)]; A.abejas.push({ x: a.x, y: a.y, f: i * 1.7, colmena: i < 4 }) }
+  A.grillos = []; for (let i = 0, k = 0; i < 400 && A.grillos.length < 18; i++) { const x = r() * COLS, y = 12 + r() * (FILAS - 16); if (esPasto(Math.round(x), Math.round(y)) && distCamino(x, y) > 1 && !esAgua(Math.round(x), Math.round(y))) A.grillos.push({ x: x * T, y: y * T, f: r() * 10, k: k++ }) }
+  // ciclistas por el camino principal y el de abajo (de día y sin lluvia)
+  A.bicis = [{ img: I.bici0, ruta: [[4, 25.6], [116, 25.6]], casa: [[88.75, 25.6], [88.75, 22.4]], i: 1, x: 4 * T, y: 25.6 * T, vel: 46, espera: 0 }, { img: I.bici1, ruta: [[104, 45.6], [61, 45.6]], casa: [[100.06, 45.6], [100.06, 42.6]], i: 1, x: 104 * T, y: 45.6 * T, vel: 40, espera: 3 }].filter((b) => b.img)
   anim('conejo', 0, 3, zona(4, 36, 20, 14), 14); anim('cuervo', 0, 2, zona(PARCELA.x, PARCELA.y, PARCELA.w, PARCELA.h), 12)
   // choques para el modo jugar: rectángulos [x1, y1, x2, y2] en píxeles del mundo
   solidos = []
@@ -250,23 +340,44 @@ function construir() {
       const im = I['casa' + o.c.img], [px] = [o.x0 + o.c.puerta[0]], fondoCasa = o.y0 + (o.c.granja ? 119 : o.c.puerta[1] + 1)
       if (o.c.granja) { solidos.push([o.x0 + 2, o.y0 + im.height * 0.4, px - 9, fondoCasa], [px + 9, o.y0 + im.height * 0.4, o.x0 + im.width - 2, fondoCasa], [px - 9, o.y0 + im.height * 0.4, px + 9, o.y0 + o.c.puerta[1] - 4]) }
       else solidos.push([o.x0 + 3, o.y0 + im.height * 0.4, o.x0 + im.width - 3, fondoCasa])
-    } else if (o.tipo === 'arbol') solidos.push([o.x - 5, o.y - 6, o.x + 5, o.y])
+    } else if (o.tipo === 'arbol' || o.tipo === 'frutal') solidos.push([o.x - 5, o.y - 6, o.x + 5, o.y])
     else if (o.tipo === 'pozo') solidos.push([o.x - 13, o.y - 14, o.x + 13, o.y])
     else if (o.tipo === 'fuente') solidos.push([o.x - 22, o.y - 22, o.x + 22, o.y])
-    else if (o.tipo === 'spr' && !o.plano) solidos.push([o.x - o.ax + 1, o.y - Math.min(8, o.h * 0.4), o.x - o.ax + o.w - 1, o.y + 1])
+    else if (o.tipo === 'spr' && !o.plano) solidos.push([o.x - o.ax + 1, o.y - Math.min(o.w > 60 ? 30 : 8, o.h * 0.4), o.x - o.ax + o.w - 1, o.y + 1])
   }
   // partículas
   const rs = semilla(9)
   for (let i = 0; i < 160; i++) copos.push({ x: rs(), y: rs(), v: 0.5 + rs(), f: rs() * 6.28, c: rs() })
   for (let i = 0; i < 70; i++) luciernagas.push({ x: rs() * MW, y: rs() * MH, f: rs() * 6.28, v: 3 + rs() * 5 })
   for (let i = 0; i < 12; i++) mariposas.push({ x: rs() * MW, y: rs() * MH, f: rs() * 6.28, fila: Math.floor(rs() * 10) })
+  // agua con vida: nenúfares flotando, juncos y totoras en la orilla, ranas sobre algunas hojas
+  const agua = (x, y) => esAgua(x + 0.5, y + 0.5)
+  A.nenufares = []; A.juncos = []; A.ranas = []
+  for (let y = 1; y < FILAS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+    if (!agua(x, y)) continue
+    let orilla = false, hondo = true
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!agua(x + dx, y + dy)) { hondo = false; orilla = true }
+    const h = hash(x * 31, y * 17)
+    if (hondo && h < 0.16) A.nenufares.push({ x: x * T + 8, y: y * T + 8, c: Math.floor(hash(x, y * 5) * 7), f: h * 40, estanque: enElipse(x, y, ESTANQUE) })
+    else if (orilla && h < 0.2) { const k = Math.floor(hash(y, x * 3) * 3); A.juncos.push({ x: x * T + 8, y: y * T + 12, c: [6, 7, 9][k], fila: k === 2 ? 0 : 4, f: h * 30 }) }
+  }
+  for (const n of A.nenufares.filter((n) => n.estanque).slice(0, 2)) { n.rana = true; A.ranas.push(n) }
+  for (const n of A.nenufares.filter((n) => !n.estanque && n.c < 6).slice(0, 2)) { n.rana = true; A.ranas.push(n) }
+  // orugas (primavera y verano) y caracoles (primavera y otoño) que avanzan despacito por el pasto
+  A.bichitos = []
+  for (let i = 0; A.bichitos.length < 22 && i < 600; i++) {
+    const x = rs() * COLS, y = 12 + rs() * (FILAS - 16)
+    if (!esPasto(Math.round(x), Math.round(y)) || distCamino(x, y) < 1 || agua(Math.floor(x), Math.floor(y)) || enParcela(x, y)) continue
+    const k = A.bichitos.length % 2 ? 'caracol' : 'oruga'
+    A.bichitos.push({ k, x: x * T, y: y * T, x0: x * T, dir: rs() < 0.5 ? -1 : 1, f: rs() * 9, vel: k === 'oruga' ? 2.4 : 1.4 })
+  }
   for (let y = 0; y < FILAS; y++) for (let x = 0; x < COLS; x++) if (esAgua(x, y) && esAgua(x + 1, y) && esAgua(x, y + 1) && hash(x, y * 9) < 0.3) destellos.push({ x: x * T + 3 + hash(x, y) * 10, y: y * T + 4 + hash(y, x) * 8, f: hash(x * 2, y) * 6.28, w: 2 + Math.floor(hash(x, y * 3) * 3) })
 }
 
 // ============ animales ============
 const BESTIARIO = {
   gallina: { cel: 16, ax: 8, ay: 14, anda: 1, quieta: 0, n: 4, mira: 'izq' },
-  pollito: { cel: 16, ax: 8, ay: 14, anda: 1, quieta: 0, n: 4, mira: 'izq' },
+  pollito: { cel: 16, ax: 8, ay: 14, anda: 1, quieta: 0, n: 4, mira: 'der' },
   vaca: { cel: 32, ax: 16, ay: 30, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
   oveja: { cel: 32, ax: 16, ay: 30, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
   cerdo: { cel: 32, ax: 16, ay: 30, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
@@ -274,7 +385,11 @@ const BESTIARIO = {
   pato: { cel: 16, ax: 8, ay: 13, anda: 9, quieta: 9, n: 4, mira: 'der', nada: true },
   perro: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
   gato: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
-  conejo: { cel: 16, ax: 8, ay: 14, anda: 0, quieta: 0, n: 4, mira: 'der' },
+  kirara: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
+  zorro: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
+  venado: { cel: 32, ax: 16, ay: 30, anda: 0, quieta: 3, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
+  capibara: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
+  conejo: { cel: 16, ax: 8, ay: 14, anda: 0, quieta: 0, n: 4, mira: 'izq' },
   cuervo: { cel: 32, ax: 16, ay: 30, anda: 2, quieta: 0, n: 5, mira: 'izq', picotea: true },
 }
 
@@ -283,19 +398,35 @@ const PJ = 'Character/Character/PNG/'
 const ANIMS = {
   quieto: { dir: '1. Idle', n: 4, vel: 5 },
   anda: { dir: '2. Walk', n: 6, vel: 10 },
+  corre: { dir: '3. Run', n: 8, vel: 15 },
   riega: { dir: '7. Watering', n: 8, vel: 7, arma: 'Weapons/Watering/1.png' },
   pesca: { dir: '12.1. Fishing - Wait', n: 4, vel: 3, arma: 'Weapons/1.png' },
   azada: { dir: '4. Pickaxe, Hoe and Catching insects', n: 6, vel: 7, arma: 'Weapons/Hoe/1.png' },
+  hoz: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Sickle/1.png' },
+  hacha: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Axe/1.png' },
 }
 const DIR_I = { abajo: 0, arriba: 1, der: 2, izq: 2 }
+const NI = "Character/NPC'S/Child/PNG/"
+const ANIMS_N = { quieto: { dir: 'Idle', n: 2, vel: 3 }, anda: { dir: 'Walk', n: 4, vel: 8 } }
 async function arma(p) {
   const out = {}
+  if (p.nino) { // niños: cuerpo, ojos, ropa, pelo y (quietos) su helado
+    for (const [k, a] of Object.entries(ANIMS_N)) {
+      const capas = [`Body/${p.piel}.png`, 'Body/Eyes.png', `Clothers/${p.ropa}.png`, `Hair's/${p.pelo}.png`, k === 'quieto' && p.acc && `Acc/${p.acc}.png`].filter(Boolean)
+      const ims = await Promise.all(capas.map((u) => cargar(NI + a.dir + '/' + u))), c = lienzo(a.n * 4 * 32, 32), g = c.getContext('2d')
+      for (const im of ims) if (im) g.drawImage(im, 0, 0)
+      out[k] = { img: c, arma: null, def: a }
+    }
+    return out
+  }
   for (const [k, a] of Object.entries(ANIMS)) {
     if (!p.usa.includes(k)) continue
-    const capas = [`Skins/${p.piel}.png`, `Clothers/Farm/${p.ropa}.png`, `Eyes/${p.ojos}.png`, `Hair's/${p.pelo}.png`, p.acc && `Acc/${p.acc}.png`].filter(Boolean)
-    const ims = await Promise.all(capas.map((c) => cargar(PJ + a.dir + '/' + c)))
+    const capas = { piel: `Skins/${p.piel}.png`, ropa: `Clothers/Farm/${p.ropa}.png`, ojos: `Eyes/${p.ojos}.png`, pelo: `Hair's/${p.pelo}.png`, acc: p.acc && `Acc/${p.acc}.png` }
+    const ims = {}
+    await Promise.all(Object.entries(capas).map(async ([k, u]) => { if (!u) return; const im = await cargar(PJ + a.dir + '/' + u); if (!im) return; const cc = lienzo(im.width, 32); cc.getContext('2d').drawImage(im, 0, 0); ims[k] = cc }))
+    if (p.retoque) retocaSprite(p.retoque, ims, a.n) // Darlan: gorro, lentes, ropa negra… (ver personajes.js)
     const c = lienzo(a.n * 4 * 32, 32), g = c.getContext('2d')
-    for (const im of ims) if (im) g.drawImage(im, 0, 0)
+    for (const k of ['piel', 'ropa', 'ojos', 'pelo', 'acc']) if (ims[k]) g.drawImage(ims[k], 0, 0)
     out[k] = { img: c, arma: a.arma ? await cargar(PJ + a.dir + '/' + a.arma) : null }
   }
   return out
@@ -315,13 +446,20 @@ const GUION = [
   { ir: P(PLAZA[0] - 0.6, 25.2) }, { ir: P(24.5, 25) }, { ir: P(21.5, 21) }, { espera: 4, dir: 'arriba' },
   { ir: P(24.5, 25) }, { ir: P(PUERTA[0] + 0.3, 25) }, { ir: P(PUERTA[0] + 0.3, 14) }, { ir: P(PUERTA[0], PUERTA[1] + 2.2) }, { ir: P(PUERTA[0], PUERTA[1] + 0.3) }, { puerta: 3 },
 ]
+// la vecina que cosecha: se para entre los surcos, corta con la hoz lo que ya está listo y recoge lo que suelta
+const cosechar = (i, j) => { const x = PARCELA.x + 1 + i + 0.95, y = PARCELA.y + 1.9 + j * 1.25; return [{ ir: P(x, y + 0.62) }, { ir: P(x, y + 0.05) }, { hoz: 1.5, dir: 'izq' }, { espera: 1.2, dir: 'izq' }, { ir: P(x, y + 0.62) }] }
 const ida = (pts, esperas = 2) => { const g = pts.map((p) => ({ ir: P(...p) })); return [...g, { espera: esperas }, ...g.slice(0, -1).reverse(), { espera: esperas }] }
 const visita = (c, desde) => { const [px, py] = puerta(c); return [{ ir: P(px, desde) }, { ir: P(px, py + 0.3) }, { puerta: 5 + hash(px, py) * 4 }, { ir: P(px, desde) }] }
 const GENTE = [
-  { yo: true, piel: 2, ropa: 'Red', ojos: 'Male/Black', pelo: 'Josh/Brown', usa: ['quieto', 'anda', 'riega'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
-  { piel: 1, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Standard/Ginger', acc: 'Farm', usa: ['quieto', 'pesca'], en: [12.5, 19.6], guion: [{ pesca: 40, dir: 'arriba' }] },
+  // Darlan (yo): el que pasea solo por el pueblo y el que manejas en «Modo jugar»
+  { yo: true, id: 'darlan', piel: 4, ropa: 'Red', ojos: 'Male/Black', pelo: 'Standard/Black', retoque: 'darlan', usa: ['quieto', 'anda', 'corre', 'riega', 'hoz', 'hacha'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
+  { piel: 1, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Standard/Ginger', acc: 'Farm', usa: ['quieto', 'pesca', 'anda'], en: [12.5, 19.6], vel: 22, guion: [{ pesca: 40, dir: 'arriba' }], casa: [[12.5, 22.6], [24.5, 25], [66.06, 25], [66.06, 22.3]] },
   { piel: 3, ropa: 'Pink', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [PLAZA[0] - 1.2, 38.6], vel: 18, guion: [{ charla: 3, dir: 'der' }, { espera: 3.4, dir: 'der' }], casa: [[82, 41.5], [82, 45], [89.7, 45.2], [89.7, 42.3]] },
   { piel: 4, ropa: 'Green', ojos: 'Male/Black', pelo: 'Sebastian/Black', usa: ['quieto', 'anda'], en: [PLAZA[0] + 1.0, 38.6], vel: 18, guion: [{ espera: 3, dir: 'izq' }, { charla: 3.4, dir: 'izq' }], casa: [[82.3, 44.8], [65.75, 45.1], [65.75, 42.3]] },
+  // Nathaly: espera en la plaza, justo donde Darlan se detiene a charlar; en «Modo jugar» se puede hablar con ella
+  { id: 'nathaly', especial: true, piel: 1, ropa: 'Red', ojos: 'Female/Brown', pelo: 'Silvermist/Brown', acc: 'Santa hat', usa: ['quieto', 'anda'], en: [PLAZA[0] - 0.6, 29.8], vel: 14,
+    guion: [{ espera: 5, dir: 'abajo' }, { ir: P(PLAZA[0] + 0.8, 30) }, { espera: 3.5, dir: 'der' }, { ir: P(PLAZA[0] - 0.6, 29.8) }, { espera: 6, dir: 'arriba' }, { espera: 2.5, dir: 'izq' }],
+    casa: [[PLAZA[0] - 0.6, 25.1], [97.625, 25.1], [97.625, 22.7]] }, // de noche (o con lluvia fuerte) se va a su casa, la de la puerta rosada
   // grupos que conversan por turnos (casa: ruta en losetas hasta su puerta; de noche o con lluvia fuerte se recogen)
   { piel: 4, ropa: 'Pink', ojos: 'Female/Brown', pelo: 'Iridessa/Brown', usa: ['quieto', 'anda'], en: [69.6, 24.6], vel: 18, guion: [{ charla: 2.6, dir: 'der' }, { espera: 5.2, dir: 'der' }], casa: [[66.06, 24.6], [66.06, 22.3]], saludo: '¡Hola! Estábamos hablando de la feria del domingo.' },
   { piel: 1, ropa: 'Red', ojos: 'Male/Green', pelo: 'Josh/Brown', acc: 'Beret', usa: ['quieto', 'anda'], en: [71.4, 24.6], vel: 18, guion: [{ espera: 2.6, dir: 'izq' }, { charla: 2.6, dir: 'izq' }, { espera: 2.6, dir: 'izq' }], casa: [[75.25, 24.6], [75.25, 22.7]], saludo: 'Dicen que este año la cosecha de calabazas viene enorme.' },
@@ -330,12 +468,20 @@ const GENTE = [
   { piel: 3, ropa: 'Purple', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [97.3, 45.4], vel: 16, guion: [{ espera: 3.2, dir: 'izq' }, { charla: 2.8, dir: 'izq' }], casa: [[100.06, 45.3], [100.06, 42.3]], saludo: '¡Qué lindo día para pasear!' },
   { piel: 1, ropa: 'Red', ojos: 'Female/Blue', pelo: 'Silvermist/Ginger', usa: ['quieto', 'anda'], en: [83.6, 29.8], vel: 18, guion: [{ charla: 2.4, dir: 'der' }, { espera: 2.4, dir: 'der' }, { charla: 1.6, dir: 'der' }, { espera: 2, dir: 'der' }], casa: [[82.3, 26], [79.7, 25.2], [79.7, 22.2]], saludo: 'La fuente de la plaza es mi lugar favorito.' },
   { piel: 4, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Sebastian/Black', acc: 'Farm', usa: ['quieto', 'anda'], en: [85.2, 30.2], vel: 18, guion: [{ espera: 2.4, dir: 'izq' }, { charla: 2.4, dir: 'izq' }, { espera: 1.6, dir: 'izq' }, { charla: 2, dir: 'izq' }], casa: [[82.6, 26.2], [88.75, 25.2], [88.75, 22.2]], saludo: 'Hoy ordeñé temprano. ¡Las vacas estaban de buen humor!' },
-  { piel: 1, ropa: 'Purple', ojos: 'Female/Blue', pelo: 'Iridessa/Brown', usa: ['quieto', 'anda'], en: [10, 25], vel: 24, guion: [...ida([[6, 25], [40, 25.2]], 2), { ir: P(70, 25) }, { espera: 2, dir: 'arriba' }, { ir: P(112, 25) }, { espera: 2.5 }, { ir: P(70, 25) }, { ir: P(6, 25) }] },
-  { piel: 2, ropa: 'Blue', ojos: 'Male/Green', pelo: 'Fawn/Black', acc: 'Beard/Black', usa: ['quieto', 'anda'], en: [86, 30], vel: 12, guion: [{ ir: P(86.6, 30) }, { ir: P(87, 36.4) }, { espera: 3, dir: 'izq' }, { ir: P(78, 36.6) }, { espera: 2, dir: 'arriba' }, { ir: P(77.4, 30) }, { espera: 2 }] },
-  { piel: 3, ropa: 'Green', ojos: 'Female/Brown', pelo: 'Silvermist/Ginger', usa: ['quieto', 'anda'], en: [puerta(CASAS[3])[0], 25], vel: 22, guion: [...visita(CASAS[3], 25.2), { ir: P(PLAZA[0] + 2, 26.6) }, { espera: 3, dir: 'abajo' }, { ir: P(puerta(CASAS[3])[0], 25.2) }] },
-  { piel: 4, ropa: 'Red', ojos: 'Male/Brown', pelo: 'Standard/Black', acc: 'Farm', usa: ['quieto', 'anda', 'azada'], en: [PARCELA.x + 8.9, PARCELA.y + 5.4], vel: 14, guion: [{ azada: 3, dir: 'abajo' }, { espera: 1.5, dir: 'abajo' }, { ir: P(PARCELA.x + 5, PARCELA.y + 5.4) }, { azada: 3, dir: 'abajo' }, { espera: 1.5 }, { ir: P(PARCELA.x + 8.9, PARCELA.y + 5.4) }] },
-  { piel: 1, ropa: 'Pink', ojos: 'Female/Black', pelo: 'Fawn/Brown', usa: ['quieto', 'anda'], en: [70, 45], vel: 20, guion: ida([[62, 45.2], [80, 45], [104, 45.2]], 3) },
-  { piel: 2, ropa: 'Purple', ojos: 'Male/Blue', pelo: 'Josh/Blonde', acc: 'Beret', usa: ['quieto', 'anda'], en: [40, 47.6], vel: 16, guion: [{ espera: 6, dir: 'arriba' }, { ir: P(36, 47.8) }, { espera: 4, dir: 'arriba' }, { ir: P(40, 47.6) }] },
+  { piel: 1, ropa: 'Purple', ojos: 'Female/Blue', pelo: 'Iridessa/Brown', usa: ['quieto', 'anda'], en: [10, 25], vel: 24, guion: [...ida([[6, 25], [40, 25.2]], 2), { ir: P(70, 25) }, { espera: 2, dir: 'arriba' }, { ir: P(112, 25) }, { espera: 2.5 }, { ir: P(70, 25) }, { ir: P(6, 25) }], casa: [[79.7, 25.2], [79.7, 22.2]] },
+  { piel: 2, ropa: 'Blue', ojos: 'Male/Green', pelo: 'Fawn/Black', acc: 'Beard/Black', usa: ['quieto', 'anda'], en: [86, 30], vel: 12, guion: [{ ir: P(86.6, 30) }, { ir: P(87, 36.4) }, { espera: 3, dir: 'izq' }, { ir: P(78, 36.6) }, { espera: 2, dir: 'arriba' }, { ir: P(77.4, 30) }, { espera: 2 }], casa: [[86.6, 27.2], [88.75, 25.2], [88.75, 22.2]] },
+  { piel: 3, ropa: 'Green', ojos: 'Female/Brown', pelo: 'Silvermist/Ginger', usa: ['quieto', 'anda'], en: [puerta(CASAS[3])[0], 25], vel: 22, guion: [...visita(CASAS[3], 25.2), { ir: P(PLAZA[0] + 2, 26.6) }, { espera: 3, dir: 'abajo' }, { ir: P(puerta(CASAS[3])[0], 25.2) }], casa: [[puerta(CASAS[3])[0], 25.2], [puerta(CASAS[3])[0], puerta(CASAS[3])[1] + 0.3]] },
+  { piel: 4, ropa: 'Red', ojos: 'Male/Brown', pelo: 'Standard/Black', acc: 'Farm', usa: ['quieto', 'anda', 'azada'], en: [PARCELA.x + 8.9, PARCELA.y + 5.4], vel: 14, guion: [{ azada: 3, dir: 'abajo' }, { espera: 1.5, dir: 'abajo' }, { ir: P(PARCELA.x + 5, PARCELA.y + 5.4) }, { azada: 3, dir: 'abajo' }, { espera: 1.5 }, { ir: P(PARCELA.x + 8.9, PARCELA.y + 5.4) }], casa: [[PARCELA.x + PARCELA.w + 1.4, PARCELA.y + 5.6], [47.4, 22.6], [47.4, 25], [75.25, 25], [75.25, 22.7]] },
+  { piel: 2, ropa: 'Green', ojos: 'Female/Brown', pelo: 'Fawn/Brown', acc: 'Farm', usa: ['quieto', 'anda', 'hoz'], en: [PARCELA.x + PARCELA.w + 1.4, PARCELA.y + 3.77], vel: 14, saludo: '¡Mira qué cosecha! Lo que está listo se corta y vuelve a crecer.',
+    guion: [...cosechar(8, 1), ...cosechar(5, 1), ...cosechar(2, 1), { ir: P(PARCELA.x + PARCELA.w + 1.4, PARCELA.y + 3.77) }, { espera: 3, dir: 'abajo' }, ...cosechar(7, 3), ...cosechar(4, 3), { ir: P(PARCELA.x + PARCELA.w + 1.4, PARCELA.y + 5.6) }, { ir: P(PARCELA.x + PARCELA.w + 1.4, PARCELA.y + 3.77) }, { espera: 2.5, dir: 'izq' }], casa: [[PARCELA.x + PARCELA.w + 1.4, PARCELA.y + 3.77], [47.4, 22.6], [47.4, 25], [88.75, 25.2], [88.75, 22.2]] },
+  // niños: tres saltan la cuerda en el mercadito y dos comen helado junto al carrito; de noche cada uno se va a su casa
+  { nino: true, grupo: 'cuerda', piel: 1, ropa: 'Girl/Pink', pelo: 'Lyria/Ginger', en: [96.75, 33.8], vel: 15, guion: [{ espera: 6, dir: 'der' }], saludo: '¡Ven a saltar! Ya vamos en cincuenta saltos.', casa: [[96, 35.6], [90.8, 35.6], [90.8, 25.6], [79.69, 25.2], [79.69, 22.2]] },
+  { nino: true, grupo: 'cuerda', piel: 2, ropa: 'Boy/Blue', pelo: 'Sebastian/Black', en: [98.6, 33.8], vel: 15, guion: [{ espera: 6, dir: 'abajo' }], saludo: '¡No me hagas perder la cuenta!', casa: [[98.6, 35.6], [90.8, 35.6], [90.8, 25.6], [75.25, 25], [75.25, 22.7]] },
+  { nino: true, grupo: 'cuerda', piel: 1, ropa: 'Girl/Red', pelo: 'Silvermist/Brown', en: [100.45, 33.8], vel: 15, guion: [{ espera: 6, dir: 'izq' }], saludo: '¡Más rápido, más rápido!', casa: [[100, 35.6], [90.8, 35.6], [90.8, 25.6], [88.75, 25.2], [88.75, 22.2]] },
+  { nino: true, piel: 3, ropa: 'Boy/Green', pelo: 'Josh/Blonde', acc: 'Ice cream/Pink', en: [95.3, 35.1], vel: 14, guion: [{ espera: 4, dir: 'abajo' }, { espera: 3, dir: 'izq' }], saludo: '¡El helado de fresa es el mejor!', casa: [[89.2, 37.5], [82, 40.5], [82, 45], [65.75, 45.1], [65.75, 42.3]] },
+  { nino: true, piel: 4, ropa: 'Girl/Purple', pelo: 'Lyria/Black', acc: 'Ice cream/Cream', en: [91.9, 33.1], vel: 14, guion: [{ espera: 3.5, dir: 'der' }, { espera: 3, dir: 'abajo' }], saludo: 'Mmm... vainilla. ¿Quieres probar? Bueno, no.', casa: [[89.2, 37.5], [82, 40.5], [82, 45], [89.7, 45.2], [89.7, 42.3]] },
+  { piel: 1, ropa: 'Pink', ojos: 'Female/Black', pelo: 'Fawn/Brown', usa: ['quieto', 'anda'], en: [70, 45], vel: 20, guion: ida([[62, 45.2], [80, 45], [104, 45.2]], 3), casa: [[89.7, 45.2], [89.7, 42.3]] },
+  { piel: 2, ropa: 'Purple', ojos: 'Male/Blue', pelo: 'Josh/Blonde', acc: 'Beret', usa: ['quieto', 'anda'], en: [40, 47.6], vel: 16, guion: [{ espera: 6, dir: 'arriba' }, { ir: P(36, 47.8) }, { espera: 4, dir: 'arriba' }, { ir: P(40, 47.6) }], casa: [[47, 46.4], [60, 45.2], [65.75, 45.1], [65.75, 42.3]] },
 ]
 
 // ============ tiempo, estación y luz ============
@@ -360,6 +506,60 @@ function transiciones(dt, corre) {
 }
 function ponClima(c) { Object.assign(clima, c); avisa('clima', { ...clima }) }
 
+// ============ cosecha, fruta y cosas que caen al suelo ============
+const estAhora = () => Math.min(3, Math.round(vivo.est))
+const cultivoDe = (c) => CULTIVOS[estAhora()]?.[c.fila]
+// etapa de crecimiento (índice en las fases con dibujo): cada planta tiene la suya; tras cortarla vuelve a crecer desde brote
+const REBROTE = 70
+function etapa(c, u) {
+  const F = A.fases[u]; if (!F || !F.crece.length) return -1
+  const L = F.crece.length, base = Math.max(0, Math.min(L - 1, L - 1 - Math.floor(c.d * 3) - (estAhora() === 0 ? 1 : 0)))
+  return c.rebrote > 0 ? Math.max(0, Math.min(base, Math.floor((1 - c.rebrote / REBROTE) * (base + 1)))) : base
+}
+const cosechable = (c) => { const u = cultivoDe(c); if (!u) return false; const L = A.fases[u]?.crece.length || 0; return !(c.rebrote > 0) && etapa(c, u) >= L - 2 }
+const frente = (g, d = 13) => [g.x + (g.dir === 'izq' ? -d : g.dir === 'der' ? d : 0), g.y + (g.dir === 'abajo' ? d * 0.6 : g.dir === 'arriba' ? -d * 0.8 : 0)]
+function cultivoCerca(x, y, dm = 18) { let m = null; for (const c of cultivos) { const d = Math.hypot(c.x - x, c.y - y); if (d < dm) { dm = d; m = c } } return m }
+function soltar(k, x, y, z, dueño = null) { A.caidas.push({ k, x, y, z, vz: 30 + Math.random() * 40, vx: (Math.random() - 0.5) * 34, t: 0, dueño }) }
+// corta con la hoz lo que tenga delante (si ya está listo suelta su producto)
+function corta(g) {
+  const [fx, fy] = frente(g), c = cultivoCerca(fx, fy, 20)
+  if (!c || !cosechable(c)) return false
+  const u = cultivoDe(c); c.rebrote = REBROTE; soltar(u, c.x, c.y - 2, 6, g.yo ? null : g); return true
+}
+// sacude un árbol: los frutales sueltan su fruta en su estación; los demás solo se mecen
+function sacude(o) {
+  o.golpe = 1
+  if (o.tipo !== 'frutal') return
+  const F = FRUTALES[o.f]
+  if (estAhora() === F.fruta && !(o.cosechado > 0)) { o.cosechado = 90; for (let i = 0; i < 3; i++) A.caidas.push({ k: F.item, x: o.x + (Math.random() - 0.5) * 22, y: o.y + 3 + Math.random() * 7, z: 18 + Math.random() * 14, vz: 0, vx: (Math.random() - 0.5) * 16, t: 0 }) }
+  else avisa('mensaje', { titulo: F.nombre, texto: estAhora() === F.fruta ? 'Ya no le queda fruta. Vuelve a crecer en un rato.' : `Da fruta en ${['primavera', 'verano', 'otoño', 'invierno'][F.fruta]}.` })
+}
+const inv = { sel: 0, items: {}, orden: [] }
+function guarda(k) { if (!inv.items[k]) { inv.items[k] = 0; inv.orden.push(k) } inv.items[k]++; avisa('inv', inv); avisa('recoge', { k, nombre: ITEMS[k]?.nombre || k, n: inv.items[k] }) }
+function icono(k) {
+  const h = HERRAMIENTAS.find((x) => x.k === k), it = ITEMS[k], { I } = A
+  if (h) return { img: I[h.ic], sx: 0, sy: 0 }
+  if (it?.ic) return { img: I[it.ic], sx: 0, sy: 0 }
+  if (it?.cult) { const im = I[it.cult], F = A.fases[it.cult]; return im && F ? { img: im, sx: F.producto * 16, sy: im.height - 16 } : null }
+  return null
+}
+function mueveCaidas(dt) {
+  const yo = gente[0]
+  for (let i = A.caidas.length - 1; i >= 0; i--) {
+    const d = A.caidas[i]; d.t += dt
+    if (d.va) { // volando hacia quien la recoge
+      const o = d.va, dx = o.x - d.x, dy = o.y - 6 - d.y, dd = Math.hypot(dx, dy), v = 160 * dt
+      if (dd < 5 || d.t > 3) { A.caidas.splice(i, 1); if (o === yo && !d.dueño) guarda(d.k); continue }
+      d.x += (dx / dd) * Math.min(dd, v); d.y += (dy / dd) * Math.min(dd, v); d.z += (10 - d.z) * Math.min(1, dt * 8); continue
+    }
+    if (d.z > 0 || d.vz > 0) { d.vz -= 420 * dt; d.z += d.vz * dt; if (d.z <= 0) { d.z = 0; d.vz = Math.abs(d.vz) > 50 ? -d.vz * 0.35 : 0 } }
+    d.x += d.vx * dt; d.vx *= Math.max(0, 1 - 4 * dt)
+    if (d.dueño) { if (d.t > 1.1) d.va = d.dueño }
+    else if (juego.modo === 'fuera' && d.t > 0.45 && Math.hypot(yo.x - d.x, yo.y - d.y) < 20) d.va = yo
+    if (d.t > 120) A.caidas.splice(i, 1)
+  }
+}
+
 // ============ simulación ============
 const esNoche = () => vivo.h > 0.8 || vivo.h < 0.25
 const quiereCasa = () => esNoche() || vivo.lluvia > 0.6 // de noche o con lluvia fuerte la gente se recoge
@@ -367,6 +567,7 @@ const quiereCasa = () => esNoche() || vivo.lluvia > 0.6 // de noche o con lluvia
 function hogar(g, dt) {
   const quiere = quiereCasa(), ruta = g.casa, a = (p) => [p[0] * T, p[1] * T]
   g.est ??= 'fuera'
+  if (g.conversa && g.est !== 'dentro') { g.anda = false; return true } // si le hablan en el camino, se detiene
   if (g.est === 'fuera') { if (!quiere) return false; g.demora ??= Math.random() * 3; g.demora -= dt; if (g.demora > 0) return false; g.demora = null; g.est = 'yendo'; g.i = 0 }
   g.t += dt; g.anda = false; g.accion = ''; g.charla = false
   const camina = (dest) => { const dx = dest[0] - g.x, dy = dest[1] - g.y, d = Math.hypot(dx, dy); if (d < 1.2) return true; g.x += (dx / d) * Math.min(d, g.vel * dt); g.y += (dy / d) * Math.min(d, g.vel * dt); g.anda = true; g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return false }
@@ -385,6 +586,11 @@ function mueve(g, dt) {
   // al cruzarse con alguien mientras camina: se paran, se miran y se saludan un momento
   g.saludoCD = Math.max(0, (g.saludoCD || 0) - dt)
   if (g.saluda > 0) { g.saluda -= dt; g.anda = false; g.accion = ''; g.charla = true; return }
+  // los personajes con nombre se quedan mirando a Darlan cuando lo tienen cerca (y conversan si él conversa)
+  if (g.especial) {
+    const yo = gente[0], dx = yo.x - g.x, dy = yo.y - g.y
+    if (g.conversa || Math.hypot(dx, dy) < 30) { g.anda = false; g.accion = ''; g.charla = !g.conversa && !!yo.charla; g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return }
+  }
   if (g.anda && !g.saludoCD) for (const o of gente) {
     if (o === g || o.alfa < 0.9 || Math.hypot(o.x - g.x, o.y - g.y) > 14) continue
     g.saluda = 1.5; g.saludoCD = 14; g.dir = Math.abs(o.x - g.x) > Math.abs(o.y - g.y) ? (o.x < g.x ? 'izq' : 'der') : o.y > g.y ? 'abajo' : 'arriba'
@@ -404,6 +610,7 @@ function mueve(g, dt) {
   } else if (p.espera) { if (g.pasoT >= p.espera) sigue() }
   else if (p.riega) { g.accion = 'riega'; if (g.pasoT >= p.riega) sigue() }
   else if (p.azada) { g.accion = 'azada'; if (g.pasoT >= p.azada) sigue() }
+  else if (p.hoz) { g.accion = 'hoz'; if (!g.corto && g.pasoT > 0.45) { g.corto = true; corta(g) } if (g.pasoT >= p.hoz) { g.corto = false; sigue() } }
   else if (p.pesca) { g.accion = 'pesca'; if (g.pasoT >= p.pesca) sigue() }
   else if (p.charla) { g.charla = true; if (g.pasoT >= p.charla) sigue() }
   else if (p.puerta) { g.dir = 'arriba'; g.alfa = g.pasoT < 0.4 ? 1 - g.pasoT / 0.4 : g.pasoT > p.puerta - 0.4 ? (g.pasoT - p.puerta + 0.4) / 0.4 : 0; if (g.pasoT >= p.puerta) { g.alfa = 1; sigue() } }
@@ -422,83 +629,173 @@ function libreFuera(x, y) {
   return true
 }
 function libreDentro(x, y) {
-  for (const [dx, dy] of PIES) { const tx = Math.floor((x + dx) / T), ty = Math.floor((y + dy) / T); if (ty >= AL_I) continue; if (casa.bloque[ty]?.[tx] !== false) return false }
+  for (const [dx, dy] of PIES) { const tx = Math.floor((x + dx) / T), ty = Math.floor((y + dy) / T); if (ty >= casa.AL) continue; if (casa.bloque[ty]?.[tx] !== false) return false }
   return true
 }
-function marcaCerca(p) { if (p?.id !== cercaDe?.id) { cercaDe = p; avisa('cerca', p) } }
+function marcaCerca(p) { if (p?.id !== cercaDe?.id || p?.titulo !== cercaDe?.titulo || p?.verbo !== cercaDe?.verbo) { cercaDe = p; avisa('cerca', p) } else if (p) cercaDe = p }
 const puertaGranja = () => puerta(CASAS[0]).map((v) => v * T)
+const CASA_N = CASAS.find((c) => c.id === 'nathaly'), puertaNathaly = () => puerta(CASA_N).map((v) => v * T)
+const nathaly = () => gente.find((g) => g.id === 'nathaly')
+const ellaEnCasa = () => ['dentro', 'entrando'].includes(nathaly()?.est)
 function cambia(fn) { if (!juego.cambio) juego.cambio = { t: 0, fn, hecho: false } }
-function entra() {
-  cambia(() => { const g = gente[0]; juego.modo = 'dentro'; g.x = ENTRADA.x; g.y = ENTRADA.y - 8; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro') })
+// arma (una sola vez) el interior de cada casa con sus mascotas
+async function interior(id) {
+  if (casas[id]) return casas[id]
+  const c = await armaInterior(id)
+  const M = (tipo, x, y, zona, v) => ({ tipo, img: A.I[tipo + '0'], x: x * T, y: y * T, zona, v, vx: 0, vy: 0, espera: 1, f: 0, volteo: false })
+  if (id === 'darlan') c.mascotas = [M('gato', 25, 22, { x: 17, y: 17, w: 18, h: 7 }, 10), M('perro', 9, 23, { x: 1, y: 17, w: 15, h: 7 }, 14)]
+  else {
+    c.mascotas = [M('kirara', 17, 9, { x: 1, y: 4, w: 22, h: 8 }, 9)]
+    // Nathaly dentro de su casa (cuando ya se recogió): junto al sofá, mira a Darlan si se acerca
+    const n = nathaly(); c.ella = { id: 'nathaly', anims: n.anims, x: 4 * T, y: 7.7 * T, dir: 'abajo', t: 0, pasoT: 0, alfa: 1, anda: false, accion: '', charla: false, est: 'fuera' }
+  }
+  return (casas[id] = c)
+}
+function entra(id = 'darlan') {
+  if (juego.entrando) return
+  juego.entrando = true
+  interior(id).then((c) => cambia(() => {
+    juego.entrando = false; casa = c
+    if (c.ella) { const yaDentro = nathaly()?.est === 'dentro'; Object.assign(c.ella, { est: yaDentro ? 'sentada' : 'fuera', x: 4 * T, y: 7.7 * T, alfa: yaDentro ? 1 : 0, dir: 'abajo' }) }
+    const g = gente[0]; juego.modo = 'dentro'; g.x = c.entrada.x; g.y = c.entrada.y - 8; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro')
+  }))
 }
 function sale() {
-  cambia(() => { const g = gente[0], [px, py] = puertaGranja(); juego.modo = 'fuera'; g.x = px; g.y = py + 32; g.dir = 'abajo'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera') })
+  cambia(() => {
+    const g = gente[0], deN = casa?.id === 'nathaly', [px, py] = deN ? puertaNathaly() : puertaGranja()
+    juego.modo = 'fuera'; g.x = px; g.y = py + (deN ? 12 : 32); g.dir = 'abajo'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
+  })
 }
+const mira = (o, x, y) => { const dx = x - o.x, dy = y - o.y; o.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba' }
+// usar una herramienta: Darlan se queda quieto mientras dura la animación y el efecto llega a mitad del golpe
+function usa(accion, fn) { if (juego.uso) return; juego.uso = { accion, t: 0, dur: accion === 'riega' ? 1.15 : 0.5, fn, hecho: false } }
 function juega(dt) {
   const g = gente[0]
   g.t += dt; g.accion = ''; g.charla = false; g.alfa = 1
+  if (juego.uso) { const u = juego.uso; u.t += dt; g.accion = u.accion; g.pasoT = u.t; if (!u.hecho && u.t >= u.dur * 0.55) { u.hecho = true; u.fn?.() } if (u.t >= u.dur) juego.uso = null; control.accion = false; return }
   let ix = control.quieto || juego.cambio ? 0 : control.x, iy = control.quieto || juego.cambio ? 0 : control.y
   const n = Math.hypot(ix, iy); g.anda = n > 0.15
+  // correr: Shift en teclado; en pantallas táctiles, al mantener la dirección más de un segundo
+  g.tAnda = g.anda ? (g.tAnda || 0) + dt : 0
+  g.corre = g.anda && juego.energia > 0.02 && (control.corre || (matchMedia('(pointer: coarse)').matches && g.tAnda > 1))
+  // energía: se gasta corriendo y se recupera caminando o quieto (si se agota, hay que soltar Shift un momento)
+  juego.energia = Math.max(0, Math.min(1, juego.energia + (g.corre ? -0.11 : 0.16) * dt))
   if (g.anda) {
     ix /= Math.max(1, n); iy /= Math.max(1, n)
     g.dir = Math.abs(ix) > Math.abs(iy) ? (ix < 0 ? 'izq' : 'der') : iy > 0 ? 'abajo' : 'arriba'
-    const v = 66 * dt, libre = juego.modo === 'dentro' ? libreDentro : libreFuera
+    const v = (g.corre ? 118 : 66) * dt, libre = juego.modo === 'dentro' ? libreDentro : libreFuera
     if (libre(g.x + ix * v, g.y)) g.x += ix * v
     if (libre(g.x, g.y + iy * v)) g.y += iy * v
   }
+  let cerca = null, ella = null
   if (juego.modo === 'fuera') {
-    const [px, py] = puertaGranja()
-    if (Math.abs(g.x - px) < 10 && g.y < py + 8 && iy < 0) entra()
-    let cerca = null
-    for (const c of CASAS) if (!c.granja) { const [qx, qy] = puerta(c).map((v) => v * T); if (Math.hypot(g.x - qx, g.y - qy - 6) < 16) cerca = { id: 'cerrada', titulo: 'Casa de un vecino', texto: 'Está cerrada. La que tiene la puerta abierta es la mía, en la granja.' } }
-    for (const o of gente) if (o !== g && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = { id: 'vecino', titulo: 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.' }
+    const [px, py] = puertaGranja(), [nx, ny] = puertaNathaly()
+    if (Math.abs(g.x - px) < 10 && g.y < py + 8 && iy < 0) entra('darlan')
+    if (Math.abs(g.x - nx) < 8 && g.y < ny + 8 && iy < 0) entra('nathaly')
+    for (const c of CASAS) if (!c.granja && !c.id) { const [qx, qy] = puerta(c).map((v) => v * T); if (Math.hypot(g.x - qx, g.y - qy - 6) < 16) cerca = { id: 'cerrada', titulo: 'Casa de un vecino', texto: 'Está cerrada. La que tiene la puerta abierta es la mía, en la granja.' } }
+    if (Math.hypot(g.x - nx, g.y - ny - 6) < 16) cerca = { id: 'puerta', titulo: 'Casa de Nathaly', texto: ellaEnCasa() ? 'Hay luz adentro. Sube a la puerta para entrar.' : 'Sube a la puerta para entrar.' }
+    for (const a of animales) if (a.tipo === 'kirara' && !a.oculto && Math.hypot(a.x - g.x, a.y - g.y) < 16) cerca = { id: 'kirara', titulo: 'Kirara', a }
+    for (const o of gente) if (o !== g && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = o.especial ? { id: o.id, titulo: o.id === 'nathaly' ? 'Nathaly' : o.id } : { id: 'vecino', titulo: 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.' }
     if (!cerca && Math.hypot(g.x - px, g.y - py - 26) < 34) cerca = { id: 'puerta', titulo: 'Mi casa', texto: 'Sube los escalones para entrar.' }
-    marcaCerca(cerca)
+    // frutales y cultivos: se sacuden o se riegan / cosechan con la herramienta elegida
+    if (!cerca) for (const o of A.frutales) if (Math.hypot(o.x - g.x, (o.y - g.y) * 1.4) < 24) { const F = FRUTALES[o.f]; cerca = { id: 'frutal', titulo: F.nombre, verbo: estAhora() === F.fruta && !(o.cosechado > 0) ? 'Sacudir' : 'Golpear', o } }
+    if (!cerca && estAhora() < 3) {
+      const h = HERRAMIENTAS[inv.sel], [fx, fy] = frente(g), c = cultivoCerca(fx, fy, 18)
+      if (c && (h.k === 'regadera' || (h.k === 'hoz' && cosechable(c)))) cerca = { id: 'cultivo', titulo: ITEMS[cultivoDe(c)]?.nombre || 'Cultivo', verbo: h.k === 'regadera' ? 'Regar' : 'Cosechar', c }
+    }
+    const nn = nathaly(); if (nn && nn.alfa > 0.5) ella = nn
   } else if (casa) {
-    if (g.y > (AL_I - 1) * T - 2) { sale(); return }
-    let mejor = null, dm = 1.5 * T
-    for (const p of PUNTOS) { const d = Math.hypot(g.x - p.x * T, g.y - p.y * T); if (d < dm) { dm = d; mejor = p } }
-    marcaCerca(mejor)
+    if (g.y > (casa.AL - 1) * T - 2) { sale(); return }
+    let dm = 1.5 * T
+    for (const p of casa.puntos) { const d = Math.hypot(g.x - p.x * T, g.y - p.y * T); if (d < dm) { dm = d; cerca = p } }
     for (const a of casa.mascotas) {
-      a.espera -= dt; a.f += dt * 6
+      a.espera -= dt; a.f += dt * 6; if (a.emote) a.emote.t -= dt
       if (a.espera <= 0) { if (a.vx || a.vy) { a.vx = a.vy = 0; a.espera = 2 + Math.random() * 5 } else { const ang = Math.random() * 6.283; a.vx = Math.cos(ang) * a.v; a.vy = Math.sin(ang) * a.v * 0.6; a.espera = 1 + Math.random() * 2 } }
       if (a.vx) a.volteo = a.vx > 0
-      const z = a.zona, ok = (x, y) => x > z.x * T && x < (z.x + z.w) * T && y > z.y * T && y < (z.y + z.h) * T && libreDentro(x, y) && Math.hypot(x - g.x, y - g.y) > 10
+      const z = a.zona, ok = (x, y) => x > z.x * T && x < (z.x + z.w) * T && y > z.y * T && y < (z.y + z.h) * T && libreDentro(x, y) && Math.hypot(x - g.x, y - g.y) > 10 && (!casa.ella || casa.ella.est === 'fuera' || Math.hypot(x - casa.ella.x, y - casa.ella.y) > 10)
       const nx = a.x + a.vx * dt, ny = a.y + a.vy * dt
       if (ok(nx, a.y)) a.x = nx; else a.vx = -a.vx
       if (ok(a.x, ny)) a.y = ny; else a.vy = -a.vy
+      if (a.tipo === 'kirara' && Math.hypot(a.x - g.x, a.y - g.y) < 18) cerca = { id: 'kirara', titulo: 'Kirara', a }
+    }
+    if (casa.ella) {
+      const e = casa.ella, n = nathaly(), enCasa = ['entrando', 'dentro'].includes(n.est), SITIO = [4 * T, 7.7 * T], ent = [casa.entrada.x, casa.entrada.y - 8]
+      e.t += dt; e.pasoT += dt; if (e.emote) e.emote.t -= dt; e.anda = false
+      const camina = (p) => { const dx = p[0] - e.x, dy = p[1] - e.y, d = Math.hypot(dx, dy); if (d < 1.5) return true; e.x += (dx / d) * Math.min(d, 28 * dt); e.y += (dy / d) * Math.min(d, 28 * dt); e.anda = true; e.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return false }
+      if (e.est === 'fuera' && enCasa) { e.est = 'llega'; e.x = ent[0]; e.y = ent[1]; e.alfa = 0; e.k = 0 } // llega a casa: aparece en la puerta
+      if (e.est === 'llega') { e.alfa = Math.min(1, e.alfa + dt * 2.5); const r = [[4.5 * T, 10.6 * T], [4.4 * T, 8.5 * T], SITIO]; if (camina(r[e.k]) && ++e.k >= r.length) e.est = 'sentada' } // rodea la mesita entre el sillón y la mesa
+      else if (e.est === 'sentada') { if (!enCasa && !n.conversa) { e.est = 'se_va'; e.k = 0 } else if (Math.hypot(g.x - e.x, g.y - e.y) < 48 || n.conversa) mira(e, g.x, g.y); else e.dir = 'abajo' }
+      else if (e.est === 'se_va') { const r = [[4.4 * T, 8.5 * T], [4.5 * T, 10.6 * T], ent]; if (e.k < r.length) { if (camina(r[e.k])) e.k++ } else { e.dir = 'abajo'; e.alfa = Math.max(0, e.alfa - dt * 2.5); if (!e.alfa) e.est = 'fuera' } }
+      if (e.est !== 'fuera') { ella = e; if (e.est === 'sentada' && Math.hypot(g.x - e.x, g.y - e.y) < 26) cerca = { id: 'nathaly', titulo: 'Nathaly' } }
     }
   }
-  if (control.accion) { control.accion = false; if (cercaDe && !['puerta'].includes(cercaDe.id)) avisa('abrir', cercaDe) }
+  marcaCerca(cerca)
+  // al acercarse a Nathaly, los dos se saludan con una carita feliz
+  if (ella) {
+    const d = Math.hypot(ella.x - g.x, ella.y - g.y)
+    if (d < 30 && !juego.cercaDeElla && juego.t > (juego.emoteCD || 0)) { juego.emoteCD = juego.t + 10; emociona(ella, 'feliz', true); setTimeout(() => emociona(gente[0], 'feliz', true), 450) }
+    juego.cercaDeElla = d < 30
+  }
+  if (control.accion) {
+    control.accion = false
+    const h = HERRAMIENTAS[inv.sel]
+    if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
+    if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
+    if (!cercaDe && juego.modo === 'fuera') { // sin nada delante: se usa la herramienta igual (el hacha mece el árbol que tenga enfrente)
+      const [fx, fy] = frente(g, 12); let arbol = null
+      if (h.k === 'hacha') for (const o of objetos) if (o.tipo === 'arbol' && Math.hypot(o.x - fx, (o.y - fy) * 1.4) < 16) arbol = o
+      usa(h.accion, h.k === 'hacha' ? () => arbol && sacude(arbol) : h.k === 'hoz' ? () => corta(g) : null); return
+    }
+    if (cercaDe?.id === 'kirara') { cercaDe.a.emote = { c: [7, 13], t: 1.6 }; cercaDe.a.vx = cercaDe.a.vy = 0; cercaDe.a.espera = 2.5; mira(g, cercaDe.a.x, cercaDe.a.y) }
+    if (cercaDe && !['puerta'].includes(cercaDe.id)) avisa('abrir', cercaDe)
+  }
 }
 async function jugar(si) {
   const g = gente[0]
   if (si) {
-    if (!casa) {
-      casa = await armaInterior()
-      const M = (tipo, x, y, zona, v) => ({ tipo, img: A.I[tipo + '0'], x: x * T, y: y * T, zona, v, vx: 0, vy: 0, espera: 1, f: 0, volteo: false })
-      casa.mascotas = [M('gato', 25, 22, { x: 17, y: 17, w: 18, h: 7 }, 10), M('perro', 9, 23, { x: 1, y: 17, w: 15, h: 7 }, 14)]
-    }
+    await interior('darlan')
     const [px, py] = puertaGranja()
     juego.modo = 'fuera'; g.x = px; g.y = py + 34; g.dir = 'abajo'; g.alfa = 1; g.accion = ''
   } else {
     const [px, py] = puertaGranja()
-    juego.modo = 'fondo'; g.paso = 0; g.pasoT = 0; g.x = px; g.y = py + 6; g.alfa = 1
+    juego.modo = 'fondo'; g.paso = 0; g.pasoT = 0; g.x = px; g.y = py + 6; g.alfa = 1; g.corre = false
     marcaCerca(null)
   }
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
-window.__granja = { control, jugar, juego, clima, vivo, ponClima, hora, esNoche, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
+// ============ emociones: globitos sobre la cabeza de Darlan y Nathaly ============
+// caras de la hoja de emojis (columna, fila) según la expresión del retrato
+const EMOJIS = {
+  feliz: [[3, 7], [0, 7], [5, 7], [6, 9]], risa: [[5, 9], [0, 9], [5, 8], [7, 8]], sorpresa: [[3, 12]], molesta: [[3, 10]],
+  serio: [[2, 12]], timida: [[8, 8], [3, 7]],
+}
+function emociona(o, cara) {
+  if (!o) return
+  const lista = EMOJIS[cara]; if (!lista) return
+  const L = lista
+  o.emote = { c: L[Math.floor(Math.random() * L.length)], t: 2.2 }
+}
+// el cuadro de conversación avisa cada línea: el que habla muestra su emoción
+addEventListener('dialogo:linea', (e) => {
+  const { quien, cara } = e.detail
+  const o = quien === 'darlan' ? gente[0] : juego.modo === 'dentro' && casa?.ella ? casa.ella : nathaly()
+  emociona(o, cara)
+})
+const elige = (i) => { if (i >= 0 && i < HERRAMIENTAS.length && inv.sel !== i) { inv.sel = i; avisa('inv', inv) } }
+window.__granja = { control, jugar, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
   if (juego.cambio) { const c = juego.cambio; c.t += dt; if (c.t > 0.25 && !c.hecho) { c.hecho = true; c.fn() } if (c.t > 0.5) juego.cambio = null }
   juego.fundido = juego.cambio ? 1 - Math.abs(juego.cambio.t - 0.25) / 0.25 : 0
-  for (const g of gente) if (juego.modo === 'fondo' || g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) }
+  for (const g of gente) { if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (juego.modo === 'fondo' || g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
   if (juego.modo !== 'fondo') juega(dt)
   const duermen = esNoche()
   for (const a of animales) {
-    a.espera -= dt; a.f += dt * 6
+    a.espera -= dt; a.f += dt * 6; if (a.emote && (a.emote.t -= dt) <= 0) a.emote = null
+    if (a.tipo === 'kirara') a.oculto = ellaEnCasa() // de noche Kirara está en casa con Nathaly
+    else if (a.temporada) a.oculto = !a.temporada.includes(Math.round(vivo.est))
+    a.alfa = Math.max(0, Math.min(1, (a.alfa ?? (a.oculto ? 0 : 1)) + (a.oculto ? -dt : dt) * 1.2)) // aparecen y se van con un fundido, nunca de golpe
     a.duerme = duermen && a.tipo !== 'gato' && !BESTIARIO[a.tipo].nada // de noche se quedan quietos (el gato no: es nocturno; los patos siguen flotando)
     if (a.duerme) { a.vx = a.vy = 0; a.espera = 0.5 + Math.random() * 2; continue }
     if (a.espera <= 0) {
@@ -510,6 +807,33 @@ function actualizar(dt) {
     if (ok(nx, a.y)) a.x = nx; else a.vx = -a.vx
     if (ok(a.x, ny)) a.y = ny; else a.vy = -a.vy
   }
+  for (const b of A.bicis || []) {
+    b.alfa ??= 1; b.est ??= 'fuera'
+    const hacia = (p) => { const [tx, ty] = p.map((v) => v * T), dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy); if (d < 2) return true; b.anda = true; b.x += (dx / d) * Math.min(d, b.vel * dt); b.y += (dy / d) * Math.min(d, b.vel * dt); b.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return false }
+    if (b.est === 'fuera' && quiereCasa()) { b.est = 'yendo'; b.k = 0 }
+    if (b.est !== 'fuera') {
+      b.anda = false
+      if (b.est === 'yendo') { if (!quiereCasa()) { b.est = 'volviendo'; b.k = 0 } else if (hacia(b.casa[b.k]) && ++b.k >= b.casa.length) b.est = 'entrando' }
+      else if (b.est === 'entrando') { b.dir = 'arriba'; b.alfa = Math.max(0, b.alfa - dt * 2); if (!b.alfa) b.est = 'dentro' }
+      else if (b.est === 'dentro') { if (!quiereCasa()) b.est = 'saliendo' }
+      else if (b.est === 'saliendo') { b.dir = 'abajo'; b.alfa = Math.min(1, b.alfa + dt * 2); if (b.alfa >= 1) { b.est = 'volviendo'; b.k = b.casa.length - 2 } }
+      else if (b.est === 'volviendo') { if (quiereCasa()) { b.est = 'yendo'; b.k = 0 } else if (b.k < 0 || hacia(b.casa[b.k])) { if (--b.k < -1) { b.est = 'fuera'; b.espera = 1 } } }
+      continue
+    }
+    if ((b.espera -= dt) > 0) { b.anda = false; continue }
+    const [tx, ty] = b.ruta[b.i].map((v) => v * T), dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy)
+    if (d < 2) { b.i = (b.i + 1) % b.ruta.length; b.espera = 2 + Math.random() * 4; continue }
+    b.anda = true; b.x += (dx / d) * Math.min(d, b.vel * dt); b.y += (dy / d) * Math.min(d, b.vel * dt); b.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'
+  }
+  // al regar, la tierra bajo la planta queda mojada un rato
+  { const yo = gente[0]; if (yo.accion === 'riega') { let m = null, dm = 22; for (const c of cultivos) { const d = Math.hypot(c.x - (yo.x + (yo.dir === 'izq' ? -14 : yo.dir === 'der' ? 14 : 0)), c.y - yo.y); if (d < dm) { dm = d; m = c } } if (m) m.moja = 45 } }
+  { const k = gente.filter((g) => g.grupo === 'cuerda'); A.cuerdaJunta = k.length > 0 && k.every((g) => (g.est ?? 'fuera') === 'fuera' && !g.anda && Math.hypot(g.x - g.en[0] * T, g.y - g.en[1] * T) < 3) }
+  for (const c of cultivos) { if (c.moja > 0) c.moja -= dt; if (c.rebrote > 0) c.rebrote -= dt }
+  for (const o of objetos) if (o.golpe > 0) o.golpe = Math.max(0, o.golpe - dt * 2.4)
+  for (const o of A.frutales) if (o.cosechado > 0) o.cosechado -= dt
+  mueveCaidas(dt)
+  // orugas y caracoles: van y vuelven despacio cerca de donde nacieron
+  for (const b of A.bichitos) { b.f += dt; b.x += b.dir * b.vel * dt * (Math.sin(b.f * 3) > -0.3 ? 1 : 0); if (Math.abs(b.x - b.x0) > 18) b.dir = Math.sign(b.x0 - b.x) }
   for (const l of luciernagas) { l.f += dt; l.x += Math.sin(l.f * 0.7) * l.v * dt; l.y += Math.cos(l.f * 0.5) * l.v * dt }
   for (const m of mariposas) { m.f += dt; m.x += Math.cos(m.f * 0.7) * 12 * dt + 5 * dt; m.y += Math.sin(m.f * 1.3) * 8 * dt; if (m.x > MW) m.x = 0 }
   // cámara: sigue al granjero (corrida a la derecha en pantallas anchas para no quedar bajo el panel)
@@ -518,14 +842,14 @@ function actualizar(dt) {
   if (Q.get('cam') && !jugando) [tx, ty] = Q.get('cam').split(',').map(Number)
   const k = Math.min(1, dt * (jugando ? 6 : 1.4))
   juego.camx += (tx - juego.camx) * k; juego.camy += (ty - juego.camy) * k
-  const [mw, mh] = juego.modo === 'dentro' ? [AN_I * T, AL_I * T] : [MW, MH]
+  const [mw, mh] = juego.modo === 'dentro' && casa ? [casa.AN * T, casa.AL * T] : [MW, MH]
   juego.camx = mw <= W ? mw / 2 : Math.min(Math.max(juego.camx, W / 2), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
 }
 
 // ============ dibujo ============
 const sombra = (x, y, rx, a = 0.22) => { ctx.fillStyle = `rgba(20,30,20,${a})`; ctx.beginPath(); ctx.ellipse(Math.round(x), Math.round(y), rx, rx * 0.4, 0, 0, 7); ctx.fill() }
 function dibujaPersona(g, t) {
-  const modo = g.accion && g.anims[g.accion] ? g.accion : g.anda ? 'anda' : 'quieto', a = ANIMS[modo], h = g.anims[modo]
+  const modo = g.accion && g.anims[g.accion] ? g.accion : g.anda ? (g.corre && g.anims.corre ? 'corre' : 'anda') : 'quieto', h = g.anims[modo], a = h.def || ANIMS[modo]
   const di = DIR_I[g.dir], voltea = g.dir === 'izq', fr = Math.floor((g.accion ? g.pasoT : g.t) * a.vel) % a.n, col = di * a.n + fr
   const x = Math.round(g.x), y = Math.round(g.y)
   ctx.globalAlpha = g.alfa; sombra(x, y, 5, 0.25 * g.alfa)
@@ -533,15 +857,27 @@ function dibujaPersona(g, t) {
   ctx.drawImage(h.img, col * 32, 0, 32, 32, -16, -25, 32, 32)
   if (h.arma) { const c = h.arma.height, o = (c - 32) / 2; ctx.drawImage(h.arma, col * c, 0, c, c, -16 - o, -25 - o, c, c) }
   ctx.restore(); ctx.globalAlpha = 1
-  if (g.charla && A.I.emojis) { // globito del pack con un emoji (cambia cada ~1.4 s; entra con un pequeño salto)
-    const k = Math.floor((g.pasoT + g.t * 0.37) / 1.4), [ex, ey] = REACCIONES[(k * 7 + Math.round(g.x)) % REACCIONES.length]
+  if (!A.I.emojis) return
+  if (g.emote) { // emoción puntual (al conversar o al encontrarse Darlan y Nathaly): entra con un saltito y se desvanece al final
+    const [ex, ey] = g.emote.c, sube = Math.max(0, 1 - (2.2 - g.emote.t) / 0.18) * 3
+    ctx.globalAlpha = Math.min(1, g.emote.t / 0.3); ctx.drawImage(A.I.emojis, ex * 16, ey * 16, 16, 16, x - 8, Math.round(y - 42 + sube), 16, 16); ctx.globalAlpha = 1
+  } else if (g.charla) { // globito del pack con un emoji (cambia cada ~1.4 s; entra con un pequeño salto)
+    const k = Math.floor((g.pasoT + g.t * 0.37) / 1.4)
+    // Darlan y Nathaly: solo caritas felices; los demás vecinos, caritas y signos (sin corazones)
+    const L = g.yo || g.id === 'nathaly' ? ALEGRES : REACCIONES, [ex, ey] = L[(k * 7 + Math.round(g.x)) % L.length]
     const sube = Math.max(0, 1 - ((g.pasoT % 1.4) / 0.18)) * 3
     ctx.drawImage(A.I.emojis, ex * 16, ey * 16, 16, 16, x - 8, Math.round(y - 42 + sube), 16, 16)
   }
 }
-// globos de la hoja de emojis (columna, fila): caras alegres, risas, guiño, corazones, brillos, signos
-const REACCIONES = [[0, 7], [1, 7], [3, 7], [5, 7], [8, 7], [5, 8], [7, 8], [0, 9], [1, 9], [5, 9], [4, 12], [2, 12], [3, 12], [7, 13], [8, 13], [0, 13], [4, 8], [6, 9]]
+// globos de la hoja de emojis (columna, fila): caras alegres, risas, guiño, brillos, signos (sin corazones)
+const REACCIONES = [[0, 7], [1, 7], [3, 7], [5, 7], [8, 7], [5, 8], [7, 8], [0, 9], [5, 9], [2, 12], [3, 12], [7, 13], [8, 13], [4, 8], [6, 9]]
+const ALEGRES = [[0, 7], [1, 7], [3, 7], [5, 7], [5, 8], [7, 8], [0, 9], [5, 9], [6, 9], [7, 13], [8, 13]]
 function dibujaAnimal(a) {
+  const al = a.alfa ?? (a.oculto ? 0 : 1); if (al <= 0) return
+  ctx.globalAlpha = al; dibujaAnimal2(a); ctx.globalAlpha = 1
+}
+function dibujaAnimal2(a) {
+  if (a.emote && A.I.emojis) { const [ex, ey] = a.emote.c; ctx.globalAlpha = Math.min(1, a.emote.t / 0.3); ctx.drawImage(A.I.emojis, ex * 16, ey * 16, 16, 16, Math.round(a.x) - 8, Math.round(a.y) - 36, 16, 16); ctx.globalAlpha = a.alfa ?? 1 }
   const E = BESTIARIO[a.tipo], anda = a.vx || a.vy, vert = E.abajo != null && Math.abs(a.vy) > Math.abs(a.vx) * 1.2
   const fila = anda ? (vert ? E[a.vy > 0 ? 'abajo' : 'arriba'] : E.anda) : E.quieta, fr = anda || (E.picotea && !a.duerme) || E.nada ? Math.floor(a.f) % E.n : 0
   if (!E.nada) sombra(a.x, a.y, E.cel * 0.28, 0.2)
@@ -580,7 +916,7 @@ function lluvia(W, H, t, eo) {
   if (vivo.rayo > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(200,210,255,${0.45 * vivo.rayo * (vivo.rayo > 0.75 && vivo.rayo < 0.85 ? 0.3 : 1)})`; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over' }
 }
 function dibujaDentro() {
-  const W = cv.width, H = cv.height, t = juego.t, IW = AN_I * T, IH = AL_I * T
+  const W = cv.width, H = cv.height, t = juego.t
   const cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2)
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1
   ctx.fillStyle = '#140a10'; ctx.fillRect(0, 0, W, H)
@@ -589,22 +925,23 @@ function dibujaDentro() {
   const lista = casa.muebles.map((m) => ({ y: m.base, m }))
   for (const a of casa.mascotas) lista.push({ y: a.y, a })
   lista.push({ y: gente[0].y, g: gente[0] })
+  if (casa.ella && casa.ella.est !== 'fuera') lista.push({ y: casa.ella.y, g: casa.ella })
   lista.sort((a, b) => a.y - b.y)
   for (const o of lista) {
     if (o.m) { const m = o.m, fr = m.anima && !calmo ? m.anima[0] * (Math.floor(t * 6) % 3) : 0; ctx.drawImage(m.img, m.sx + fr, m.sy, m.w, m.h, m.x, m.y, m.w, m.h) }
     else if (o.a) dibujaAnimal(o.a)
     else dibujaPersona(o.g, t)
   }
-  for (const p of PUNTOS) marca(p.x * T, p.y * T - 30, t + p.x, cercaDe === p)
+  for (const p of casa.puntos) marca(p.x * T, p.y * T - 30, t + p.x, cercaDe === p)
   ctx.restore()
   // luz cálida de interior; de noche se oscurece y brillan la chimenea, las lámparas y las pantallas
   const amb = ambiente(hora()), noche = suave(0.2, 0.7, amb.oscuro)
   ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = `rgb(${Math.round(lerp(255, 150, noche))},${Math.round(lerp(242, 132, noche))},${Math.round(lerp(226, 175, noche))})`; ctx.fillRect(0, 0, W, H)
   ctx.globalCompositeOperation = 'lighter'
   const fl = 0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 23) * 0.05
-  brillo(4 * T - cx, 15.7 * T - cy, 46, 0.32 * fl)
-  for (const [lx, ly] of [[1.6, 15.5], [25.8, 15.6], [33.9, 16]]) brillo(lx * T - cx, ly * T - cy, 30, 0.2 + 0.3 * noche)
-  for (const [lx, ly] of [[21.3, 4.3], [26, 4.2], [30.7, 4.2], [26, 9]]) brillo(lx * T - cx, ly * T - cy, 22, 0.08 + 0.25 * noche, '140,200,255')
+  brillo(casa.fuego[0] * T - cx, casa.fuego[1] * T - cy, 46, 0.32 * fl)
+  for (const [lx, ly, c] of casa.luces) brillo(lx * T - cx, ly * T - cy, 30, 0.2 + 0.3 * noche, c)
+  for (const [lx, ly] of casa.pantallas) brillo(lx * T - cx, ly * T - cy, 22, 0.08 + 0.25 * noche, '140,200,255')
   if (vivo.rayo > 0) { ctx.fillStyle = `rgba(200,210,255,${0.18 * vivo.rayo})`; ctx.fillRect(0, 0, W, H) }
   ctx.globalCompositeOperation = 'source-over'
   if (vivo.lluvia > 0.02) { ctx.fillStyle = `rgba(30,40,70,${0.12 * Math.min(1, vivo.lluvia)})`; ctx.fillRect(0, 0, W, H) }
@@ -624,30 +961,65 @@ function dibujaFuera() {
   ctx.save(); ctx.translate(-cx, -cy)
   if (eo < 3) for (const d of destellos) { if (d.x < cx || d.x > cx + W || d.y < cy || d.y > cy + H) continue; const s = Math.sin(t * 2 + d.f); if (s > 0.6) { ctx.fillStyle = s > 0.88 ? '#ffffff' : '#bfe6ff'; ctx.fillRect(Math.round(d.x), Math.round(d.y), d.w, 1) } }
   const lista = [], vis = (x, y, m = 140) => x > cx - m && x < cx + W + m && y > cy - 20 && y < cy + H + m
+  // nenúfares (planos sobre el agua, se mecen); en invierno el agua está helada
+  if (eo < 3 && I.charca) for (const n of A.nenufares) { if (!vis(n.x, n.y, 20)) continue; const fr = calmo ? 0 : Math.floor(t * 1.5 + n.f) % 4; ctx.drawImage(I.charca, n.c * 16, fr * 16, 16, 16, n.x - 8, n.y - 8, 16, 16) }
+  if (eo < 3) { for (const j of A.juncos) if (vis(j.x, j.y)) lista.push({ y: j.y, tipo: 'junco', j }); for (const d of A.caidas) if (vis(d.x, d.y)) lista.push({ y: d.y, tipo: 'caida', d }) }
+  else for (const d of A.caidas) if (vis(d.x, d.y)) lista.push({ y: d.y, tipo: 'caida', d })
+  for (const b of A.bichitos) if ((b.k === 'oruga' ? eo < 2 : eo === 0 || eo === 2) && vis(b.x, b.y)) lista.push({ y: b.y - 1, tipo: 'bichito', b })
   if (eo < 3) for (const c of cultivos) if (vis(c.x, c.y)) lista.push({ y: c.y, tipo: 'cult', c })
   for (const o of objetos) if (vis(o.x, o.y)) { if (o.tipo === 'muneco' && eo !== 3) continue; lista.push(o) }
   for (const a of animales) if (vis(a.x, a.y)) lista.push({ y: a.y - (BESTIARIO[a.tipo].nada ? 8 : 0), tipo: 'animal', a })
   for (const g of gente) if (vis(g.x, g.y)) lista.push({ y: g.y, tipo: 'persona', g })
+  const deDia = !esNoche() && vivo.lluvia < 0.5
+  for (const b of A.bicis || []) if (b.alfa > 0 && vis(b.x, b.y)) lista.push({ y: b.y, tipo: 'bici', b })
   lista.sort((a, b) => (a.plano ? -1e6 : a.y) - (b.plano ? -1e6 : b.y))
   for (const o of lista) {
     switch (o.tipo) {
       case 'casa': { const im = I['casa' + (eo === 3 ? (o.c.inv || o.c.img + 'n') : o.c.img)]; ctx.drawImage(im, o.x0, o.y0); if (o.c.granja) for (let k = 0; k < 2; k++) ctx.drawImage(I.escalon, 16, 9, 16, 10, o.x0 + o.c.puerta[0] - 12 + k * 8, o.y0 + 110, 16, 10); break }
-      case 'arbol': { const a = ARBOLES[o.a], [sx, sy] = a.est[eo]; ctx.drawImage(I[o.a], sx, sy, 32, 46, o.x - 16, o.y - 44, 32, 46); break }
+      case 'arbol': { const pino = eo === 3 && o.a !== 'pino' && hash(o.x, o.y) < 0.55, k = pino ? 'pino' : o.a, a = ARBOLES[k], [sx, sy] = a.est[eo], dx = o.golpe ? Math.round(Math.sin(o.golpe * 28) * o.golpe * 2) : 0; ctx.drawImage(I[k], sx, sy, 32, 46, o.x - 16 + dx, o.y - 44, 32, 46); break }
+      case 'frutal': { // se mece al sacudirlo y destella en blanco un instante
+        const F = FRUTALES[o.f], im = I[o.f]; if (!im) break
+        const conFruta = eo === F.fruta && !(o.cosechado > 0), sx = (conFruta ? F.est : F.vacio)[eo], dx = o.golpe ? Math.round(Math.sin(o.golpe * 28) * o.golpe * 2.5) : 0
+        ctx.drawImage(im, sx, 0, 32, 48, o.x - 16 + dx, o.y - 46, 32, 48)
+        if (o.golpe > 0.7) { ctx.globalAlpha = (o.golpe - 0.7) * 2; ctx.drawImage(im, F.sil, 0, 32, 48, o.x - 16 + dx, o.y - 46, 32, 48); ctx.globalAlpha = 1 }
+        break
+      }
+      case 'junco': { const j = o.j, fr = calmo ? 0 : Math.floor(t * 2 + j.f) % 4; ctx.drawImage(I.charca, j.c * 16, (j.fila + fr) * 16, 16, 16, j.x - 8, j.y - 14, 16, 16); break }
+      case 'caida': { const d = o.d, ic = icono(d.k); sombra(d.x, d.y, 4, 0.22); if (ic?.img) ctx.drawImage(ic.img, ic.sx, ic.sy, 16, 16, Math.round(d.x) - 8, Math.round(d.y - 13 - d.z + (d.z === 0 && !d.va ? Math.sin(t * 4 + d.x) * 1 : 0)), 16, 16); break }
+      case 'bichito': { const b = o.b, im = b.k === 'oruga' ? I.oruga : I.caracol; if (!im) break; const fr = Math.floor(b.f * (b.k === 'oruga' ? 5 : 3)) % 4; ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); if (b.k === 'caracol' ? b.dir < 0 : b.dir > 0) ctx.scale(-1, 1); ctx.drawImage(im, fr * 16, 0, 16, 16, -8, -12, 16, 16); ctx.restore(); break } // en invierno buena parte del bosque son pinos nevados
       case 'planta': ctx.drawImage(I.props, o.i * T, eo * T, T, T, o.x - 8, o.y - 14, T, T); break
-      case 'spr': ctx.drawImage(o.img, o.sx, o.sy, o.w, o.h, o.x - o.ax, o.y - o.ay, o.w, o.h); break
+      case 'spr': { const fr = o.anim && !calmo ? Math.floor(t * o.anim[1]) % o.anim[0] : 0; ctx.drawImage(o.img, o.sx + fr * o.w, o.sy, o.w, o.h, o.x - o.ax, o.y - o.ay, o.w, o.h); break }
+      case 'bici': { const b = o.b; ctx.globalAlpha = b.alfa ?? 1; const fila = { abajo: 0, arriba: 1, der: 2, izq: 2 }[b.dir || 'der'], fr = b.anda ? Math.floor(t * 10) % 4 : 0; sombra(b.x, b.y, 7); ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); if (b.dir === 'izq') ctx.scale(-1, 1); ctx.drawImage(b.img, fr * 32, fila * 32, 32, 32, -16, -27, 32, 32); ctx.restore(); ctx.globalAlpha = 1; break }
       case 'pozo': ctx.drawImage(I.pozo, 0, eo === 3 ? 58 : 10, 32, 38, o.x - 16, o.y - 36, 32, 38); break
       case 'fuente': { const fr = calmo ? 0 : Math.floor(t * 6) % 4; ctx.drawImage(I.fuente, 1 + fr * 48, eo === 3 ? 81 : 14, 46, 50, o.x - 23, o.y - 46, 46, 50); break }
       case 'muneco': ctx.drawImage(I.muneco, 81, 14, 14, 18, o.x - 7, o.y - 17, 14, 18); break
-      case 'cult': { const c = o.c, im = I[CULTIVOS[eo][c.fila]]; if (!im) break; const n = im.width / 16, et = Math.min(n - 1, Math.max(1, n - 1 - Math.floor(c.d * 3) - (eo === 0 ? 2 : 0))); ctx.drawImage(im, et * 16, 0, 16, im.height, c.x - 8, c.y - im.height + 2, 16, im.height); break }
+      case 'cult': { const c = o.c, im = I[CULTIVOS[eo][c.fila]]; if (c.moja > 0) { // tierra regada: mancha húmeda más oscura bajo la planta (se va secando)
+          const k = Math.min(1, c.moja / 8); ctx.fillStyle = `rgba(58,30,22,${0.42 * k})`; ctx.beginPath(); ctx.ellipse(c.x, c.y - 1, 8, 4.5, 0, 0, 7); ctx.fill()
+          ctx.fillStyle = `rgba(58,30,22,${0.25 * k})`; ctx.beginPath(); ctx.ellipse(c.x + 2, c.y, 10, 5.5, 0, 0, 7); ctx.fill() } if (!im) break; const u = CULTIVOS[eo][c.fila], k = etapa(c, u); if (k < 0) break; ctx.drawImage(im, A.fases[u].crece[k] * 16, 0, 16, im.height, c.x - 8, c.y - im.height + 2, 16, im.height); break }
       case 'animal': dibujaAnimal(o.a); break
-      case 'persona': dibujaPersona(o.g, t); break
+      case 'persona': if (!(o.g.grupo === 'cuerda' && A.cuerdaJunta)) dibujaPersona(o.g, t); break
+      case 'cuerda': if (A.cuerdaJunta && I.cuerda) { const fr = calmo ? 0 : Math.floor(t * 8) % 8; sombra(o.x - 22, o.y, 5); sombra(o.x, o.y, 5); sombra(o.x + 22, o.y, 5); ctx.drawImage(I.cuerda, fr * 80, 0, 80, 32, o.x - 40, o.y - 27, 80, 32) } break
     }
   }
   // partículas por estación
   if (eo === 0) for (let i = 0; i < 40; i++) { const u = (t * 0.05 + i * 0.137) % 1, x = cx + ((i * 97.3 + t * 18) % (W + 20)) - 10, y = cy + u * H; ctx.fillStyle = i % 3 ? '#ffd6e8' : '#fff'; ctx.fillRect(Math.round(x + Math.sin(t + i) * 6), Math.round(y), 2, 1) }
   if (eo === 2) for (let i = 0; i < 46; i++) { const u = (t * 0.07 + i * 0.173) % 1, x = cx + ((i * 61.7 + t * 22) % (W + 20)) - 10, y = cy + u * H; ctx.fillStyle = ['#e0662a', '#c23a2a', '#f2a33a'][i % 3]; ctx.fillRect(Math.round(x + Math.sin(t * 1.5 + i) * 8), Math.round(y), 2, 2) }
   if (eo === 3) for (const s of copos) { const y = cy + ((s.y * H + t * 14 * s.v) % H), x = cx + ((s.x * W + Math.sin(t * 0.8 + s.f) * 10 + t * 4) % W); ctx.fillStyle = s.c > 0.7 ? '#fff' : 'rgba(255,255,255,.75)'; ctx.fillRect(Math.round(x), Math.round(y), s.c > 0.85 ? 2 : 1, s.c > 0.85 ? 2 : 1) }
+  if (eo < 2 && I.rana) for (const n of A.ranas) { if (!vis(n.x, n.y, 20)) continue; const fr = calmo ? 0 : (Math.floor(t * 3 + n.f) % 12 < 4 ? Math.floor(t * 6) % 4 : 0); ctx.drawImage(I.rana, fr * 16, 0, 16, 16, n.x - 8, n.y - 12, 16, 16) }
   if (juego.modo === 'fuera') { const [px, py] = puertaGranja(); marca(px, py - 30, t, cercaDe?.id === 'puerta') }
+  // colmenas colgando y abejas zumbando alrededor de algunos árboles (primavera y verano, de día)
+  if (eo < 2 && deDia) for (const a of A.abejas || []) {
+    if (!vis(a.x, a.y)) continue
+    if (a.colmena && I.colmena) ctx.drawImage(I.colmena, (Math.floor(t * 4 + a.f) % 7) * 16, 0, 16, 32, a.x + 3, a.y - 34, 16, 32)
+    if (I.abejas) for (let k = 0; k < 3; k++) { const u = t * (1.6 + k * 0.4) + a.f + k * 2.1, bx = a.x + Math.cos(u) * (10 + k * 3), by = a.y - 28 + Math.sin(u * 1.7) * 6; ctx.drawImage(I.abejas, (Math.floor(t * 12 + k) % 4) * 16, 0, 16, 16, Math.round(bx) - 8, Math.round(by) - 8, 16, 16) }
+  }
+  // grillos que saltan en el pasto (no en invierno)
+  if (eo < 3 && I.grillo) for (const q of A.grillos || []) {
+    if (!vis(q.x, q.y)) continue
+    const ciclo = (t * 0.5 + q.f) % 4, salto = ciclo < 0.5 ? Math.sin(ciclo / 0.5 * Math.PI) * 6 : 0, fr = ciclo < 0.5 ? 1 + Math.floor(ciclo * 6) % 3 : 0
+    const dx = Math.floor((t * 0.5 + q.f) / 4) % 2 ? 1 : -1
+    ctx.save(); ctx.translate(Math.round(q.x + dx * ((t * 0.5 + q.f) % 4 < 0.5 ? ciclo * 12 : 6)), Math.round(q.y - salto)); if (dx > 0) ctx.scale(-1, 1); ctx.drawImage(I.grillo, fr * 16, 0, 16, 16, -8, -12, 16, 16); ctx.restore()
+  }
   if (eo < 2 && I.mariposa0 && vivo.lluvia < 0.3) for (const m of mariposas) { if (m.x < cx - 10 || m.x > cx + W || m.y < cy - 10 || m.y > cy + H) continue; const fr = Math.floor(t * 10 + m.f) % 7; ctx.drawImage(I.mariposa0, fr * 16, m.fila * 16, 16, 16, Math.round(m.x) - 8, Math.round(m.y) - 8, 16, 16) }
   ctx.restore()
 
@@ -693,7 +1065,8 @@ async function iniciar() {
   suelos = [0, 1, 2, 3].map(pintaSuelo)
   gente = await Promise.all(GENTE.map(async (p) => ({ ...p, x: p.en[0] * T, y: p.en[1] * T, dir: 'abajo', anda: false, t: Math.random() * 3, alfa: 1, accion: '', paso: 0, pasoT: 0, vel: p.vel || 20, anims: await arma(p) })))
   const SALUDOS = ['', '¡Shh! Que se espantan los peces.', '¿Viste la fuente de la plaza? La limpiaron ayer.', 'Darlan siempre anda arreglando algo en su computadora.', '¡Buen día! ¿Vas a la casa de la granja?', 'Este pueblo es tranquilo, pero nunca falta qué hacer.', 'Acabo de salir a tomar aire. ¡Bonito día!', 'Esta tierra está lista para sembrar.', '¡Hola! ¿Paseando por el pueblo?', 'De joven yo también tenía una granja así.']
-  gente.forEach((g, i) => { g.saludo = SALUDOS[i] || '¡Hola!' })
+  // saludo por orden para los vecinos que no traen uno propio (los personajes con nombre no cuentan)
+  let k = 0; for (const g of gente) { if (g.especial) continue; g.saludo ||= SALUDOS[k] || '¡Hola!'; k++ }
   const granjero = gente[0]
   if (Q.get('paso')) { granjero.paso = Number(Q.get('paso')); const p = GUION[granjero.paso]; if (p?.ir) [granjero.x, granjero.y] = p.ir }
   ajustar(); juego.camx = granjero.x; juego.camy = granjero.y

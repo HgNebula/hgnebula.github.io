@@ -24,6 +24,9 @@ const TONOS = {
   normal: { f: 520, onda: 'square', dur: 0.045, vari: 0.06, vol: 0.05 },
   feliz: { f: 640, onda: 'square', dur: 0.04, vari: 0.08, vol: 0.05 },
   enojado: { f: 230, onda: 'sawtooth', dur: 0.05, vari: 0.04, vol: 0.06 },
+  // personajes con nombre del cuadro de conversación
+  darlan: { f: 330, onda: 'square', dur: 0.05, vari: 0.05, vol: 0.045 },
+  nathaly: { f: 780, onda: 'square', dur: 0.038, vari: 0.07, vol: 0.04 },
 }
 
 function prepara() {
@@ -45,9 +48,9 @@ export const salidaEfectos = () => busEfectos
 export const sonidosActivos = () => volumen.efectos > 0
 
 // un pitido; separa los pitidos al menos 28 ms para que no se encimen si el texto va muy rápido.
-// En «Modo jugar» la mascota está oculta: no suena.
-export function blip(tipo = 'normal') {
-  if (!volumen.voz || !ctx || ctx.state !== 'running' || document.hidden || document.documentElement.classList.contains('jugando')) return
+// En «Modo jugar» la mascota está oculta: no suena (salvo el cuadro de conversación, que pasa siempre = true).
+export function blip(tipo = 'normal', siempre = false) {
+  if (!volumen.voz || !ctx || ctx.state !== 'running' || document.hidden || (!siempre && document.documentElement.classList.contains('jugando'))) return
   const ahora = ctx.currentTime; if (ahora - ultimo < 0.028) return; ultimo = ahora
   const t = TONOS[tipo] || TONOS.normal, o = ctx.createOscillator(), g = ctx.createGain()
   o.type = t.onda; o.frequency.value = t.f * (1 + (Math.random() * 2 - 1) * t.vari)

@@ -243,6 +243,20 @@ html.jugando body{overflow:hidden;height:100vh}
 .hud>*{pointer-events:auto}
 .hud[hidden]{display:none}
 .hud-arriba{position:absolute;top:12px;right:14px;display:flex;gap:8px;align-items:center}
+/* HUD del personaje (arriba a la izquierda): retrato, corazones de vida y barra de energía del pack */
+html.jugando .cab .logo{visibility:hidden} /* deja su lugar para que el reloj no se mueva */
+html.jugando .cab .reloj{position:fixed;top:74px;right:14px;margin:0;z-index:31} /* en el juego el reloj baja bajo los botones para no quedar tapado */
+.hud-pj{position:absolute;top:10px;left:12px;display:flex;gap:8px;align-items:center;padding:2px 10px 2px 2px;border:12px solid transparent;border-image:var(--papel) 10 fill / 12px;color:#5b3424;font-family:inherit;pointer-events:none}
+.hp-retrato{width:72px;height:72px;border-image:var(--marco-retrato) 6 fill / 12px;background:#efcfb1;display:grid;place-items:center}
+.hp-retrato canvas{width:64px;height:64px;image-rendering:pixelated}
+.hp-datos{display:grid;gap:4px}
+.hp-datos b{font-size:18px;line-height:1}
+.hp-vida{display:flex;gap:2px;height:24px}
+.hp-vida i{width:24px;height:24px;background:var(--corazon) 0 0/100% 100%;image-rendering:pixelated}
+.hp-vida i.medio{background-image:var(--corazon-m)}.hp-vida i.vacio{background-image:var(--corazon-v)}
+.hp-energia{position:relative;width:96px;height:32px;background:var(--barra-v) 0 0/100% 100%;image-rendering:pixelated}
+.hp-energia i{position:absolute;inset:0;background:var(--barra) 0 0/96px 32px;image-rendering:pixelated;clip-path:inset(0 calc(100% - var(--e, 1) * 75% - 4%) 0 0)}
+@media (max-width:760px){.hud-pj{top:56px;left:8px;transform:scale(.8);transform-origin:top left}}
 .ayuda{margin:0;color:#4a2a1c;text-shadow:none;border:calc(16px * var(--u,2) / 2) solid transparent;border-image:var(--dialogo-liso, none) 16 fill / 16px stretch;padding:0 6px;font-size:14px;max-width:46vw}
 .ayuda b{color:#a0461c}
 .aviso{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);min-width:220px;max-width:min(520px,90vw);text-align:center;color:#4a2a1c;text-shadow:none;
@@ -270,8 +284,17 @@ html.jugando body{overflow:hidden;height:100vh}
 .pad button:active{background:#ffd75e}
 .p-arr{left:50px;top:0}.p-izq{left:0;top:50px}.p-der{left:100px;top:50px}.p-aba{left:50px;top:100px}
 .pad .p-a{position:fixed;left:auto;right:22px;bottom:34px;width:64px;height:64px;border-radius:50%;font-size:24px}
-@media (pointer:coarse){.pad{display:block}.solo-teclado{display:none}.aviso{bottom:180px}}
-@media (max-width:760px){.libro{border-width:24px;border-image-width:24px}.libro h2{font-size:20px}.hud-arriba{left:10px;right:10px;justify-content:space-between}.ayuda{max-width:none}}
+/* barra de inventario (casillas del pack): abajo al centro; en pantallas táctiles, en columna a la derecha */
+.mochila{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:2px}
+.mochila .casilla{position:relative;width:46px;height:46px;padding:0;border:0;background:var(--casilla,#6b3a22) center/100% 100% no-repeat;image-rendering:pixelated;cursor:inherit;color:#fff3c4;font:inherit}
+.mochila .casilla.sel{background-image:var(--casilla-sel,none);transform:translateY(-3px)}
+.mochila .casilla:disabled{cursor:inherit}
+.mochila canvas{position:absolute;left:7px;top:7px;width:32px;height:32px;image-rendering:pixelated}
+.mochila b{position:absolute;right:4px;bottom:1px;font-size:13px;text-shadow:1px 1px 0 #2e1a12,-1px 1px 0 #2e1a12,1px -1px 0 #2e1a12,-1px -1px 0 #2e1a12}
+.mochila small{position:absolute;left:4px;top:1px;font-size:10px;opacity:.75;text-shadow:1px 1px 0 #2e1a12}
+.aviso{bottom:72px}
+@media (pointer:coarse){.pad{display:block}.solo-teclado{display:none}.aviso{bottom:180px}.mochila{left:auto;right:8px;top:150px;bottom:auto;transform:none;flex-direction:column}.mochila small{display:none}}
+@media (max-width:760px){.libro{border-width:24px;border-image-width:24px}.libro h2{font-size:20px}.hud-arriba{left:10px;right:10px;justify-content:space-between}.ayuda{display:none}.hud-arriba .boton{white-space:nowrap}}
 .libro-c img,.libro-c video{max-width:100%;height:auto}.libro-c .proyecto{margin:0}.libro-c>*{min-width:0;max-width:100%}
 .libro-c .capturas .ancha{flex:1 1 100%;min-width:0}
 
@@ -373,3 +396,28 @@ html:not(.gui-lista) .foto-yo figcaption{background:#f6dfb3;border:3px solid #6b
 .yo .reaccion{position:absolute;width:48px;height:48px;image-rendering:pixelated;pointer-events:none;transform:translate(-50%,0);animation:reaccion 1.5s cubic-bezier(.2,.9,.3,1.2) forwards}
 @keyframes reaccion{0%{opacity:0;transform:translate(-50%,10px) scale(.3)}15%{opacity:1;transform:translate(-50%,-14px) scale(1.15)}25%{transform:translate(-50%,-10px) scale(1)}80%{opacity:1;transform:translate(-50%,-30px)}100%{opacity:0;transform:translate(-50%,-44px)}}
 @media (prefers-reduced-motion:reduce){.yo .reaccion{animation-duration:1.2s}}
+
+/* ---------- cuadro de conversación de los personajes con nombre (Darlan y Nathaly) ---------- */
+.dialogo{--z:3;position:fixed;z-index:40;left:50%;bottom:16px;transform:translateX(-50%);width:min(980px,calc(100vw - 20px));display:grid;grid-template-columns:1fr auto;gap:6px;align-items:stretch;
+  font:400 23px/1.5 'Pixelify',monospace;color:#5b3424;text-shadow:none;animation:dl-entra .18s ease-out;cursor:var(--cursor-h, pointer);pointer-events:auto;filter:drop-shadow(0 6px 0 #0006);user-select:none}
+.dialogo[hidden]{display:none}
+.dialogo.sale{animation:dl-sale .16s ease-in forwards}
+@keyframes dl-entra{from{transform:translate(-50%,28px);opacity:0}}
+@keyframes dl-sale{to{transform:translate(-50%,28px);opacity:0}}
+.dl-texto,.dl-lado{border:calc(10px * var(--z)) solid transparent;border-image:var(--papel, none) 10 fill / calc(10px * var(--z)) stretch;image-rendering:pixelated;background:none}
+.dl-texto{position:relative;padding:2px 8px;min-height:calc(66px * var(--z))}
+.dl-p{margin:0;white-space:pre-wrap}
+.dl-sigue{position:absolute;right:2px;bottom:-4px;width:0;height:0;border:9px solid transparent;border-top:11px solid currentColor;border-bottom:0;opacity:0}
+.dialogo.listo .dl-sigue{opacity:1;animation:dl-salta .7s steps(2) infinite}
+@keyframes dl-salta{50%{transform:translateY(5px)}}
+.dl-lado{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 2px}
+.dl-retrato{border:calc(6px * var(--z)) solid transparent;border-image:var(--marco-retrato, none) 6 / calc(6px * var(--z)) stretch;background:#efcfb1;line-height:0}
+.dl-retrato canvas{width:calc(56px * var(--z));height:calc(56px * var(--z));image-rendering:pixelated}
+.dl-nombre{min-width:calc(38px * var(--z));text-align:center;border:calc(5px * var(--z)) solid transparent;border-image:var(--placa, none) 5 fill / calc(5px * var(--z)) stretch;padding:0 10px;font-weight:700;font-size:23px;line-height:1.05}
+.dialogo[data-quien="nathaly"] .dl-retrato{background:#f3d2c4}
+.sr-solo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:700px){
+  .dialogo{--z:2;font-size:17px;bottom:calc(150px + env(safe-area-inset-bottom))}
+  .dl-retrato canvas{width:calc(44px * var(--z));height:calc(44px * var(--z))}
+  .dl-nombre{font-size:18px}
+}
