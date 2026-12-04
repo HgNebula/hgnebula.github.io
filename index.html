@@ -11,9 +11,68 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='28'>✦</text></svg>" />
 <title>Darlan Garcés · Desarrollo web y apps móviles</title>
 <meta name="description" content="Ingeniero en Sistemas en Guayaquil. Páginas web, sistemas a medida y apps móviles para negocios y equipos de campo." />
+<link rel="preload" href="/pueblo/pixelify.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/src/pueblo/estilo.css" />
+<style>
+/* pantalla de carga: va en la página misma para verse al instante, antes que los scripts y el arte */
+html.cargando{overflow:hidden}
+#carga{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#1b2a1a repeating-conic-gradient(#1f301d 0 25%,#1b2a1a 0 50%) 0 0/32px 32px;font:400 16px/1.4 'Pixelify','Courier New',monospace;color:#4a2a1c;transition:opacity .5s,visibility .5s}
+#carga.fuera{opacity:0;visibility:hidden}
+#carga .c-panel{width:min(440px,86vw);padding:22px 24px 18px;background:#f6dfb3;border:4px solid #6b3a22;box-shadow:0 0 0 4px #2e1a12,0 10px 0 4px rgba(0,0,0,.35);text-align:center;image-rendering:pixelated}
+#carga h1{margin:0 0 2px;font-size:24px;color:#a0461c;letter-spacing:1px}
+#carga .c-sub{margin:0 0 22px;font-size:14px;opacity:.8}
+#carga .c-pista{position:relative;height:30px;margin:0 6px}
+#carga .c-pollo{position:absolute;bottom:0;left:0;width:30px;height:27px;transform:translateX(-50%);filter:drop-shadow(2px 0 0 #2e222f) drop-shadow(-2px 0 0 #2e222f) drop-shadow(0 2px 0 #2e222f) drop-shadow(0 -2px 0 #2e222f)}
+#carga .c-pollo svg{display:block;width:100%;height:100%;animation:c-salta .36s steps(1) infinite}
+@keyframes c-salta{50%{transform:translateY(-3px)}}
+#carga .c-barra{height:20px;margin:4px 6px 0;border:3px solid #6b3a22;background:#3b2417;box-shadow:0 3px 0 #2e1a12}
+#carga .c-lleno{height:100%;width:0;background:#7cc34a;box-shadow:inset 0 5px 0 #a6e06a,inset 0 -3px 0 #4f8f2c;background-image:repeating-linear-gradient(90deg,transparent 0 12px,rgba(46,26,18,.35) 12px 14px)}
+#carga .c-pie{display:flex;justify-content:space-between;gap:12px;margin:12px 6px 0;font-size:14px}
+#carga .c-pct{color:#a0461c;font-weight:700}
+@media (prefers-reduced-motion:reduce){#carga .c-pollo svg{animation:none}#carga{transition:none}}
+</style>
 </head>
 <body>
+<div id="carga" role="status" aria-live="polite" aria-label="Cargando el pueblo">
+  <div class="c-panel">
+    <h1>✦ Darlan Garcés</h1>
+    <p class="c-sub">Bienvenido al pueblo</p>
+    <div class="c-pista"><div class="c-pollo"><svg viewBox="0 0 10 9" shape-rendering="crispEdges" aria-hidden="true"></svg></div></div>
+    <div class="c-barra"><div class="c-lleno"></div></div>
+    <div class="c-pie"><span class="c-tip">Preparando la tierra de la granja…</span><span class="c-pct">0%</span></div>
+  </div>
+</div>
+<script>
+// pantalla de carga: espera a que el mundo, la interfaz, las fuentes y las imágenes de la página estén listas
+(() => {
+  const raiz = document.documentElement, el = document.getElementById('carga'); raiz.classList.add('cargando')
+  // pollito en pixel art (mira a la derecha y avanza con la barra)
+  const PX = ['....yyy...', '...yyyyy..', '...yyyeyo.', '.yyyyyyy..', 'yyyysyyy..', 'yyyssyyy..', '.yyyyyy...', '..l..l....', '.ll.ll....'], COL = { y: '#ffd84a', s: '#e8a730', e: '#2e222f', o: '#f07a2a', l: '#f07a2a' }
+  el.querySelector('svg').innerHTML = PX.flatMap((f, y) => [...f].map((c, x) => COL[c] ? '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + COL[c] + '"/>' : '')).join('')
+  const lleno = el.querySelector('.c-lleno'), pollo = el.querySelector('.c-pollo'), pct = el.querySelector('.c-pct'), tip = el.querySelector('.c-tip')
+  const TIPS = ['Preparando la tierra de la granja…', 'Despertando a los vecinos…', 'Regando los cultivos…', 'Colgando los toldos del mercado…', 'Encendiendo los faroles…', 'Buscando a Kirara…', 'Afinando la música…']
+  let k = 0; const tt = setInterval(() => { tip.textContent = TIPS[++k % TIPS.length] }, 1700)
+  let paginaLista = document.readyState === 'complete'; addEventListener('load', () => { paginaLista = true })
+  const t0 = performance.now(); let visto = 0, fin = false
+  const listo = () => raiz.classList.contains('mundo-listo') && raiz.classList.contains('gui-lista') && paginaLista
+  function paso() {
+    const c = window.__carga || { total: 0, hechas: 0 }, ok = listo()
+    const meta = ok ? 1 : Math.min(0.95, (c.total ? (c.hechas / c.total) * 0.85 : 0) + (raiz.classList.contains('gui-lista') ? 0.05 : 0) + (raiz.classList.contains('mundo-listo') ? 0.05 : 0))
+    visto += (meta - visto) * (ok ? 0.25 : 0.08); if (ok && visto > 0.99) visto = 1
+    const p = Math.round(visto * 100); lleno.style.width = p + '%'; pollo.style.left = p + '%'; pct.textContent = p + '%'
+    if (!fin && ((ok && visto >= 1) || performance.now() - t0 > 25000)) { fin = true; termina(); return }
+    requestAnimationFrame(paso)
+  }
+  function termina() {
+    clearInterval(tt)
+    Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(() => setTimeout(() => {
+      el.classList.add('fuera'); el.setAttribute('aria-hidden', 'true'); raiz.classList.remove('cargando')
+      setTimeout(() => el.remove(), 600)
+    }, 250))
+  }
+  requestAnimationFrame(paso)
+})()
+</script>
 <canvas id="mundo" aria-hidden="true"></canvas>
 
 <header class="cab">
