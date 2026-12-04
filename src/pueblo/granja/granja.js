@@ -70,7 +70,8 @@ const esPasto = (x, y) => distCamino(x, y) > 0 && !(x >= PARCELA.x - 1 && x <= P
 // ============ estado ============
 let A, suelos = [], objetos = [], animales = [], cultivos = [], destellos = [], copos = [], luciernagas = [], mariposas = [], gente = [], solidos = []
 // modo: 'fondo' (el granjero sigue su guion) · 'fuera' / 'dentro' (lo controla el visitante)
-const juego = { t: 0, scroll: 0, camx: 0, camy: 0, escala: 2, modo: 'fondo', fundido: 0, vida: 10, energia: 1 }
+// zoom: acercamiento extra del modo jugar (+ / -), nunca más lejos que la vista inicial; zoomV es el valor que se ve y se acerca suave a zoom · enCasa: en el fondo, Darlan pasa la noche en su casa
+const juego = { t: 0, scroll: 0, camx: 0, camy: 0, escala: 2, modo: 'fondo', fundido: 0, vida: 10, energia: 1, zoom: 0, zoomV: 0, enCasa: false }
 const control = { x: 0, y: 0, accion: false, quieto: false, corre: false }
 let casa = null, cercaDe = null // interior en el que se está y punto con el que se puede interactuar
 const casas = {} // interiores ya armados (la casa de Darlan y la de Nathaly)
@@ -592,7 +593,7 @@ function mueve(g, dt) {
     const yo = gente[0], dx = yo.x - g.x, dy = yo.y - g.y
     if (g.conversa || Math.hypot(dx, dy) < 30) { g.anda = false; g.accion = ''; g.charla = !g.conversa && !!yo.charla; g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return }
   }
-  if (g.anda && !g.saludoCD) for (const o of gente) {
+  if (g.anda && !g.saludoCD && !g.prisa) for (const o of gente) {
     if (o === g || o.alfa < 0.9 || Math.hypot(o.x - g.x, o.y - g.y) > 14) continue
     g.saluda = 1.5; g.saludoCD = 14; g.dir = Math.abs(o.x - g.x) > Math.abs(o.y - g.y) ? (o.x < g.x ? 'izq' : 'der') : o.y > g.y ? 'abajo' : 'arriba'
     // el otro también saluda (si no está pescando, regando o entrando a casa)
@@ -605,7 +606,8 @@ function mueve(g, dt) {
   if (p.ir) {
     const dx = p.ir[0] - g.x, dy = p.ir[1] - g.y, d = Math.hypot(dx, dy)
     if (d < 1.2) sigue(); else {
-      g.x += (dx / d) * Math.min(d, g.vel * dt); g.y += (dy / d) * Math.min(d, g.vel * dt); g.anda = true
+      const vel = g.prisa ? g.vel * 2.2 : g.vel // con prisa (de noche, camino a casa) va corriendo
+      g.x += (dx / d) * Math.min(d, vel * dt); g.y += (dy / d) * Math.min(d, vel * dt); g.anda = true
       g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'
     }
   } else if (p.espera) { if (g.pasoT >= p.espera) sigue() }
@@ -640,8 +642,9 @@ const nathaly = () => gente.find((g) => g.id === 'nathaly')
 const ellaEnCasa = () => ['dentro', 'entrando'].includes(nathaly()?.est)
 function cambia(fn) { if (!juego.cambio) juego.cambio = { t: 0, fn, hecho: false } }
 // arma (una sola vez) el interior de cada casa con sus mascotas
-async function interior(id) {
-  if (casas[id]) return casas[id]
+const armando = {} // promesas en curso: el interior se arma una sola vez aunque se pida varias veces
+function interior(id) { return casas[id] ? Promise.resolve(casas[id]) : (armando[id] ||= armaCasa(id)) }
+async function armaCasa(id) {
   const c = await armaInterior(id)
   const M = (tipo, x, y, zona, v) => ({ tipo, img: A.I[tipo + '0'], x: x * T, y: y * T, zona, v, vx: 0, vy: 0, espera: 1, f: 0, volteo: false })
   if (id === 'darlan') c.mascotas = [M('gato', 25, 22, { x: 17, y: 17, w: 18, h: 7 }, 10), M('perro', 9, 23, { x: 1, y: 17, w: 15, h: 7 }, 14)]
@@ -667,6 +670,92 @@ function sale() {
     juego.modo = 'fuera'; g.x = px; g.y = py + (deN ? 12 : 32); g.dir = 'abajo'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
   })
 }
+// mascotas de la casa: pasean por su cuarto sin chocar con Darlan; devuelve a Kirara si está al alcance
+function mueveMascotas(dt, g) {
+  let k = null
+  for (const a of casa.mascotas) {
+    a.espera -= dt; a.f += dt * 6; if (a.emote) a.emote.t -= dt
+    if (a.espera <= 0) { if (a.vx || a.vy) { a.vx = a.vy = 0; a.espera = 2 + Math.random() * 5 } else { const ang = Math.random() * 6.283; a.vx = Math.cos(ang) * a.v; a.vy = Math.sin(ang) * a.v * 0.6; a.espera = 1 + Math.random() * 2 } }
+    if (a.vx) a.volteo = a.vx > 0
+    const z = a.zona, ok = (x, y) => x > z.x * T && x < (z.x + z.w) * T && y > z.y * T && y < (z.y + z.h) * T && libreDentro(x, y) && Math.hypot(x - g.x, y - g.y) > 10 && (!casa.ella || casa.ella.est === 'fuera' || Math.hypot(x - casa.ella.x, y - casa.ella.y) > 10)
+    const nx = a.x + a.vx * dt, ny = a.y + a.vy * dt
+    if (ok(nx, a.y)) a.x = nx; else a.vx = -a.vx
+    if (ok(a.x, ny)) a.y = ny; else a.vy = -a.vy
+    if (a.tipo === 'kirara' && Math.hypot(a.x - g.x, a.y - g.y) < 18) k = { id: 'kirara', titulo: 'Kirara', a }
+  }
+  return k
+}
+
+// ============ fondo animado: de noche Darlan se va a casa y se queda adentro hasta la mañana ============
+// recorrido por la casa (losetas): chimenea, olla de la cocina, computadora del estudio, escritorio del cuarto, junto a la cama y de vuelta a la sala.
+// Al amanecer deja lo que esté haciendo y sale (ver salidaDesde).
+const GUION_CASA = [
+  { ir: P(8, 20.6) }, { ir: P(8, 17.9) }, { ir: P(4.3, 17.7) }, { espera: 6, dir: 'arriba' },
+  { ir: P(8, 17.9) }, { ir: P(8, 11.4) }, { ir: P(11.8, 11.2) }, { ir: P(11.8, 7) }, { ir: P(14.2, 6.8) }, { espera: 6, dir: 'arriba' },
+  { ir: P(14.6, 8.9) }, { ir: P(17.6, 8.9) }, { ir: P(26, 7.6) }, { espera: 9, dir: 'arriba' },
+  { ir: P(23.6, 8.2) }, { ir: P(23.6, 11.4) }, { ir: P(24.8, 11.7) }, { ir: P(24.8, 16.2) }, { ir: P(28, 17.8) }, { espera: 4, dir: 'arriba' },
+  { ir: P(29.8, 18.6) }, { espera: 10, dir: 'der' },
+  { ir: P(25, 19) }, { ir: P(15.4, 19) }, { ir: P(8.7, 19) }, { ir: P(8, 20.6) }, { espera: 3, dir: 'abajo' },
+]
+const andaHacia = (g, [x, y], dt, vel) => {
+  const dx = x - g.x, dy = y - g.y, d = Math.hypot(dx, dy); if (d < 1.2) return true
+  g.x += (dx / d) * Math.min(d, vel * dt); g.y += (dy / d) * Math.min(d, vel * dt); g.anda = true
+  g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return false
+}
+// afuera: de noche se apura (corre y se salta las paradas) siguiendo su ruta hasta la puerta, y entra
+function rutinaYo(g, dt) {
+  if (juego.enCasa) return enCasaFondo(g, dt)
+  const L = GUION.length, noche = esNoche()
+  g.prisa = noche
+  if (noche) {
+    if (g.paso % L <= 1) g.paso += L - 2 - (g.paso % L) // acababa de salir: vuelve directo a la puerta
+    const p = GUION[g.paso % L]
+    if (p.espera || p.riega || p.charla || p.pesca) { g.paso++; g.pasoT = 0 }
+    else if (p.puerta) { // se desvanece en la puerta y la vista pasa adentro
+      g.t += dt; g.pasoT += dt; g.anda = false; g.corre = false; g.accion = ''; g.charla = false; g.dir = 'arriba'
+      g.alfa = Math.max(0, 1 - g.pasoT / 0.4)
+      if (g.pasoT > 0.5 && casas.darlan) cambia(entraFondo)
+      return
+    }
+  }
+  mueve(g, dt)
+  g.corre = g.prisa && g.anda
+}
+function entraFondo() {
+  const g = gente[0], c = casas.darlan; if (!c) return
+  casa = c; juego.enCasa = true
+  Object.assign(g, { x: c.entrada.x, y: c.entrada.y - 8, dir: 'arriba', alfa: 1, prisa: false, corre: false, sale: false, pasoC: 0, pasoT: 0 })
+  ajustar(); juego.camx = g.x; juego.camy = g.y
+}
+function enCasaFondo(g, dt) {
+  g.t += dt; g.pasoT += dt; g.anda = false; g.accion = ''; g.charla = false; g.corre = false
+  mueveMascotas(dt, g)
+  if (!g.sale && !esNoche()) g.sale = salidaDesde(g) // amaneció: va directo a la puerta desde el cuarto en que esté
+  if (g.sale) { // baja a la puerta, se desvanece y la vista vuelve al pueblo
+    if (g.sale.length) { if (andaHacia(g, g.sale[0], dt, 30)) g.sale.shift(); return }
+    g.dir = 'abajo'; g.alfa = Math.max(0, g.alfa - dt * 2.5); if (!g.alfa) cambia(saleFondo)
+    return
+  }
+  const p = GUION_CASA[g.pasoC % GUION_CASA.length], sigue = () => { g.pasoC++; g.pasoT = 0 }
+  if (p.dir) g.dir = p.dir
+  if (p.ir) { if (andaHacia(g, p.ir, dt, 26)) sigue() }
+  else if (p.espera && g.pasoT >= p.espera) sigue()
+}
+// camino a la puerta según el cuarto (cocina, estudio, sala, dormitorio); empieza en el punto más cercano del camino
+const SALIDAS = { k: [[11.8, 8], [11.8, 11.2], [8, 11.4], [8, 17.9]], e: [[17.6, 8.9], [14.6, 8.9], [11.8, 11.2], [8, 11.4], [8, 17.9]], s: [[8, 17.9]], d: [[25, 19], [15.4, 19], [8.7, 19]] }
+function salidaDesde(g) {
+  const x = g.x / T, y = g.y / T, ruta = SALIDAS[y < 12 ? (x < 16.5 ? 'k' : 'e') : x < 16.5 ? 's' : 'd']
+  let i0 = 0, dm = 1e9; ruta.forEach(([px, py], i) => { const d = Math.hypot(px - x, py - y); if (d < dm) { dm = d; i0 = i } })
+  return [...ruta.slice(i0), [8, 20.6], [casa.entrada.x / T, casa.entrada.y / T]].map(([px, py]) => P(px, py))
+}
+function saleFondo() {
+  const g = gente[0], [px, py] = puertaGranja()
+  juego.enCasa = false; casa = null
+  Object.assign(g, { x: px, y: py + 6, dir: 'abajo', alfa: 1, sale: false, paso: 0, pasoT: 0 })
+  ajustar(); juego.camx = g.x; juego.camy = g.y
+}
+const adentro = () => !!casa && (juego.modo === 'dentro' || (juego.modo === 'fondo' && juego.enCasa))
+
 const mira = (o, x, y) => { const dx = x - o.x, dy = y - o.y; o.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba' }
 // usar una herramienta: Darlan se queda quieto mientras dura la animación y el efecto llega a mitad del golpe
 function usa(accion, fn) { if (juego.uso) return; juego.uso = { accion, t: 0, dur: accion === 'riega' ? 1.15 : 0.5, fn, hecho: false } }
@@ -709,16 +798,7 @@ function juega(dt) {
     if (g.y > (casa.AL - 1) * T - 2) { sale(); return }
     let dm = 1.5 * T
     for (const p of casa.puntos) { const d = Math.hypot(g.x - p.x * T, g.y - p.y * T); if (d < dm) { dm = d; cerca = p } }
-    for (const a of casa.mascotas) {
-      a.espera -= dt; a.f += dt * 6; if (a.emote) a.emote.t -= dt
-      if (a.espera <= 0) { if (a.vx || a.vy) { a.vx = a.vy = 0; a.espera = 2 + Math.random() * 5 } else { const ang = Math.random() * 6.283; a.vx = Math.cos(ang) * a.v; a.vy = Math.sin(ang) * a.v * 0.6; a.espera = 1 + Math.random() * 2 } }
-      if (a.vx) a.volteo = a.vx > 0
-      const z = a.zona, ok = (x, y) => x > z.x * T && x < (z.x + z.w) * T && y > z.y * T && y < (z.y + z.h) * T && libreDentro(x, y) && Math.hypot(x - g.x, y - g.y) > 10 && (!casa.ella || casa.ella.est === 'fuera' || Math.hypot(x - casa.ella.x, y - casa.ella.y) > 10)
-      const nx = a.x + a.vx * dt, ny = a.y + a.vy * dt
-      if (ok(nx, a.y)) a.x = nx; else a.vx = -a.vx
-      if (ok(a.x, ny)) a.y = ny; else a.vy = -a.vy
-      if (a.tipo === 'kirara' && Math.hypot(a.x - g.x, a.y - g.y) < 18) cerca = { id: 'kirara', titulo: 'Kirara', a }
-    }
+    cerca = mueveMascotas(dt, g) || cerca
     if (casa.ella) {
       const e = casa.ella, n = nathaly(), enCasa = ['entrando', 'dentro'].includes(n.est), SITIO = [4 * T, 7.7 * T], ent = [casa.entrada.x, casa.entrada.y - 8]
       e.t += dt; e.pasoT += dt; if (e.emote) e.emote.t -= dt; e.anda = false
@@ -756,11 +836,12 @@ async function jugar(si) {
   if (si) {
     await interior('darlan')
     const [px, py] = puertaGranja()
-    juego.modo = 'fuera'; g.x = px; g.y = py + 34; g.dir = 'abajo'; g.alfa = 1; g.accion = ''
+    juego.modo = 'fuera'; juego.enCasa = false; casa = null; g.x = px; g.y = py + 34; g.dir = 'abajo'; g.alfa = 1; g.accion = ''; g.prisa = false; g.sale = false
   } else {
     const [px, py] = puertaGranja()
-    juego.modo = 'fondo'; g.paso = 0; g.pasoT = 0; g.x = px; g.y = py + 6; g.alfa = 1; g.corre = false
+    juego.modo = 'fondo'; juego.zoom = juego.zoomV = 0; g.paso = 0; g.pasoT = 0; g.x = px; g.y = py + 6; g.alfa = 1; g.corre = false
     marcaCerca(null)
+    if (esNoche()) { await interior('darlan'); entraFondo(); return } // de noche vuelve directo a la vista de adentro
   }
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
@@ -783,13 +864,14 @@ addEventListener('dialogo:linea', (e) => {
   emociona(o, cara)
 })
 const elige = (i) => { if (i >= 0 && i < HERRAMIENTAS.length && inv.sel !== i) { inv.sel = i; avisa('inv', inv) } }
-window.__granja = { control, jugar, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
+window.__granja = { control, jugar, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
+  if (juego.zoomV !== juego.zoom) { const d = juego.zoom - juego.zoomV; juego.zoomV = Math.abs(d) < 0.01 ? juego.zoom : juego.zoomV + d * Math.min(1, dt * 8); ajustar() } // acercamiento suave
   if (juego.cambio) { const c = juego.cambio; c.t += dt; if (c.t > 0.25 && !c.hecho) { c.hecho = true; c.fn() } if (c.t > 0.5) juego.cambio = null }
   juego.fundido = juego.cambio ? 1 - Math.abs(juego.cambio.t - 0.25) / 0.25 : 0
-  for (const g of gente) { if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (juego.modo === 'fondo' || g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
+  for (const g of gente) { if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (g === gente[0] && juego.modo === 'fondo') rutinaYo(g, dt); else if (g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
   if (juego.modo !== 'fondo') juega(dt)
   const duermen = esNoche()
   for (const a of animales) {
@@ -843,8 +925,10 @@ function actualizar(dt) {
   if (Q.get('cam') && !jugando) [tx, ty] = Q.get('cam').split(',').map(Number)
   const k = Math.min(1, dt * (jugando ? 6 : 1.4))
   juego.camx += (tx - juego.camx) * k; juego.camy += (ty - juego.camy) * k
-  const [mw, mh] = juego.modo === 'dentro' && casa ? [casa.AN * T, casa.AL * T] : [MW, MH]
-  juego.camx = mw <= W ? mw / 2 : Math.min(Math.max(juego.camx, W / 2), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
+  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : [MW, MH]
+  // en el fondo, dentro de la casa, la cámara puede pasar del borde izquierdo (margen oscuro) para que Darlan no quede bajo el panel
+  const margen = juego.modo === 'fondo' && juego.enCasa && innerWidth > 900 ? W * 0.5 : 0
+  juego.camx = mw + margen <= W ? (mw - margen) / 2 : Math.min(Math.max(juego.camx, W / 2 - margen), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
 }
 
 // ============ dibujo ============
@@ -933,7 +1017,7 @@ function dibujaDentro() {
     else if (o.a) dibujaAnimal(o.a)
     else dibujaPersona(o.g, t)
   }
-  for (const p of casa.puntos) marca(p.x * T, p.y * T - 30, t + p.x, cercaDe === p)
+  if (juego.modo === 'dentro') for (const p of casa.puntos) marca(p.x * T, p.y * T - 30, t + p.x, cercaDe === p)
   ctx.restore()
   // luz cálida de interior; de noche se oscurece y brillan la chimenea, las lámparas y las pantallas
   const amb = ambiente(hora()), noche = suave(0.2, 0.7, amb.oscuro)
@@ -950,7 +1034,7 @@ function dibujaDentro() {
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.35)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
 }
 function dibuja() {
-  if (juego.modo === 'dentro' && casa) dibujaDentro(); else dibujaFuera()
+  if (adentro()) dibujaDentro(); else dibujaFuera()
   if (juego.fundido > 0) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(10,6,12,${juego.fundido})`; ctx.fillRect(0, 0, cv.width, cv.height) }
 }
 function dibujaFuera() {
@@ -1045,11 +1129,18 @@ function dibujaFuera() {
 
 // ============ arranque ============
 function ajustar() {
-  juego.escala = Q.get('esc') ? Number(Q.get('esc')) : Math.min(4, Math.max(2, Math.round(innerHeight / 450))) + (juego.modo !== 'fondo' ? 1 : 0)
+  juego.escala = Q.get('esc') ? Number(Q.get('esc')) : Math.min(4, Math.max(2, Math.round(innerHeight / 450))) + (juego.modo !== 'fondo' ? 1 + juego.zoomV : juego.enCasa ? 1 : 0)
   cv.width = Math.ceil(innerWidth / juego.escala); cv.height = Math.ceil(innerHeight / juego.escala)
   ctx.imageSmoothingEnabled = false
 }
 addEventListener('resize', ajustar)
+// zoom del modo jugar: la meta va en escalones enteros (pixel art nítido en reposo) y la vista se desliza hasta ella (ver actualizar)
+const ZOOM_MAX = 3
+function zoom(d) {
+  if (juego.modo === 'fondo') return
+  const z = Math.max(0, Math.min(ZOOM_MAX, juego.zoom + d))
+  juego.zoom = z
+}
 addEventListener('scroll', () => { if (juego.modo !== 'fondo') return; const m = document.documentElement.scrollHeight - innerHeight; juego.scroll = m > 0 ? scrollY / m : 0 }, { passive: true })
 const botonPausa = document.getElementById('pausa')
 botonPausa?.addEventListener('click', () => { juego.pausa = !juego.pausa; botonPausa.setAttribute('aria-pressed', String(juego.pausa)); botonPausa.textContent = juego.pausa ? 'Reanudar fondo' : 'Pausar fondo' })
@@ -1068,6 +1159,7 @@ async function iniciar() {
   const SALUDOS = ['', '¡Shh! Que se espantan los peces.', '¿Viste la fuente de la plaza? La limpiaron ayer.', 'Darlan siempre anda arreglando algo en su computadora.', '¡Buen día! ¿Vas a la casa de la granja?', 'Este pueblo es tranquilo, pero nunca falta qué hacer.', 'Acabo de salir a tomar aire. ¡Bonito día!', 'Esta tierra está lista para sembrar.', '¡Hola! ¿Paseando por el pueblo?', 'De joven yo también tenía una granja así.']
   // saludo por orden para los vecinos que no traen uno propio (los personajes con nombre no cuentan)
   let k = 0; for (const g of gente) { if (g.especial) continue; g.saludo ||= SALUDOS[k] || '¡Hola!'; k++ }
+  interior('darlan').catch((e) => console.warn('Interior sin armar', e)) // se arma de antemano para la noche del fondo
   const granjero = gente[0]
   if (Q.get('paso')) { granjero.paso = Number(Q.get('paso')); const p = GUION[granjero.paso]; if (p?.ir) [granjero.x, granjero.y] = p.ir }
   ajustar(); juego.camx = granjero.x; juego.camy = granjero.y

@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "demo:mercaderismo": "node scripts/demo-mercaderismo.mjs",
+    "demo:mintakarq": "node scripts/demo-mintakarq.mjs"
   },
   "dependencies": {
     "@fontsource-variable/pixelify-sans": "^5.3.0",

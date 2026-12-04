@@ -103,7 +103,7 @@ async function montaInv() {
   invListo = true
   try {
     const hoja = await hojaFR('Inventory/inventory.png'), st = raiz.style, url = (c) => `url(${c.toDataURL()})`
-    st.setProperty('--casilla', url(recorte(hoja, 7, 9, 18, 18))); st.setProperty('--casilla-sel', url(recorte(hoja, 7, 41, 18, 18)))
+    st.setProperty('--mochila-casilla', url(recorte(hoja, 7, 9, 18, 18))); st.setProperty('--mochila-casilla-sel', url(recorte(hoja, 7, 41, 18, 18)))
   } catch (e) { console.warn('Inventario sin arte', e) }
   invEl.replaceChildren(...Array.from({ length: CASILLAS }, (_, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'casilla'
@@ -155,6 +155,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape') { e.preventDefault(); abierto ? cierraLibro() : desactivar(); return }
   if (abierto) { if (e.code === 'KeyE') { e.preventDefault(); cierraLibro() } return }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G().control.corre = true; return }
+  // zoom: + acerca, - aleja (hasta la vista inicial); Ctrl/Cmd + queda para el zoom del navegador
+  if (!e.ctrlKey && !e.metaKey && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) { e.preventDefault(); G().zoom(1); return }
+  if (!e.ctrlKey && !e.metaKey && (e.key === '-' || e.code === 'NumpadSubtract')) { e.preventDefault(); G().zoom(-1); return }
   if (/^Digit[1-8]$/.test(e.code)) { G().elige(Number(e.code.slice(5)) - 1); return }
   if (DIRS[e.code]) { e.preventDefault(); pulsadas.add(e.code); recalcula() }
   else if (['KeyE', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); G().control.accion = true }

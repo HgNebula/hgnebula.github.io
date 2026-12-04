@@ -127,7 +127,7 @@ setInterval(() => {
   if (!ctx || !G || !sonidosActivos() || document.hidden || !G.animales?.length) return
   prepara(ctx)
   const { juego, vivo } = G, h = G.hora(), L = vivo.lluvia, invierno = Math.round(vivo.est) === 3
-  const noche = G.esNoche(), alba = h > 0.24 && h < 0.34, dentro = juego.modo === 'dentro'
+  const noche = G.esNoche(), alba = h > 0.24 && h < 0.34, dentro = juego.modo === 'dentro' || juego.enCasa
   // la cámara es el «oído»: distancia en píxeles del mundo
   const W = G.vista?.w || 800, oido = Math.max(260, W * 0.55), cx = juego.camx, cy = juego.camy
   const donde = (x, y, base) => { const d = Math.hypot(x - cx, (y - cy) * 1.2), k = lim(1 - d / oido); return [base * k * k * (dentro ? 0.25 : 1), (x - cx) / (oido * 0.8)] }

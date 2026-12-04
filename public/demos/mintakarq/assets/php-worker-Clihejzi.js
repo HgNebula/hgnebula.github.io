@@ -1,0 +1,5994 @@
+import{n as __exportAll,r as __toESM,t as __commonJSMin}from"./rolldown-runtime-XKyaHtl9.js";var api_default=`<?php
+// Punto de entrada único de la API (todo /api/* llega aquí por reescritura de URL).
+
+require_once __DIR__ . '/src/Config.php';
+require_once __DIR__ . '/src/bootstrap.php';
+
+// Nada de HTML de error de PHP en las respuestas: todo es JSON.
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+
+try {
+    $metodo = Http::metodo();
+    $origen = Http::cabecera('Origin');
+    $permitidos = Config::lista('CORS_ORIGINS');
+    if ($origen !== null && in_array($origen, $permitidos, true)) {
+        header('Access-Control-Allow-Origin: ' . $origen);
+        header('Vary: Origin');
+        header('Access-Control-Allow-Headers: Authorization, Content-Type');
+        header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        header('Access-Control-Expose-Headers: Content-Disposition');
+    }
+    if ($metodo === 'OPTIONS') Http::sinContenido(204);
+
+    $router = require __DIR__ . '/src/rutas.php';
+    $router->despachar($metodo, Http::ruta());
+} catch (NegocioException $e) {
+    Http::error($e->status, $e->codigo, $e->getMessage(), $e->campos);
+} catch (PDOException $e) {
+    $sqlstate = (string) $e->getCode();
+    $mysql = isset($e->errorInfo[1]) ? (int) $e->errorInfo[1] : 0;
+    if ($sqlstate === '23000') {
+        error_log('Violación de integridad: ' . $e->getMessage());
+        Http::error(409, 'INTEGRIDAD', 'La operación viola una restricción de datos (duplicado o referencia inválida)');
+    }
+    if ($mysql === 1213 || $mysql === 1205) { // deadlock / espera de bloqueo agotada: dos cambios simultáneos al mismo dato
+        Http::error(409, 'CONFLICTO_VERSION', 'Alguien más modificó este registro. Recarga e inténtalo de nuevo.');
+    }
+    error_log('Error de base de datos: ' . $e->getMessage());
+    Http::error(500, 'ERROR_INTERNO', 'Error interno del servidor');
+} catch (Throwable $e) {
+    error_log('Error no controlado: ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    Http::error(500, 'ERROR_INTERNO', 'Error interno del servidor');
+}
+`,Adjuntos_default=`<?php
+
+/** Adjuntos de un RQ e imágenes (editor, portadas, fondos). El binario vive en el almacenamiento; aquí solo metadatos. */
+class Adjuntos
+{
+    private static $EXTENSIONES_ADJUNTO = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'txt', 'md', 'zip', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'sql', 'json', 'xml'];
+    private static $EXTENSIONES_IMAGEN = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
+
+    public static function maxBytes()
+    {
+        return (int) Config::get('STORAGE_MAX_BYTES', 8 * 1024 * 1024);
+    }
+
+    private static function dto(array $a)
+    {
+        return ['id' => (int) $a['id'], 'nombre' => $a['nombre_archivo'], 'tipoMime' => $a['tipo_mime'], 'tamanoBytes' => (int) $a['tamano_bytes'],
+            'creadoEn' => Util::iso($a['creado_en']), 'subidoPor' => (int) $a['subido_por']];
+    }
+
+    // --------------------------------------------------------------- endpoints
+
+    public static function listar($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        Rqs::cargar($rqId);
+        Http::json(array_map([self::class, 'dto'], Db::todas(
+            "SELECT * FROM adjuntos_rq WHERE rq_id = ? AND tipo = 'ADJUNTO' AND eliminado_en IS NULL ORDER BY creado_en DESC, id DESC", [$rqId]
+        )));
+    }
+
+    /** Adjuntar documentos: quien puede editar el RQ (coordinador/admin, desarrollador asignado, o el analista que lo subió mientras esté Pendiente). */
+    public static function subir($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $adjunto = Db::transaccion(function () use ($rqId, $u) {
+            $rq = Rqs::cargar($rqId);
+            if (!Permisos::puedeAdjuntar($u)) {
+                throw NegocioException::prohibido('Los analistas y el comercial documentan el requerimiento en la plataforma (Especificación y Notas del RQ), no con archivos adjuntos');
+            }
+            Permisos::exigirEditar($rq, $u);
+            $a = self::guardar($rq, $u, 'ADJUNTO', self::$EXTENSIONES_ADJUNTO);
+            Notificador::cambio($rq, 'ADJUNTO', $u['nombre'] . ' adjuntó ' . $a['nombre_archivo'] . ' en ' . $rq['codigo'], $u, true);
+            return $a;
+        });
+        Http::json(self::dto($adjunto), 201);
+    }
+
+    /** Imágenes pegadas/insertadas en el editor enriquecido. */
+    public static function subirImagen($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $a = Db::transaccion(function () use ($rqId, $u) {
+            $rq = Rqs::cargar($rqId);
+            Permisos::exigirEditar($rq, $u);
+            return self::guardar($rq, $u, 'IMAGEN_EDITOR', self::$EXTENSIONES_IMAGEN);
+        });
+        Http::json(['url' => '/api/imagenes/' . $a['clave_almacenamiento']], 201);
+    }
+
+    /** Imagen suelta (fondo, portada, páginas). Cualquier usuario autenticado. */
+    public static function subirImagenSuelta($p, $u)
+    {
+        $a = Db::transaccion(function () use ($u) {
+            return self::guardar(null, $u, 'IMAGEN_EDITOR', self::$EXTENSIONES_IMAGEN);
+        });
+        Http::json(['url' => '/api/imagenes/' . $a['clave_almacenamiento']], 201);
+    }
+
+    /** Imagen que pertenece a la persona (su foto de perfil): imagen sin RQ, con su propio límite de tamaño. */
+    public static function guardarImagenPropia(array $actor, $maximo)
+    {
+        return Db::transaccion(function () use ($actor, $maximo) {
+            return self::guardar(null, $actor, 'IMAGEN_EDITOR', self::$EXTENSIONES_IMAGEN, $maximo);
+        });
+    }
+
+    /** Borra una imagen guardada por su dirección ("/api/imagenes/<clave>"): fila lógica y archivo. No falla si ya no existe. */
+    public static function borrarImagenPorUrl($url)
+    {
+        if (!preg_match('#^/api/imagenes/([0-9a-f-]{36})$#', (string) $url, $m)) return;
+        $a = Db::una("SELECT * FROM adjuntos_rq WHERE clave_almacenamiento = ? AND tipo = 'IMAGEN_EDITOR' AND eliminado_en IS NULL", [$m[1]]);
+        if (!$a) return;
+        Db::ejecutar('UPDATE adjuntos_rq SET eliminado_en = NOW(6) WHERE id = ?', [$a['id']]);
+        try {
+            Almacenamiento::obtener()->eliminar($a['clave_almacenamiento']);
+        } catch (Throwable $e) {
+            error_log('No se pudo borrar la imagen anterior: ' . $e->getMessage());
+        }
+    }
+
+    public static function descargar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $a = Db::una('SELECT * FROM adjuntos_rq WHERE id = ? AND eliminado_en IS NULL', [$id]);
+        if (!$a) throw NegocioException::noEncontrado('Adjunto', $id);
+        self::enviar($a, 'attachment');
+    }
+
+    /** Público a propósito: <img> no envía Bearer. La clave es un UUID v4 no adivinable. */
+    public static function imagen($p, $u)
+    {
+        $clave = $p['clave'];
+        $a = Db::una("SELECT * FROM adjuntos_rq WHERE clave_almacenamiento = ? AND tipo = 'IMAGEN_EDITOR' AND eliminado_en IS NULL", [$clave]);
+        if (!$a) throw NegocioException::noEncontrado('Imagen', $clave);
+        self::enviar($a, 'inline');
+    }
+
+    public static function eliminar($p, $u)
+    {
+        $id = (int) $p['id'];
+        Db::transaccion(function () use ($id, $u) {
+            $a = Db::una('SELECT * FROM adjuntos_rq WHERE id = ? AND eliminado_en IS NULL FOR UPDATE', [$id]);
+            if (!$a) throw NegocioException::noEncontrado('Adjunto', $id);
+            if (!Permisos::gestor($u) && (int) $a['subido_por'] !== (int) $u['id']) {
+                throw NegocioException::prohibido('Solo quien subió el archivo o un administrador puede eliminarlo');
+            }
+            Db::ejecutar('UPDATE adjuntos_rq SET eliminado_en = NOW(6) WHERE id = ?', [$id]);
+            Almacenamiento::obtener()->eliminar($a['clave_almacenamiento']);
+        });
+        Http::sinContenido();
+    }
+
+    // ----------------------------------------------------------------- internos
+
+    /** Valida el archivo subido, lo guarda en el almacenamiento y registra sus metadatos. */
+    private static function guardar($rq, array $actor, $tipo, array $permitidas, $maximoPropio = null)
+    {
+        $f = $_FILES['archivo'] ?? null;
+        $maximo = $maximoPropio ?? self::maxBytes();
+        $grande = new NegocioException(413, 'ARCHIVO_GRANDE', 'El archivo supera el tamaño máximo permitido (' . (int) ($maximo / 1048576) . ' MB)');
+        if ($f === null) {
+            // post_max_size excedido: PHP descarta todo el cuerpo y no llega ningún archivo.
+            if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) throw $grande;
+            throw new NegocioException(400, 'ARCHIVO_REQUERIDO', 'Falta el archivo');
+        }
+        if ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE) throw $grande;
+        if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+            throw NegocioException::invalido('ARCHIVO_VACIO', 'El archivo está vacío');
+        }
+        if ($f['size'] <= 0) throw NegocioException::invalido('ARCHIVO_VACIO', 'El archivo está vacío');
+        if ($f['size'] > $maximo) throw $grande;
+
+        $nombre = self::limpiarNombre($f['name']);
+        $ext = strtolower(pathinfo($nombre, PATHINFO_EXTENSION));
+        if (!in_array($ext, $permitidas, true)) throw NegocioException::invalido('EXTENSION_NO_PERMITIDA', 'Tipo de archivo no permitido: .' . $ext);
+
+        // Los adjuntos de un RQ se ordenan por cuenta (cliente) y RQ; las imágenes del editor no llevan carpeta.
+        $carpeta = null;
+        if ($tipo === 'ADJUNTO' && $rq !== null) $carpeta = ($rq['cliente_nombre'] ?? 'sin-cliente') . '/' . $rq['codigo'];
+        $clave = Almacenamiento::obtener()->guardar($f['tmp_name'], $carpeta, $nombre);
+
+        // Las imágenes se sirven inline: el tipo sale de la extensión validada, nunca del cliente (evita HTML disfrazado).
+        $mime = $tipo === 'IMAGEN_EDITOR' ? self::mimeDeImagen($ext) : (!empty($f['type']) ? $f['type'] : 'application/octet-stream');
+        $id = Db::insertar(
+            'INSERT INTO adjuntos_rq (rq_id, nombre_archivo, clave_almacenamiento, tipo_mime, tamano_bytes, tipo, subido_por) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$rq === null ? null : $rq['id'], $nombre, $clave, mb_substr($mime, 0, 150), (int) $f['size'], $tipo, $actor['id']]
+        );
+        return Db::una('SELECT * FROM adjuntos_rq WHERE id = ?', [$id]);
+    }
+
+    private static function enviar(array $a, $disposicion)
+    {
+        $contenido = Almacenamiento::obtener()->contenido($a['clave_almacenamiento']);
+        $mime = preg_match('#^[\\w.+-]+/[\\w.+-]+$#', $a['tipo_mime']) ? $a['tipo_mime'] : 'application/octet-stream';
+        $nombre = $a['nombre_archivo'];
+        $ascii = preg_replace('/[^\\x20-\\x7e]/', '_', str_replace(['"', '\\\\'], '_', $nombre));
+        http_response_code(200);
+        header('Content-Type: ' . $mime);
+        header('Content-Disposition: ' . $disposicion . '; filename="' . $ascii . '"; filename*=UTF-8\\'\\'' . rawurlencode($nombre));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, max-age=3600');
+        header('Content-Length: ' . strlen($contenido));
+        echo $contenido;
+        exit;
+    }
+
+    private static function limpiarNombre($original)
+    {
+        $n = str_replace('\\\\', '/', $original === null ? 'archivo' : $original);
+        $pos = strrpos($n, '/');
+        if ($pos !== false) $n = substr($n, $pos + 1);
+        $n = trim($n);
+        if ($n === '') return 'archivo';
+        return mb_strlen($n) > 255 ? mb_substr($n, -255) : $n;
+    }
+
+    private static function mimeDeImagen($ext)
+    {
+        switch ($ext) {
+            case 'png': return 'image/png';
+            case 'gif': return 'image/gif';
+            case 'webp': return 'image/webp';
+            default: return 'image/jpeg';
+        }
+    }
+}
+`,Alertas_default=`<?php
+
+/**
+ * Alertas de plazo: «vence mañana» y «vencido» (referencia: la fecha de fin que fijó el coordinador).
+ * El hosting no tiene tareas programadas, así que se calculan AL CONSULTAR (al abrir la app, en el sondeo de eventos y en los
+ * indicadores) con un freno: como mucho una revisión cada INTERVALO segundos por servidor. Cada alerta se guarda una sola vez
+ * por RQ y plazo (si el coordinador cambia el plazo, la alerta puede volver a salir). Destinatarios: coordinadores y administradores.
+ * Solo se avisa de vencimientos de los últimos 14 días (lo anterior se ve en Indicadores; así la primera revisión no inunda la campana).
+ */
+class Alertas
+{
+    const INTERVALO = 600; // segundos entre revisiones
+    const POR_VENCER = 'RQ_POR_VENCER';
+    const VENCIDO = 'RQ_VENCIDO';
+    const SOPORTE_ESTANCADO = 'SOPORTE_ESTANCADO';
+
+    /** Revisa solo si tocó (barato: un stat de archivo). $forzar = ignorar el freno (indicadores, pruebas). */
+    public static function revisar($forzar = false)
+    {
+        $marca = sys_get_temp_dir() . '/mintaka_alertas_' . md5(__DIR__);
+        if (!$forzar && is_file($marca) && time() - (int) filemtime($marca) < self::INTERVALO) return 0;
+        @touch($marca);
+        return self::generar();
+    }
+
+    public static function generar()
+    {
+        // GET_LOCK evita que dos peticiones simultáneas dupliquen las alertas
+        if ((int) Db::valor("SELECT GET_LOCK('mintaka_alertas', 0)") !== 1) return 0;
+        try {
+            return self::generarBloqueado();
+        } finally {
+            Db::valor("SELECT RELEASE_LOCK('mintaka_alertas')");
+        }
+    }
+
+    private static function generarBloqueado()
+    {
+        $hoy = Util::hoy();
+        $manana = date('Y-m-d', strtotime($hoy . ' +1 day'));
+        $gestores = array_map('intval', array_column(Db::todas(
+            "SELECT DISTINCT u.id FROM usuarios u JOIN usuario_roles ur ON ur.usuario_id = u.id JOIN roles r ON r.id = ur.rol_id
+             WHERE u.activo = 1 AND r.codigo IN ('ADMIN', 'COORDINADOR')"
+        ), 'id'));
+        if (!$gestores) return 0;
+
+        $rqs = Db::todas(
+            "SELECT r.id, r.codigo, r.titulo, r.fecha_fin, r.creado_por FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.es_final = 0 AND r.fecha_fin >= ? AND r.fecha_fin <= ?",
+            [date('Y-m-d', strtotime($hoy . ' -14 days')), $manana]
+        );
+        $nuevas = 0;
+        foreach ($rqs as $rq) {
+            $fin = $rq['fecha_fin'];
+            if ($fin < $hoy) {
+                $tipo = self::VENCIDO;
+                $mensaje = $rq['codigo'] . ' venció el ' . Util::fechaCorta($fin) . ' y sigue sin terminar';
+            } elseif ($fin === $manana) {
+                $tipo = self::POR_VENCER;
+                $mensaje = $rq['codigo'] . ' vence mañana (' . Util::fechaCorta($fin) . ')';
+            } else {
+                continue; // vence hoy: ya se avisó ayer
+            }
+            // una sola vez por RQ, tipo y plazo (el plazo va en el mensaje)
+            if (Db::una('SELECT 1 FROM actividad WHERE rq_id = ? AND tipo = ? AND mensaje = ? LIMIT 1', [$rq['id'], $tipo, Util::recortar($mensaje, 400)])) continue;
+            Db::ejecutar('INSERT INTO actividad (rq_id, tipo, mensaje, actor_id) VALUES (?, ?, ?, NULL)', [$rq['id'], $tipo, Util::recortar($mensaje, 400)]);
+            foreach ($gestores as $uid) {
+                Db::ejecutar('INSERT INTO notificaciones (usuario_id, rq_id, tipo, mensaje, actor_id) VALUES (?, ?, ?, ?, NULL)',
+                    [$uid, $rq['id'], $tipo, Util::recortar($mensaje, 400)]);
+            }
+            $nuevas++;
+        }
+        return $nuevas + self::soportesEstancados($gestores);
+    }
+
+    /**
+     * Un soporte abierto 8 horas o más está «estancado» (y a las 24 h, más aún): avisa a coordinadores y administradores y a la
+     * propia persona (puede haberlo olvidado abierto). Una sola vez por soporte y nivel (tabla soporte_avisos).
+     */
+    private static function soportesEstancados(array $gestores)
+    {
+        Soportes::asegurar();
+        $nuevas = 0;
+        $abiertos = Db::todas(
+            'SELECT s.id, s.usuario_id, s.titulo, u.nombre, TIMESTAMPDIFF(MINUTE, s.inicio, NOW(6)) AS minutos
+             FROM soportes s JOIN usuarios u ON u.id = s.usuario_id
+             WHERE s.cierre IS NULL AND s.inicio <= NOW(6) - INTERVAL ' . Soportes::ESTANCADO_MIN . ' MINUTE AND u.activo = 1'
+        );
+        foreach ($abiertos as $s) {
+            $niveles = ['H8' => 'más de 8 horas'];
+            if ((int) $s['minutos'] >= Soportes::CRITICO_MIN) $niveles['DIA'] = 'más de 1 día';
+            foreach ($niveles as $nivel => $cuanto) {
+                if (Db::ejecutar('INSERT IGNORE INTO soporte_avisos (soporte_id, nivel) VALUES (?, ?)', [$s['id'], $nivel]) === 0) continue; // ya avisado
+                $titulo = Util::recortar($s['titulo'], 120);
+                $dueno = (int) $s['usuario_id'];
+                $paraDueno = 'Tu soporte «' . $titulo . '» lleva ' . $cuanto . ' abierto. Si ya terminó, ciérralo (con la imagen del correo de cierre); si sigue trabado, avisa al coordinador desde «Mi trabajo».';
+                $paraGestores = $s['nombre'] . ' lleva ' . $cuanto . ' con el soporte «' . $titulo . '»: está estancado, conviene revisarlo.';
+                Db::ejecutar('INSERT INTO notificaciones (usuario_id, rq_id, tipo, mensaje, actor_id) VALUES (?, NULL, ?, ?, NULL)', [$dueno, self::SOPORTE_ESTANCADO, Util::recortar($paraDueno, 400)]);
+                foreach ($gestores as $uid) {
+                    if ($uid === $dueno) continue;
+                    Db::ejecutar('INSERT INTO notificaciones (usuario_id, rq_id, tipo, mensaje, actor_id) VALUES (?, NULL, ?, ?, NULL)', [$uid, self::SOPORTE_ESTANCADO, Util::recortar($paraGestores, 400)]);
+                }
+                $nuevas++;
+            }
+        }
+        return $nuevas;
+    }
+}
+`,Almacenamiento_default=`<?php
+
+/** Fábrica del almacenamiento de binarios: disco local (desarrollo) o Azure Blob Storage (STORAGE_TIPO=azure-blob). */
+class Almacenamiento
+{
+    private static $instancia = null;
+
+    public static function obtener()
+    {
+        if (self::$instancia === null) {
+            self::$instancia = Config::get('STORAGE_TIPO', 'local') === 'azure-blob' ? new AlmacenamientoAzure() : new AlmacenamientoLocal();
+        }
+        return self::$instancia;
+    }
+
+    public static function uuid()
+    {
+        $b = random_bytes(16);
+        $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+        $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+    }
+}
+`,AlmacenamientoAzure_default=`<?php
+
+/**
+ * Azure Blob Storage por su API REST (sin SDK: así no depende de ninguna librería instalada en el servidor).
+ * Contenedor PRIVADO; los archivos se ordenan como <cliente>/<RQ>/<id>-<nombre>. La clave guardada en la BD es la ruta del blob
+ * (máx. 120 caracteres: por eso los tramos se recortan). Las imágenes sin carpeta (UUID) van a imagenes/<uuid>.
+ */
+class AlmacenamientoAzure
+{
+    const VERSION_API = '2020-10-02';
+    const MAX_TRAMO = 30;
+    const MAX_NOMBRE = 50;
+
+    private $cuenta;
+    private $clave;
+    private $sufijo;
+    private $esquema;
+    private $contenedor;
+    private $contenedorListo = false;
+
+    public function __construct()
+    {
+        $cadena = (string) Config::get('AZURE_STORAGE_CONNECTION_STRING', '');
+        $p = [];
+        foreach (explode(';', $cadena) as $par) {
+            $kv = explode('=', $par, 2);
+            if (count($kv) === 2) $p[trim($kv[0])] = $kv[1]; // el valor (AccountKey) puede terminar en "=": solo se corta en el primero
+        }
+        if (empty($p['AccountName']) || empty($p['AccountKey'])) {
+            throw new RuntimeException('STORAGE_TIPO=azure-blob requiere AZURE_STORAGE_CONNECTION_STRING (AccountName y AccountKey)');
+        }
+        $this->cuenta = $p['AccountName'];
+        $this->clave = base64_decode($p['AccountKey'], true);
+        $this->sufijo = $p['EndpointSuffix'] ?? 'core.windows.net';
+        $this->esquema = $p['DefaultEndpointsProtocol'] ?? 'https';
+        $this->contenedor = (string) Config::get('AZURE_STORAGE_CONTAINER', 'gestion-rq');
+    }
+
+    /** @return string clave (ruta del blob) */
+    public function guardar($rutaTemporal, $carpeta, $nombre)
+    {
+        $id = Almacenamiento::uuid();
+        if ($carpeta === null || $carpeta === '') {
+            $clave = $id;
+        } else {
+            $prefijo = self::limpiarRuta($carpeta) . '/' . substr($id, 0, 8) . '-';
+            // La clave cabe en una columna de 120 caracteres: el nombre se recorta (conservando la extensión) hasta que quepa.
+            $clave = $prefijo . self::limpiarNombre($nombre, min(self::MAX_NOMBRE, 120 - strlen($prefijo)));
+        }
+        $this->asegurarContenedor();
+        $datos = file_get_contents($rutaTemporal);
+        list($estado, , $cuerpo) = $this->peticion('PUT', $this->ruta($clave), $datos, ['x-ms-blob-type' => 'BlockBlob']);
+        if ($estado !== 201) throw new RuntimeException("Azure Blob rechazó la subida (HTTP $estado): " . substr((string) $cuerpo, 0, 200));
+        return $clave;
+    }
+
+    public function contenido($clave)
+    {
+        list($estado, , $cuerpo) = $this->peticion('GET', $this->ruta($clave));
+        if ($estado === 404) throw new NegocioException(404, 'NO_ENCONTRADO', 'Archivo no encontrado en el almacenamiento');
+        if ($estado !== 200) throw new RuntimeException("Azure Blob no pudo leer el archivo (HTTP $estado)");
+        return $cuerpo;
+    }
+
+    public function eliminar($clave)
+    {
+        list($estado, , $cuerpo) = $this->peticion('DELETE', $this->ruta($clave));
+        if ($estado !== 202 && $estado !== 404) throw new RuntimeException("Azure Blob no pudo eliminar el archivo (HTTP $estado): " . substr((string) $cuerpo, 0, 200));
+    }
+
+    // ---------------------------------------------------------------- internos
+
+    private function asegurarContenedor()
+    {
+        if ($this->contenedorListo) return;
+        // 201 = creado, 409 = ya existía. Privado por defecto (sin acceso público).
+        list($estado, , $cuerpo) = $this->peticion('PUT', '/' . $this->contenedor, '', [], 'restype=container');
+        if ($estado !== 201 && $estado !== 409) throw new RuntimeException("No se pudo preparar el contenedor de Azure (HTTP $estado): " . substr((string) $cuerpo, 0, 200));
+        $this->contenedorListo = true;
+    }
+
+    /** Una clave sin "/" es una imagen suelta (UUID): vive en la carpeta imagenes/. */
+    private function ruta($clave)
+    {
+        $blob = strpos($clave, '/') !== false ? $clave : 'imagenes/' . $clave;
+        return '/' . $this->contenedor . '/' . implode('/', array_map('rawurlencode', explode('/', $blob)));
+    }
+
+    /** @return array [estado, cabeceras, cuerpo] */
+    private function peticion($metodo, $ruta, $datos = '', array $extra = [], $consulta = '')
+    {
+        $fecha = gmdate('D, d M Y H:i:s') . ' GMT';
+        $cabeceras = array_merge(['x-ms-date' => $fecha, 'x-ms-version' => self::VERSION_API], $extra);
+        $largo = (string) strlen((string) $datos);
+        if ($largo === '0') $largo = '';
+
+        ksort($cabeceras);
+        $canonicas = '';
+        foreach ($cabeceras as $k => $v) $canonicas .= strtolower($k) . ':' . trim($v) . "\\n";
+        $recurso = '/' . $this->cuenta . $ruta;
+        if ($consulta !== '') {
+            $kv = explode('=', $consulta, 2);
+            $recurso .= "\\n" . strtolower($kv[0]) . ':' . ($kv[1] ?? '');
+        }
+        $firmar = $metodo . "\\n\\n\\n" . $largo . "\\n\\n\\n\\n\\n\\n\\n\\n\\n" . $canonicas . $recurso;
+        $firma = base64_encode(hash_hmac('sha256', $firmar, $this->clave, true));
+
+        $url = $this->esquema . '://' . $this->cuenta . '.blob.' . $this->sufijo . $ruta . ($consulta !== '' ? '?' . $consulta : '');
+        // "Content-Type:" vacío evita que curl añada el suyo, que cambiaría lo que se firmó.
+        $h = ['Authorization: SharedKey ' . $this->cuenta . ':' . $firma, 'Content-Length: ' . strlen((string) $datos), 'Content-Type:', 'Expect:'];
+        foreach ($cabeceras as $k => $v) $h[] = "$k: $v";
+
+        $ch = curl_init($url);
+        $recibidas = [];
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $metodo, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $h,
+            CURLOPT_TIMEOUT => 60, CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_HEADERFUNCTION => function ($c, $linea) use (&$recibidas) {
+                $partes = explode(':', $linea, 2);
+                if (count($partes) === 2) $recibidas[strtolower(trim($partes[0]))] = trim($partes[1]);
+                return strlen($linea);
+            },
+        ]);
+        if ($metodo === 'PUT') curl_setopt($ch, CURLOPT_POSTFIELDS, (string) $datos);
+        $cuerpo = curl_exec($ch);
+        if ($cuerpo === false) {
+            $err = curl_error($ch);
+            curl_close($ch);
+            throw new RuntimeException('No se pudo contactar con Azure Blob: ' . $err);
+        }
+        $estado = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return [$estado, $recibidas, $cuerpo];
+    }
+
+    private static function limpiarRuta($carpeta)
+    {
+        $tramos = [];
+        foreach (explode('/', $carpeta) as $t) {
+            $t = self::simplificar($t);
+            if ($t !== '') $tramos[] = mb_substr($t, 0, self::MAX_TRAMO);
+        }
+        return $tramos ? implode('/', $tramos) : 'sin-clasificar';
+    }
+
+    /** Conserva la extensión al recortar. */
+    private static function limpiarNombre($nombre, $max)
+    {
+        $n = self::simplificar($nombre === null ? 'archivo' : $nombre);
+        if ($n === '') $n = 'archivo';
+        if (strlen($n) <= $max) return $n;
+        $punto = strrpos($n, '.');
+        $ext = ($punto !== false && $punto > 0 && strlen($n) - $punto <= 8) ? substr($n, $punto) : '';
+        return substr($n, 0, max(1, $max - strlen($ext))) . $ext;
+    }
+
+    /** Sin tildes ni caracteres raros: solo letras, números, punto, guion y guion bajo. */
+    private static function simplificar($texto)
+    {
+        $t = trim((string) $texto);
+        if (class_exists('Normalizer')) {
+            $t = preg_replace('/\\p{M}+/u', '', Normalizer::normalize($t, Normalizer::FORM_D));
+        } else {
+            $t = strtr($t, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n', 'ü' => 'u',
+                'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ñ' => 'N', 'Ü' => 'U']);
+        }
+        return preg_replace('/^-+|-+$/', '', preg_replace('/[^A-Za-z0-9._-]+/', '-', $t));
+    }
+}
+`,AlmacenamientoLocal_default=`<?php
+
+/** Guarda los archivos en una carpeta del servidor (desarrollo). Con Azure Blob configurado no se usa. */
+class AlmacenamientoLocal
+{
+    private $raiz;
+
+    public function __construct()
+    {
+        $r = Config::get('STORAGE_ROOT', __DIR__ . '/../../storage');
+        if (!is_dir($r)) @mkdir($r, 0775, true);
+        $this->raiz = rtrim($r, '/\\\\');
+    }
+
+    /** @return string clave opaca (UUID) */
+    public function guardar($rutaTemporal, $carpeta, $nombre)
+    {
+        $clave = Almacenamiento::uuid();
+        if (!@copy($rutaTemporal, $this->ruta($clave))) throw new RuntimeException('No se pudo guardar el archivo');
+        return $clave;
+    }
+
+    public function contenido($clave)
+    {
+        $r = $this->ruta($clave);
+        if (!is_file($r)) throw new NegocioException(404, 'NO_ENCONTRADO', 'Archivo no encontrado en el almacenamiento');
+        return file_get_contents($r);
+    }
+
+    public function eliminar($clave)
+    {
+        $r = $this->ruta($clave);
+        if (is_file($r)) @unlink($r);
+    }
+
+    /** Las claves locales son UUID; se valida para impedir path traversal. */
+    private function ruta($clave)
+    {
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $clave)) {
+            throw new InvalidArgumentException('Clave de almacenamiento inválida');
+        }
+        return $this->raiz . DIRECTORY_SEPARATOR . $clave;
+    }
+}
+`,Atencion_default=`<?php
+
+/**
+ * Bandeja «Por atender» del coordinador y el administrador: lo que ESPERA una acción suya. A diferencia de una notificación (que se lee y
+ * se va), un pendiente de esta bandeja no desaparece hasta que se resuelve: no se puede pasar por alto. La interfaz lo muestra como una
+ * cuenta roja en el menú y un aviso en las pantallas principales.
+ *   · Fases propuestas sin responsable (alguien dividió un RQ y falta asignar la parte).
+ *   · RQs entregados a Calidad que falta confirmar como Terminados.
+ *   · RQs pendientes sin asignar.
+ *   · RQs con todas las fases finalizadas que aún no se entregaron a Calidad.
+ */
+class Atencion
+{
+    const LIMITE = 30;
+
+    public static function resumen($p, $u)
+    {
+        $l = self::LIMITE;
+        $fases = Db::todas(
+            "SELECT f.id, f.rq_id, f.numero, f.titulo, f.creado_en, r.codigo, r.titulo AS rq_titulo, u.nombre AS creador
+             FROM rq_fases f JOIN requerimientos r ON r.id = f.rq_id AND r.eliminado_en IS NULL JOIN estados e ON e.id = r.estado_actual_id AND e.es_final = 0
+             JOIN usuarios u ON u.id = f.creado_por WHERE f.estado = 'PENDIENTE' ORDER BY f.creado_en LIMIT $l"
+        );
+        $porConfirmar = Db::todas(
+            "SELECT r.id, r.codigo, r.titulo, r.actualizado_en FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.codigo = 'CALIDAD' ORDER BY r.actualizado_en LIMIT $l"
+        );
+        $sinAsignar = Db::todas(
+            "SELECT r.id, r.codigo, r.titulo, r.creado_en FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.es_inicial = 1 ORDER BY r.creado_en LIMIT $l"
+        );
+        $completas = Db::todas(
+            "SELECT r.id, r.codigo, r.titulo, r.actualizado_en FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.es_final = 0 AND e.codigo <> 'CALIDAD'
+               AND EXISTS (SELECT 1 FROM rq_fases f WHERE f.rq_id = r.id)
+               AND NOT EXISTS (SELECT 1 FROM rq_fases f WHERE f.rq_id = r.id AND f.estado <> 'FINALIZADO')
+             ORDER BY r.actualizado_en LIMIT $l"
+        );
+        $rq = function ($f, $fechaCampo) {
+            return ['id' => (int) $f['id'], 'codigo' => $f['codigo'], 'titulo' => $f['titulo'], 'desde' => Util::iso($f[$fechaCampo])];
+        };
+        $lista = [
+            'fasesSinAsignar' => array_map(function ($f) {
+                return ['faseId' => (int) $f['id'], 'rqId' => (int) $f['rq_id'], 'codigo' => $f['codigo'] . '-F' . (int) $f['numero'], 'titulo' => $f['titulo'],
+                    'rqCodigo' => $f['codigo'], 'rqTitulo' => $f['rq_titulo'], 'propuestaPor' => $f['creador'], 'desde' => Util::iso($f['creado_en'])];
+            }, $fases),
+            'porConfirmar' => array_map(function ($f) use ($rq) { return $rq($f, 'actualizado_en'); }, $porConfirmar),
+            'sinAsignar' => array_map(function ($f) use ($rq) { return $rq($f, 'creado_en'); }, $sinAsignar),
+            'fasesCompletas' => array_map(function ($f) use ($rq) { return $rq($f, 'actualizado_en'); }, $completas),
+        ];
+        $total = 0;
+        foreach ($lista as $l2) $total += count($l2);
+        Http::json(array_merge(['total' => $total], $lista));
+    }
+}
+`,Auth_default=`<?php
+
+/** Usuario autenticado de la petición actual y comprobación de roles. */
+class Auth
+{
+    private static $actual = false;
+
+    /** @return array|null {id, correo, nombre, roles[]} */
+    public static function actual()
+    {
+        if (self::$actual === false) {
+            self::$actual = null;
+            $h = Http::cabecera('Authorization');
+            if ($h !== null && stripos($h, 'Bearer ') === 0) {
+                $u = Jwt::validar(trim(substr($h, 7)));
+                if ($u !== null) {
+                    // El token solo identifica a la persona: sus roles y si sigue activa se leen de la base en cada petición,
+                    // así un cambio de rol o una desactivación se notan al instante (no al caducar la sesión).
+                    $f = Db::una('SELECT activo, nombre, correo FROM usuarios WHERE id = ?', [$u['id']]);
+                    if ($f && Util::bool($f['activo'])) {
+                        $u['nombre'] = $f['nombre'];
+                        $u['correo'] = $f['correo'];
+                        $u['roles'] = Usuarios::rolesDe([$u['id']])[$u['id']] ?? [];
+                        self::$actual = $u;
+                    }
+                }
+            }
+        }
+        return self::$actual;
+    }
+
+    /** Identidad según el token, SIN consultar la base (para rutas muy frecuentes y no sensibles, como la presencia). */
+    public static function ligera()
+    {
+        $h = Http::cabecera('Authorization');
+        return ($h !== null && stripos($h, 'Bearer ') === 0) ? Jwt::validar(trim(substr($h, 7))) : null;
+    }
+
+    /** 401 sin cuerpo si no hay sesión válida (igual que Spring Security). */
+    public static function requerir()
+    {
+        $u = self::actual();
+        if ($u === null) Http::sinContenido(401);
+        return $u;
+    }
+
+    public static function exigirRol(array $roles)
+    {
+        $u = self::requerir();
+        if (!array_intersect($roles, $u['roles'])) {
+            throw NegocioException::prohibido('No tienes permiso para esta acción');
+        }
+        return $u;
+    }
+
+    public static function esAdmin(array $u)
+    {
+        return in_array('ADMIN', $u['roles'], true);
+    }
+}
+`,AuthApi_default=`<?php
+
+/** Endpoints de /api/auth: qué métodos de acceso hay, login (desarrollo / Microsoft) y "quién soy". */
+class AuthApi
+{
+    /** El login sin Microsoft solo existe si se pide y, si Microsoft está configurado, se desactiva solo. */
+    private static function devActivo()
+    {
+        return Config::bool('DEV_LOGIN', false) && !Microsoft::habilitado();
+    }
+
+    /**
+     * Login tradicional: correo + contraseña. Convive con Microsoft 365 (se apaga solo con LOGIN_TRADICIONAL=false).
+     *  - Quien tiene contraseña PERSONAL (la pone un administrador/coordinador) entra con ella.
+     *  - Quien aún no la tiene entra con el código compartido ACCESO_PILOTO_CLAVE, si está configurado: NO verifica que el correo
+     *    sea de quien lo escribe, solo que conoce el código. Al asignarle una contraseña personal, el código deja de servir para esa cuenta.
+     */
+    private static function loginTradicionalActivo()
+    {
+        return Config::bool('LOGIN_TRADICIONAL', true);
+    }
+
+    public static function config($p, $u)
+    {
+        $ms = Microsoft::habilitado();
+        $dev = self::devActivo();
+        Http::json([
+            'microsoft' => $ms,
+            'dev' => $dev,
+            'piloto' => self::loginTradicionalActivo(),
+            'tenantId' => $ms ? (string) Config::get('AZURE_TENANT_ID') : null,
+            'clientId' => $ms ? (string) Config::get('AZURE_CLIENT_ID') : null,
+            // DEV_CORREOS (opcional, separados por coma) cambia los botones de acceso rápido; lo usa la demo en vivo.
+            'correosDev' => $dev ? (Config::lista('DEV_CORREOS') ?: ['admin@dev.local', 'analista@dev.local', 'dev@dev.local', 'qa@dev.local']) : [],
+        ]);
+    }
+
+    public static function devLogin($p, $u)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('correo', true)->ok();
+        if (!self::devActivo()) throw new NegocioException(404, 'NO_DISPONIBLE', 'Login de desarrollo deshabilitado');
+        $usuario = Db::una('SELECT * FROM usuarios WHERE LOWER(correo) = ?', [Util::usuario($b->correo)]);
+        if (!$usuario) throw new NegocioException(401, 'CREDENCIALES', 'Usuario no registrado');
+        Http::json(self::abrirSesion($usuario));
+    }
+
+    public static function piloto($p, $u)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('correo', true, 190)->usuario('correo')->texto('clave', true, 200)->ok();
+        if (!self::loginTradicionalActivo()) throw new NegocioException(404, 'NO_DISPONIBLE', 'El acceso con contraseña no está habilitado');
+        $correo = Util::usuario($b->correo);
+
+        // Freno a la fuerza bruta: por IP y por correo (8 fallos en 15 min bloquean).
+        $claveIp = 'ip:' . Http::ipCliente();
+        $claveCorreo = 'correo:' . $correo;
+        self::limitarIntentos($claveIp, false);
+        self::limitarIntentos($claveCorreo, false);
+
+        $usuario = Db::una('SELECT * FROM usuarios WHERE LOWER(correo) = ?', [$correo]);
+        $hash = $usuario['password_hash'] ?? null; // la columna existe tras la migración V9; sin ella simplemente no hay contraseñas personales
+        $compartido = (string) Config::get('ACCESO_PILOTO_CLAVE', '');
+        if ($hash) {
+            $ok = password_verify((string) $b->clave, $hash);
+        } elseif (strlen($compartido) >= 8) {
+            $ok = hash_equals($compartido, (string) $b->clave);
+        } else {
+            password_hash((string) $b->clave, PASSWORD_DEFAULT); // mismo tiempo de respuesta aunque el usuario no exista
+            $ok = false;
+        }
+        if (!$ok) {
+            self::limitarIntentos($claveIp, true);
+            self::limitarIntentos($claveCorreo, true);
+            usleep(400000);
+            throw new NegocioException(401, 'CREDENCIALES', 'Usuario o contraseña incorrectos');
+        }
+
+        if (!$usuario) {
+            $local = explode('@', $correo)[0]; // $correo es el nombre de usuario (puede ser un correo o no)
+            $nombre = mb_convert_case(trim(preg_replace('/[._-]+/', ' ', $local)), MB_CASE_TITLE);
+            $usuario = self::aprovisionar(['correo' => $correo, 'nombre' => $nombre !== '' ? $nombre : $correo, 'oid' => null]);
+        }
+        self::asegurarAdminInicial($usuario);
+        Http::json(self::abrirSesion($usuario));
+    }
+
+    /** Freno a la fuerza bruta: 8 fallos en 15 minutos con la misma clave (IP o correo) bloquean ese acceso. */
+    private static function limitarIntentos($clave, $falloNuevo)
+    {
+        $ruta = sys_get_temp_dir() . '/mintaka_piloto_' . md5($clave) . '.json';
+        $ahora = time();
+        $d = is_file($ruta) ? json_decode((string) @file_get_contents($ruta), true) : null;
+        if (!is_array($d) || $ahora - ($d['desde'] ?? 0) > 900) $d = ['desde' => $ahora, 'n' => 0];
+        if ($falloNuevo) {
+            $d['n']++;
+            @file_put_contents($ruta, json_encode($d), LOCK_EX);
+        } elseif ($d['n'] >= 8) {
+            $falta = max(1, ((int) $d['desde'] + 900) - $ahora);
+            $texto = $falta >= 60 ? floor($falta / 60) . ' min ' . ($falta % 60) . ' s' : $falta . ' s';
+            // «segundos» permite al navegador mostrar una cuenta regresiva
+            throw new NegocioException(429, 'DEMASIADOS_INTENTOS', 'Demasiados intentos fallidos. Vuelve a intentarlo en ' . $texto . '.', ['segundos' => (string) $falta]);
+        }
+    }
+
+    public static function microsoft($p, $u)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('idToken', true)->ok();
+        $id = Microsoft::validar($b->idToken);
+
+        $usuario = null;
+        if (!empty($id['oid'])) $usuario = Db::una('SELECT * FROM usuarios WHERE azure_oid = ?', [$id['oid']]);
+        if (!$usuario) $usuario = Db::una('SELECT * FROM usuarios WHERE LOWER(correo) = ?', [$id['correo']]);
+        if (!$usuario) $usuario = self::aprovisionar($id);
+
+        if (empty($usuario['azure_oid']) && !empty($id['oid'])) {
+            Db::ejecutar('UPDATE usuarios SET azure_oid = ? WHERE id = ?', [$id['oid'], $usuario['id']]);
+            $usuario['azure_oid'] = $id['oid'];
+        }
+        self::asegurarAdminInicial($usuario);
+        Http::json(self::abrirSesion($usuario));
+    }
+
+    public static function yo($p, $u)
+    {
+        $roles = $u['roles'];
+        sort($roles);
+        Http::json(['id' => $u['id'], 'correo' => $u['correo'], 'nombre' => $u['nombre'], 'roles' => $roles, 'conClave' => self::tieneClavePersonal($u['id'])]);
+    }
+
+    private static function tieneClavePersonal($id)
+    {
+        try {
+            return Db::valor('SELECT password_hash IS NOT NULL FROM usuarios WHERE id = ?', [$id]) == 1;
+        } catch (PDOException $e) {
+            return false; // aún no se aplicó la migración V9
+        }
+    }
+
+    /** Cambiar MI contraseña: solo si ya tengo una personal (la primera la pone un administrador o coordinador) y conozco la actual. */
+    public static function miClave($p, $u)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('actual', true, 200)->texto('nueva', true, 200)->ok();
+        try {
+            $hash = Db::valor('SELECT password_hash FROM usuarios WHERE id = ?', [$u['id']]);
+        } catch (PDOException $e) {
+            throw new NegocioException(503, 'MIGRACION_PENDIENTE', 'Falta ejecutar la migración V9 en la base de datos.');
+        }
+        if (!$hash) throw NegocioException::conflicto('SIN_CLAVE_PERSONAL', 'Tu cuenta aún no tiene contraseña personal: pídele a un administrador que te asigne una.');
+        $clave = 'mi-clave:' . $u['id'];
+        self::limitarIntentos($clave, false);
+        if (!password_verify((string) $b->actual, $hash)) {
+            self::limitarIntentos($clave, true);
+            usleep(400000);
+            // 422 y no 401: un 401 cerraría tu sesión en la pantalla
+            throw NegocioException::invalido('CLAVE_ACTUAL_INCORRECTA', 'La contraseña actual no es correcta');
+        }
+        Usuarios::guardarClave((int) $u['id'], (string) $b->nueva);
+        Http::sinContenido();
+    }
+
+    private static function admins()
+    {
+        return array_map('mb_strtolower', Config::lista('ADMIN_EMAILS'));
+    }
+
+    private static function aprovisionar(array $id)
+    {
+        // Con el acceso cerrado (AUTO_PROVISION=false) solo entran los pre-registrados; los correos de ADMIN_EMAILS siempre pueden (si no, una base nueva no tendría administrador).
+        if (!Config::bool('AUTO_PROVISION', true) && !in_array($id['correo'], self::admins(), true)) {
+            throw new NegocioException(403, 'USUARIO_NO_REGISTRADO',
+                'Tu cuenta no está registrada en la plataforma. Pide a un administrador que te dé acceso.');
+        }
+        $codigoRol = in_array($id['correo'], self::admins(), true) ? 'ADMIN' : (string) Config::get('ROL_POR_DEFECTO', 'ANALISTA');
+        $rolId = Db::valor('SELECT id FROM roles WHERE codigo = ?', [$codigoRol]);
+        if (!$rolId) throw new RuntimeException('Rol inexistente: ' . $codigoRol);
+        $uid = Db::transaccion(function () use ($id, $rolId) {
+            $uid = Db::insertar('INSERT INTO usuarios (correo, nombre, azure_oid) VALUES (?, ?, ?)', [$id['correo'], $id['nombre'], $id['oid']]);
+            Db::ejecutar('INSERT INTO usuario_roles (usuario_id, rol_id) VALUES (?, ?)', [$uid, $rolId]);
+            return $uid;
+        });
+        return Usuarios::porId($uid);
+    }
+
+    /** Quien figura en ADMIN_EMAILS es administrador aunque ya existiera con otro rol. */
+    private static function asegurarAdminInicial(array $usuario)
+    {
+        if (!in_array(mb_strtolower($usuario['correo']), self::admins(), true)) return;
+        $rolId = Db::valor('SELECT id FROM roles WHERE codigo = ?', ['ADMIN']);
+        if ($rolId) Db::ejecutar('INSERT IGNORE INTO usuario_roles (usuario_id, rol_id) VALUES (?, ?)', [$usuario['id'], $rolId]);
+    }
+
+    private static function abrirSesion(array $usuario)
+    {
+        if (!Util::bool($usuario['activo'])) throw new NegocioException(403, 'USUARIO_INACTIVO', 'Tu usuario está desactivado');
+        Db::ejecutar('UPDATE usuarios SET ultimo_acceso = NOW(6) WHERE id = ?', [$usuario['id']]);
+        $dto = Usuarios::dtos([$usuario])[0];
+        $token = Jwt::emitir(['id' => $dto['id'], 'correo' => $dto['correo'], 'nombre' => $dto['nombre'], 'roles' => $dto['roles']]);
+        return ['token' => $token, 'usuario' => $dto];
+    }
+}
+`,Catalogos_default=`<?php
+
+/** Clientes y herramientas: lectura para todos; alta/edición para ADMIN, ANALISTA y COMERCIAL. */
+class Catalogos
+{
+    private static function dto(array $f)
+    {
+        return ['id' => (int) $f['id'], 'nombre' => $f['nombre'], 'activo' => Util::bool($f['activo'])];
+    }
+
+    private static function listar($tabla, $soloActivos)
+    {
+        Http::json(array_map([self::class, 'dto'],
+            Db::todas("SELECT id, nombre, activo FROM $tabla " . ($soloActivos ? 'WHERE activo = 1 ' : '') . 'ORDER BY nombre ASC')));
+    }
+
+    private static function crear($tabla, $que, $codigoDup, $msgDup)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('nombre', true)->ok();
+        $nombre = trim($b->nombre);
+        if (Db::una("SELECT id FROM $tabla WHERE LOWER(nombre) = ?", [mb_strtolower($nombre)])) {
+            throw NegocioException::conflicto($codigoDup, $msgDup);
+        }
+        $id = Db::insertar("INSERT INTO $tabla (nombre) VALUES (?)", [$nombre]);
+        Http::json(self::dto(Db::una("SELECT id, nombre, activo FROM $tabla WHERE id = ?", [$id])), 201);
+    }
+
+    private static function editar($tabla, $que, $id)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('nombre', true)->ok();
+        $fila = Db::una("SELECT id, nombre, activo FROM $tabla WHERE id = ?", [$id]);
+        if (!$fila) throw NegocioException::noEncontrado($que, $id);
+        $activo = isset($b->activo) ? ($b->activo ? 1 : 0) : (int) $fila['activo'];
+        Db::ejecutar("UPDATE $tabla SET nombre = ?, activo = ? WHERE id = ?", [trim($b->nombre), $activo, $id]);
+        Http::json(self::dto(Db::una("SELECT id, nombre, activo FROM $tabla WHERE id = ?", [$id])));
+    }
+
+    public static function clientes($p, $u) { self::listar('clientes', Http::consultaBool('soloActivos', true)); }
+
+    public static function crearCliente($p, $u) { self::crear('clientes', 'Cliente', 'CLIENTE_DUPLICADO', 'Ya existe un cliente con ese nombre'); }
+
+    public static function editarCliente($p, $u) { self::editar('clientes', 'Cliente', (int) $p['id']); }
+
+    public static function herramientas($p, $u) { self::listar('herramientas', Http::consultaBool('soloActivas', true)); }
+
+    public static function crearHerramienta($p, $u) { self::crear('herramientas', 'Herramienta', 'HERRAMIENTA_DUPLICADA', 'Ya existe una herramienta con ese nombre'); }
+
+    public static function editarHerramienta($p, $u) { self::editar('herramientas', 'Herramienta', (int) $p['id']); }
+}
+`,Config_default=`<?php
+
+/**
+ * Configuración: primero api/config.local.php (un array; NO va al repositorio), después variables de entorno.
+ * Los nombres son los mismos que usaba el backend Java (DB_USER, JWT_SECRET, ADMIN_EMAILS…).
+ */
+class Config
+{
+    private static $archivo = null;
+
+    public static function get($clave, $defecto = null)
+    {
+        if (self::$archivo === null) {
+            $ruta = __DIR__ . '/../config.local.php';
+            self::$archivo = is_file($ruta) ? (array) require $ruta : [];
+        }
+        if (array_key_exists($clave, self::$archivo) && self::$archivo[$clave] !== '') {
+            return self::$archivo[$clave];
+        }
+        $env = getenv($clave);
+        return ($env !== false && $env !== '') ? $env : $defecto;
+    }
+
+    public static function bool($clave, $defecto = false)
+    {
+        $v = self::get($clave);
+        if ($v === null) return $defecto;
+        return in_array(strtolower((string) $v), ['1', 'true', 'si', 'sí', 'yes', 'on'], true);
+    }
+
+    public static function lista($clave)
+    {
+        $v = self::get($clave, '');
+        return array_values(array_filter(array_map('trim', explode(',', (string) $v)), function ($x) { return $x !== ''; }));
+    }
+}
+`,Db_default=`<?php
+
+/** Acceso a MySQL con PDO. Todo en UTC (los DATETIME de la base se guardan en UTC, igual que con el backend Java). */
+class Db
+{
+    private static $pdo = null;
+
+    public static function pdo()
+    {
+        if (self::$pdo !== null) return self::$pdo;
+
+        if (self::esSqlite()) {
+            // Demo en vivo (PHP en WebAssembly dentro del navegador): la misma API sobre un archivo SQLite. Ver DialectoSqlite.
+            self::$pdo = DialectoSqlite::conectar(Config::get('DB_PATH', __DIR__ . '/../../datos/gestor_rq.sqlite'), [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]);
+            return self::$pdo;
+        }
+
+        $host = Config::get('DB_HOST', 'localhost');
+        $puerto = Config::get('DB_PORT', '3306');
+        $base = Config::get('DB_NAME', 'gestor_rq');
+        $dsn = "mysql:host=$host;port=$puerto;dbname=$base;charset=utf8mb4";
+        $opciones = [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false, // enteros nativos en los resultados
+        ];
+        if (Config::bool('DB_SSL', false)) {
+            // Azure MySQL cifra la conexión; no se verifica el certificado del servidor (sin CA local).
+            $opciones[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+            $ca = Config::get('DB_SSL_CA');
+            $opciones[PDO::MYSQL_ATTR_SSL_CA] = $ca ?: __FILE__;
+        }
+        self::$pdo = new PDO($dsn, Config::get('DB_USER', 'root'), Config::get('DB_PASSWORD', ''), $opciones);
+        self::$pdo->exec("SET time_zone = '+00:00'");
+        return self::$pdo;
+    }
+
+    /** true si DB_DRIVER=sqlite (la demo en el navegador); por defecto, MySQL. */
+    public static function esSqlite()
+    {
+        return strtolower((string) Config::get('DB_DRIVER', 'mysql')) === 'sqlite';
+    }
+
+    /** Prepara y ejecuta. Con SQLite, traduce antes la consulta y adapta parámetros y errores. */
+    private static function correr($sql, array $params)
+    {
+        if (!self::esSqlite()) {
+            $st = self::pdo()->prepare($sql);
+            $st->execute($params);
+            return $st;
+        }
+        try {
+            $st = self::pdo()->prepare(DialectoSqlite::traducir($sql));
+            $st->execute(DialectoSqlite::parametros($params));
+            return $st;
+        } catch (PDOException $e) {
+            throw DialectoSqlite::adaptarError($e);
+        }
+    }
+
+    /** @return array[] filas */
+    public static function todas($sql, array $params = [])
+    {
+        return self::correr($sql, $params)->fetchAll();
+    }
+
+    /** @return array|null primera fila */
+    public static function una($sql, array $params = [])
+    {
+        $fila = self::correr($sql, $params)->fetch();
+        return $fila === false ? null : $fila;
+    }
+
+    /** @return mixed primera columna de la primera fila (null si no hay) */
+    public static function valor($sql, array $params = [])
+    {
+        $fila = self::una($sql, $params);
+        return $fila === null ? null : reset($fila);
+    }
+
+    /** @return int filas afectadas */
+    public static function ejecutar($sql, array $params = [])
+    {
+        return self::correr($sql, $params)->rowCount();
+    }
+
+    /** @return int id autogenerado */
+    public static function insertar($sql, array $params = [])
+    {
+        self::ejecutar($sql, $params);
+        return (int) self::pdo()->lastInsertId();
+    }
+
+    /** Ejecuta $fn dentro de una transacción; confirma si termina bien y revierte si lanza una excepción. */
+    public static function transaccion(callable $fn)
+    {
+        $pdo = self::pdo();
+        if ($pdo->inTransaction()) return $fn();
+        $pdo->beginTransaction();
+        try {
+            $r = $fn();
+            $pdo->commit();
+            return $r;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /** "?,?,?" para un IN (...). */
+    public static function marcas(array $valores)
+    {
+        return implode(',', array_fill(0, count($valores), '?'));
+    }
+}
+`,DialectoSqlite_default=`<?php
+
+/**
+ * Permite que la API, escrita para MySQL, funcione también sobre SQLite (DB_DRIVER=sqlite).
+ *
+ * Para qué: la DEMO EN VIVO del portafolio corre esta misma API PHP dentro del navegador (PHP compilado a WebAssembly con
+ * php-wasm). Ahí no hay servidor MySQL, pero sí SQLite. En vez de reescribir las consultas, se traducen al vuelo las pocas
+ * construcciones propias de MySQL y se registran como funciones de SQLite las que faltan (NOW, TIMESTAMPDIFF, DATEDIFF…).
+ *
+ * No es un traductor general de SQL: cubre exactamente lo que usa esta API (lo verifica php/tests/escenario.php).
+ */
+class DialectoSqlite
+{
+    /** Clave de conflicto de cada tabla que usa INSERT … ON DUPLICATE KEY UPDATE (SQLite pide nombrarla). */
+    const CLAVES_UPSERT = [
+        'usuario_fotos' => 'usuario_id',
+        'presencia' => 'usuario_id',
+        'soporte_evidencias' => 'soporte_id',
+        'rq_solicitud' => 'rq_id',
+    ];
+
+    const UNIDADES = 'MICROSECOND|SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|YEAR';
+
+    private static $cache = [];
+
+    /** Abre la base SQLite con las funciones de MySQL que la API necesita. */
+    public static function conectar($ruta, array $opciones)
+    {
+        $pdo = new PDO('sqlite:' . $ruta, null, null, $opciones);
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        $pdo->exec('PRAGMA busy_timeout = 5000');
+        self::registrarFunciones($pdo);
+        return $pdo;
+    }
+
+    public static function registrarFunciones(PDO $pdo)
+    {
+        // Fecha y hora actual en UTC con microsegundos, como NOW(6) con time_zone = '+00:00'.
+        $pdo->sqliteCreateFunction('NOW', function ($precision = 0) { return self::ahora((int) $precision); }, -1);
+        $pdo->sqliteCreateFunction('CURDATE', function () { return gmdate('Y-m-d'); }, 0);
+        $pdo->sqliteCreateFunction('SUMAR_INTERVALO', function ($fecha, $cantidad, $unidad) {
+            return self::sumar($fecha, (int) $cantidad, $unidad);
+        }, 3);
+        $pdo->sqliteCreateFunction('TIMESTAMPDIFF', function ($unidad, $desde, $hasta) {
+            if ($desde === null || $hasta === null) return null;
+            $us = self::microsegundos($hasta) - self::microsegundos($desde);
+            $div = ['MICROSECOND' => 1, 'SECOND' => 1e6, 'MINUTE' => 60e6, 'HOUR' => 3600e6, 'DAY' => 86400e6, 'WEEK' => 604800e6];
+            if (!isset($div[$unidad])) throw new InvalidArgumentException("TIMESTAMPDIFF: unidad $unidad no soportada");
+            // MySQL trunca hacia cero. MICROSECOND se devuelve como real: la API lo divide (… / 1000000) y en SQLite
+            // entero / entero sería una división entera.
+            return $unidad === 'MICROSECOND' ? (float) $us : (int) ($us / $div[$unidad]);
+        }, 3);
+        $pdo->sqliteCreateFunction('DATEDIFF', function ($a, $b) {
+            if ($a === null || $b === null) return null;
+            return (int) round((strtotime(substr($a, 0, 10) . ' UTC') - strtotime(substr($b, 0, 10) . ' UTC')) / 86400);
+        }, 2);
+        // Bloqueos con nombre: SQLite atiende una escritura a la vez, así que siempre se concede.
+        $pdo->sqliteCreateFunction('GET_LOCK', function () { return 1; }, -1);
+        $pdo->sqliteCreateFunction('RELEASE_LOCK', function () { return 1; }, -1);
+        $pdo->sqliteCreateFunction('DATABASE', function () { return 'main'; }, 0);
+    }
+
+    /** Convierte una consulta de MySQL a SQLite (con caché: la API repite las mismas consultas). */
+    public static function traducir($sql)
+    {
+        if (isset(self::$cache[$sql])) return self::$cache[$sql];
+        $original = $sql;
+
+        // Tablas que la API crea «si faltan»: en SQLite ya vienen en el esquema.
+        if (preg_match('/^\\s*CREATE TABLE IF NOT EXISTS/i', $sql)) return self::$cache[$original] = 'SELECT 1';
+
+        // Consultas al catálogo de MySQL.
+        if (stripos($sql, 'information_schema.KEY_COLUMN_USAGE') !== false && preg_match("/REFERENCED_TABLE_NAME = '(\\w+)'/", $sql, $m)) {
+            $sql = "SELECT m.name AS t, f.\\"from\\" AS c FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
+                    WHERE m.type = 'table' AND f.\\"table\\" = '{$m[1]}'";
+            return self::$cache[$original] = $sql;
+        }
+        if (stripos($sql, 'information_schema.tables') !== false) {
+            return self::$cache[$original] = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
+        }
+
+        $sql = str_replace('\`', '"', $sql);
+        // LIKE … ESCAPE '\\\\': en MySQL la barra escapa la barra (un carácter); en SQLite no, serían dos.
+        $sql = str_replace("ESCAPE '\\\\\\\\'", "ESCAPE '\\\\'", $sql);
+        $sql = preg_replace('/\\s+FOR UPDATE\\b/i', '', $sql);                  // SQLite bloquea la base entera al escribir
+        $sql = preg_replace('/\\bINSERT IGNORE INTO\\b/i', 'INSERT OR IGNORE INTO', $sql);
+        $sql = preg_replace('/\\b(?:CURRENT_TIMESTAMP|UTC_TIMESTAMP)\\((\\d*)\\)/i', 'NOW($1)', $sql);
+        $sql = preg_replace('/(?<![\\w.])LEAST\\(/i', 'MIN(', $sql);            // MIN/MAX con varios argumentos = LEAST/GREATEST
+        $sql = preg_replace('/(?<![\\w.])GREATEST\\(/i', 'MAX(', $sql);
+        $sql = preg_replace('/\\bTIMESTAMPDIFF\\(\\s*(' . self::UNIDADES . ')\\s*,/i', "TIMESTAMPDIFF('$1',", $sql);
+
+        // fecha ± INTERVAL n UNIDAD  →  SUMAR_INTERVALO(fecha, ±n, 'UNIDAD')
+        $sql = preg_replace_callback(
+            '/(NOW\\(\\d*\\)|[A-Za-z_][\\w.]*)\\s*([+-])\\s*INTERVAL\\s+(\\d+|\\?)\\s+(' . self::UNIDADES . ')\\b/i',
+            function ($m) {
+                $n = $m[3] === '?' ? '?' : (int) $m[3];
+                $signo = $m[2] === '-' ? '-' : '';
+                $cantidad = $n === '?' ? ($signo ? '-(?)' : '?') : $signo . $n;
+                return "SUMAR_INTERVALO({$m[1]}, $cantidad, '" . strtoupper($m[4]) . "')";
+            },
+            $sql
+        );
+
+        // INSERT … ON DUPLICATE KEY UPDATE c = VALUES(c)  →  INSERT … ON CONFLICT(clave) DO UPDATE SET c = excluded.c
+        if (stripos($sql, 'ON DUPLICATE KEY UPDATE') !== false) {
+            if (!preg_match('/INSERT\\s+INTO\\s+"?(\\w+)"?/i', $sql, $m) || !isset(self::CLAVES_UPSERT[$m[1]])) {
+                throw new RuntimeException('DialectoSqlite: falta la clave de conflicto para ' . ($m[1] ?? '?'));
+            }
+            $sql = preg_replace('/ON DUPLICATE KEY UPDATE/i', 'ON CONFLICT(' . self::CLAVES_UPSERT[$m[1]] . ') DO UPDATE SET', $sql);
+            $sql = preg_replace('/\\bVALUES\\((\\w+)\\)/i', 'excluded.$1', $sql);
+        }
+
+        return self::$cache[$original] = $sql;
+    }
+
+    /**
+     * Ajusta los parámetros a como los guarda MySQL: PDO envía true/false como "1"/"" y SQLite guardaría el texto vacío
+     * en vez de 0.
+     */
+    public static function parametros(array $params)
+    {
+        foreach ($params as $k => $v) {
+            if (is_bool($v)) $params[$k] = $v ? 1 : 0;
+        }
+        return $params;
+    }
+
+    /**
+     * La API reconoce algunos errores por su número de MySQL (errorInfo[1]). Se traducen los equivalentes de SQLite para
+     * que el resto del código no tenga que saber qué base hay debajo.
+     */
+    public static function adaptarError(PDOException $e)
+    {
+        $msg = $e->getMessage();
+        $codigo = null;
+        if (stripos($msg, 'FOREIGN KEY constraint failed') !== false) $codigo = 1451;
+        elseif (stripos($msg, 'UNIQUE constraint failed') !== false) $codigo = 1062;
+        elseif (stripos($msg, 'no such table') !== false) $codigo = 1146;
+        elseif (stripos($msg, 'no such column') !== false) $codigo = 1054;
+        if ($codigo !== null) {
+            $info = is_array($e->errorInfo) ? $e->errorInfo : ['23000', 0, $msg];
+            $info[1] = $codigo;
+            $e->errorInfo = $info;
+        }
+        return $e;
+    }
+
+    // ------------------------------------------------------------------------------------------------ fechas
+
+    private static function ahora($precision)
+    {
+        $t = microtime(true);
+        $base = gmdate('Y-m-d H:i:s', (int) $t);
+        if ($precision <= 0) return $base;
+        $fraccion = substr(sprintf('%06d', (int) (($t - floor($t)) * 1e6)), 0, min(6, $precision));
+        return $base . '.' . $fraccion;
+    }
+
+    /** "2026-12-04 10:20:30.123456" → microsegundos desde 1970 (UTC). */
+    private static function microsegundos($fecha)
+    {
+        $fecha = (string) $fecha;
+        $seg = strtotime(substr($fecha, 0, 19) . ' UTC');
+        $us = 0;
+        if (preg_match('/\\.(\\d+)$/', $fecha, $m)) $us = (int) str_pad(substr($m[1], 0, 6), 6, '0');
+        return $seg * 1000000 + $us;
+    }
+
+    private static function sumar($fecha, $cantidad, $unidad)
+    {
+        if ($fecha === null) return null;
+        $fecha = (string) $fecha;
+        $soloFecha = strlen($fecha) === 10;
+        $fraccion = preg_match('/(\\.\\d+)$/', $fecha, $m) ? $m[1] : '';
+        $d = new DateTime(substr($fecha, 0, 19), new DateTimeZone('UTC'));
+        $mapa = ['SECOND' => 'second', 'MINUTE' => 'minute', 'HOUR' => 'hour', 'DAY' => 'day', 'WEEK' => 'week', 'MONTH' => 'month', 'YEAR' => 'year'];
+        if ($unidad === 'MICROSECOND') {
+            $us = self::microsegundos($fecha) + $cantidad;
+            $seg = intdiv($us, 1000000);
+            return gmdate('Y-m-d H:i:s', $seg) . '.' . sprintf('%06d', $us - $seg * 1000000);
+        }
+        $d->modify(($cantidad >= 0 ? '+' : '') . $cantidad . ' ' . $mapa[$unidad]);
+        return $soloFecha ? $d->format('Y-m-d') : $d->format('Y-m-d H:i:s') . $fraccion;
+    }
+}
+`,Eliminacion_default=`<?php
+
+/** Eliminación de RQs: solicitud → aprobación del admin (con resumen de lo que se pierde) → papelera → restauración. */
+class Eliminacion
+{
+    private static function recortar($s)
+    {
+        $t = Util::textoONulo($s);
+        return $t === null ? null : mb_substr($t, 0, 500);
+    }
+
+    private static function rqCrudo($id)
+    {
+        $rq = Db::una('SELECT * FROM requerimientos WHERE id = ?', [$id]);
+        if (!$rq) throw NegocioException::noEncontrado('Requerimiento', $id);
+        return $rq;
+    }
+
+    /** Qué documentación y actividad tiene el RQ: lo que el admin debe ver antes de confirmar. */
+    public static function impacto($p, $u)
+    {
+        $id = (int) $p['id'];
+        $rq = Rqs::cargar($id);
+        $extracto = Db::valor('SELECT resumen_texto FROM rq_contenidos WHERE rq_id = ?', [$id]);
+        $notas = Db::todas('SELECT icono, titulo FROM paginas WHERE rq_id = ? AND eliminado_en IS NULL ORDER BY actualizado_en DESC', [$id]);
+        $chk = Db::una('SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN hecho = 1 THEN 1 ELSE 0 END), 0) AS hechos FROM rq_checklist WHERE rq_id = ?', [$id]);
+        Http::json([
+            'rqId' => $id,
+            'codigo' => $rq['codigo'],
+            'titulo' => $rq['titulo'],
+            'tieneEspecificacion' => $extracto !== null && trim($extracto) !== '',
+            'extracto' => $extracto,
+            'notas' => count($notas),
+            'tituloNotas' => array_slice(array_map(function ($n) { return ($n['icono'] === null ? '' : $n['icono'] . ' ') . $n['titulo']; }, $notas), 0, 10),
+            'adjuntos' => (int) Db::valor("SELECT COUNT(*) FROM adjuntos_rq WHERE rq_id = ? AND eliminado_en IS NULL AND tipo = 'ADJUNTO'", [$id]),
+            'comentarios' => (int) Db::valor('SELECT COUNT(*) FROM rq_comentarios WHERE rq_id = ? AND eliminado_en IS NULL', [$id]),
+            'checklistTotal' => (int) $chk['total'],
+            'checklistHechos' => (int) $chk['hechos'],
+            'responsables' => (int) Db::valor('SELECT COUNT(*) FROM rq_responsables WHERE rq_id = ?', [$id]),
+            'solicitudPendiente' => Db::una("SELECT 1 FROM solicitudes_eliminacion WHERE rq_id = ? AND estado = 'PENDIENTE' LIMIT 1", [$id]) !== null,
+        ]);
+    }
+
+    public static function solicitar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('motivo', true, 500)->ok();
+        if (Permisos::gestor($u)) throw NegocioException::invalido('ES_GESTOR', 'Como administrador o coordinador puedes eliminar el RQ directamente');
+        $sid = Db::transaccion(function () use ($id, $b, $u) {
+            $rq = Rqs::cargar($id);
+            if (!Db::una('SELECT 1 FROM rq_responsables WHERE rq_id = ? AND usuario_id = ?', [$id, $u['id']])) {
+                throw NegocioException::prohibido('Solo quien está asignado a este RQ puede solicitar su eliminación');
+            }
+            if (Db::una("SELECT 1 FROM solicitudes_eliminacion WHERE rq_id = ? AND estado = 'PENDIENTE' LIMIT 1", [$id])) {
+                throw NegocioException::conflicto('SOLICITUD_PENDIENTE', 'Ya hay una solicitud de eliminación pendiente para este RQ');
+            }
+            $motivo = mb_substr(trim($b->motivo), 0, 500);
+            $sid = Db::insertar('INSERT INTO solicitudes_eliminacion (rq_id, solicitante_id, motivo) VALUES (?, ?, ?)', [$id, $u['id'], $motivo]);
+            Notificador::avisar($rq, 'SOLICITUD_ELIMINACION', $u['nombre'] . ' solicitó eliminar ' . $rq['codigo'] . ': ' . $motivo, $u, array_merge(Usuarios::idsPorRol('ADMIN'), Usuarios::idsPorRol('COORDINADOR')));
+            return $sid;
+        });
+        Http::json(self::dtos([Db::una('SELECT * FROM solicitudes_eliminacion WHERE id = ?', [$sid])])[0], 201);
+    }
+
+    public static function listar($p, $u)
+    {
+        $estado = Http::consulta('estado', 'PENDIENTE');
+        if ($estado === 'PENDIENTE') {
+            $filas = Db::todas("SELECT * FROM solicitudes_eliminacion WHERE estado = 'PENDIENTE' ORDER BY creado_en DESC");
+        } else {
+            $filas = Db::todas("SELECT * FROM solicitudes_eliminacion WHERE estado <> 'PENDIENTE' ORDER BY resuelto_en DESC LIMIT 50");
+        }
+        Http::json(self::dtos($filas));
+    }
+
+    public static function aprobar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('comentario', false, 500)->ok();
+        Db::transaccion(function () use ($id, $b, $u) {
+            $s = self::pendiente($id);
+            $rq = self::rqCrudo((int) $s['rq_id']);
+            Db::ejecutar("UPDATE solicitudes_eliminacion SET estado = 'APROBADA', resuelto_por = ?, resuelto_en = NOW(6), comentario_admin = ? WHERE id = ?",
+                [$u['id'], self::recortar($b->comentario ?? null), $id]);
+            if ($rq['eliminado_en'] === null) Rqs::eliminarEnTransaccion((int) $rq['id'], $u);
+            Notificador::avisar($rq, 'SOLICITUD_RESUELTA', $u['nombre'] . ' aprobó tu solicitud: ' . $rq['codigo'] . ' fue eliminado', $u, [(int) $s['solicitante_id']]);
+        });
+        Http::json(self::dtos([Db::una('SELECT * FROM solicitudes_eliminacion WHERE id = ?', [$id])])[0]);
+    }
+
+    public static function rechazar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('comentario', false, 500)->ok();
+        Db::transaccion(function () use ($id, $b, $u) {
+            $s = self::pendiente($id);
+            $rq = self::rqCrudo((int) $s['rq_id']);
+            $comentario = self::recortar($b->comentario ?? null);
+            Db::ejecutar("UPDATE solicitudes_eliminacion SET estado = 'RECHAZADA', resuelto_por = ?, resuelto_en = NOW(6), comentario_admin = ? WHERE id = ?",
+                [$u['id'], $comentario, $id]);
+            $nota = $comentario === null ? '' : ' — «' . $comentario . '»';
+            Notificador::avisar($rq, 'SOLICITUD_RESUELTA', $u['nombre'] . ' rechazó tu solicitud de eliminar ' . $rq['codigo'] . $nota, $u, [(int) $s['solicitante_id']]);
+        });
+        Http::json(self::dtos([Db::una('SELECT * FROM solicitudes_eliminacion WHERE id = ?', [$id])])[0]);
+    }
+
+    // ------------------------------------------------------------------ papelera
+
+    public static function papelera($p, $u)
+    {
+        $filas = Db::todas('SELECT r.id, r.codigo, r.titulo, e.nombre AS estado, r.eliminado_en FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id WHERE r.eliminado_en IS NOT NULL ORDER BY r.eliminado_en DESC');
+        Http::json(array_map(function ($r) {
+            return ['id' => (int) $r['id'], 'codigo' => $r['codigo'], 'titulo' => $r['titulo'], 'estado' => $r['estado'], 'eliminadoEn' => Util::iso($r['eliminado_en'])];
+        }, $filas));
+    }
+
+    public static function restaurar($p, $u)
+    {
+        $id = (int) $p['id'];
+        Db::transaccion(function () use ($id, $u) {
+            $rq = self::rqCrudo($id);
+            if ($rq['eliminado_en'] === null) throw NegocioException::invalido('NO_ELIMINADO', 'El RQ no está en la papelera');
+            Db::ejecutar('UPDATE requerimientos SET eliminado_en = NULL, version = version + 1 WHERE id = ?', [$id]);
+            Notificador::cambio($rq, 'RQ_RESTAURADO', $u['nombre'] . ' restauró ' . $rq['codigo'] . ' desde la papelera', $u, true);
+        });
+        Http::sinContenido();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static function pendiente($id)
+    {
+        $s = Db::una('SELECT * FROM solicitudes_eliminacion WHERE id = ? FOR UPDATE', [$id]);
+        if (!$s) throw NegocioException::noEncontrado('Solicitud', $id);
+        if ($s['estado'] !== 'PENDIENTE') throw NegocioException::conflicto('YA_RESUELTA', 'La solicitud ya fue resuelta');
+        return $s;
+    }
+
+    private static function dtos(array $lista)
+    {
+        if (!$lista) return [];
+        $rqIds = array_values(array_unique(array_map('intval', array_column($lista, 'rq_id'))));
+        $rqs = [];
+        foreach (Db::todas('SELECT id, codigo, titulo FROM requerimientos WHERE id IN (' . Db::marcas($rqIds) . ')', $rqIds) as $r) $rqs[(int) $r['id']] = $r;
+        $uids = [];
+        foreach ($lista as $s) {
+            $uids[(int) $s['solicitante_id']] = true;
+            if ($s['resuelto_por'] !== null) $uids[(int) $s['resuelto_por']] = true;
+        }
+        $uids = array_keys($uids);
+        $nombres = [];
+        foreach (Db::todas('SELECT id, nombre FROM usuarios WHERE id IN (' . Db::marcas($uids) . ')', $uids) as $r) $nombres[(int) $r['id']] = $r['nombre'];
+
+        return array_map(function ($s) use ($rqs, $nombres) {
+            $r = $rqs[(int) $s['rq_id']] ?? null;
+            return [
+                'id' => (int) $s['id'], 'rqId' => (int) $s['rq_id'],
+                'rqCodigo' => $r ? $r['codigo'] : '?', 'rqTitulo' => $r ? $r['titulo'] : '?',
+                'solicitante' => $nombres[(int) $s['solicitante_id']] ?? '?', 'motivo' => $s['motivo'], 'estado' => $s['estado'],
+                'resueltoPor' => $s['resuelto_por'] === null ? null : ($nombres[(int) $s['resuelto_por']] ?? null),
+                'comentarioAdmin' => $s['comentario_admin'],
+                'creadoEn' => Util::iso($s['creado_en']), 'resueltoEn' => Util::iso($s['resuelto_en']),
+            ];
+        }, $lista);
+    }
+}
+`,Fases_default=`<?php
+
+/**
+ * Fases de un RQ: partes ligeras con su propio responsable, fechas y estado (p. ej. «Móvil» y «Web» de una cuenta nueva).
+ * Quien atiende el RQ (o el coordinador) PROPONE fases; solo el coordinador/administrador las ASIGNA (responsable + inicio + fin).
+ * Una fase sin responsable genera un aviso persistente al coordinador y queda en su bandeja «Por atender» hasta que la asigne.
+ * Estados: PENDIENTE (sin responsable) → ASIGNADO → EN_DESARROLLO → FINALIZADO. El RQ padre NO cambia solo de estado:
+ * cuando todas las fases se finalizan se avisa al coordinador para que se entregue/confirme el RQ.
+ */
+class Fases
+{
+    const ESTADOS = ['PENDIENTE', 'ASIGNADO', 'EN_DESARROLLO', 'FINALIZADO'];
+
+    const SELECT = 'SELECT f.*, r.codigo AS rq_codigo, r.titulo AS rq_titulo, h.nombre AS herramienta_nombre, u.nombre AS responsable_nombre,
+            cl.id AS cliente_id, cl.nombre AS cliente_nombre
+        FROM rq_fases f JOIN requerimientos r ON r.id = f.rq_id AND r.eliminado_en IS NULL
+        LEFT JOIN herramientas h ON h.id = f.herramienta_id LEFT JOIN usuarios u ON u.id = f.responsable_id LEFT JOIN clientes cl ON cl.id = r.cliente_id';
+
+    public static function dto(array $f)
+    {
+        return [
+            'id' => (int) $f['id'],
+            'rqId' => (int) $f['rq_id'],
+            'rqCodigo' => $f['rq_codigo'],
+            'rqTitulo' => $f['rq_titulo'],
+            'cliente' => $f['cliente_id'] === null ? null : ['id' => (int) $f['cliente_id'], 'nombre' => $f['cliente_nombre']],
+            'numero' => (int) $f['numero'],
+            'codigo' => $f['rq_codigo'] . '-F' . (int) $f['numero'],
+            'titulo' => $f['titulo'],
+            'herramienta' => $f['herramienta_id'] === null ? null : ['id' => (int) $f['herramienta_id'], 'nombre' => $f['herramienta_nombre']],
+            'responsable' => $f['responsable_id'] === null ? null : ['usuarioId' => (int) $f['responsable_id'], 'nombre' => $f['responsable_nombre']],
+            'fechaInicio' => $f['fecha_inicio'],
+            'fechaFin' => $f['fecha_fin'],
+            'estado' => $f['estado'],
+            'creadoPorId' => (int) $f['creado_por'],
+            'creadoEn' => Util::iso($f['creado_en']),
+            'terminadoEn' => Util::iso($f['terminado_en']),
+        ];
+    }
+
+    private static function cargar($rqId, $faseId)
+    {
+        $f = Db::una(self::SELECT . ' WHERE f.id = ? AND f.rq_id = ?', [$faseId, $rqId]);
+        if (!$f) throw NegocioException::noEncontrado('Fase', $faseId);
+        return $f;
+    }
+
+    private static function gestores()
+    {
+        return array_values(array_unique(array_merge(Usuarios::idsPorRol('COORDINADOR'), Usuarios::idsPorRol('ADMIN'))));
+    }
+
+    /** GET /api/rqs/{rqId}/fases */
+    public static function listar($p, $u)
+    {
+        $rq = Rqs::cargar((int) $p['rqId']);
+        $filas = Db::todas(self::SELECT . ' WHERE f.rq_id = ? ORDER BY f.numero', [$rq['id']]);
+        Http::json(array_map([self::class, 'dto'], $filas));
+    }
+
+    /** GET /api/fases?responsableId=&incluirFinalizadas=: las fases de una persona (cada quien ve las suyas; el coordinador, las de cualquiera). */
+    public static function deUsuario($p, $u)
+    {
+        $quien = Permisos::gestor($u) && Http::consulta('responsableId') !== null ? (int) Http::consulta('responsableId') : (int) $u['id'];
+        $params = [$quien];
+        $estados = "f.estado IN ('ASIGNADO', 'EN_DESARROLLO')";
+        if (Http::consultaBool('incluirFinalizadas', true)) {
+            $estados = "($estados OR (f.estado = 'FINALIZADO' AND f.terminado_en >= ?))";
+            $params[] = date('Y-m-d H:i:s', strtotime('-30 days'));
+        }
+        $filas = Db::todas(self::SELECT . " WHERE f.responsable_id = ? AND $estados ORDER BY f.fecha_fin IS NULL, f.fecha_fin, f.id LIMIT 200", $params);
+        Http::json(array_map([self::class, 'dto'], $filas));
+    }
+
+    /** POST /api/rqs/{rqId}/fases {titulo, herramientaId?, responsableId?, fechaInicio?, fechaFin?} (responsable y fechas solo si quien lo crea es coordinador/admin). */
+    public static function crear($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('titulo', true, 255)->ok();
+        $rq = Rqs::cargar($rqId);
+        if (!Permisos::gestor($u) && !Permisos::puedeAtender($rq, $u)) {
+            throw NegocioException::prohibido('Solo el coordinador o quien atiende este RQ puede dividirlo en fases');
+        }
+        if (Util::bool($rq['e_es_final'])) throw NegocioException::invalido('RQ_CERRADO', 'Un RQ terminado no se divide en fases');
+        $herramientaId = self::herramienta($b->herramientaId ?? null);
+        $gestor = Permisos::gestor($u);
+        $responsableId = $gestor && !empty($b->responsableId) ? (int) $b->responsableId : null;
+        $inicio = $gestor ? Util::fecha($b->fechaInicio ?? null, 'fechaInicio') : null;
+        $fin = $gestor ? Util::fecha($b->fechaFin ?? null, 'fechaFin') : null;
+        if ($responsableId !== null) self::validarAsignacion($responsableId, $inicio, $fin);
+
+        $id = Db::transaccion(function () use ($rqId, $b, $u, $herramientaId, $responsableId, $inicio, $fin) {
+            $rq = Rqs::cargarParaEscribir($rqId); // serializa la numeración de fases del RQ
+            $numero = 1 + (int) Db::valor('SELECT COALESCE(MAX(numero), 0) FROM rq_fases WHERE rq_id = ?', [$rqId]);
+            $titulo = trim($b->titulo);
+            $id = Db::insertar(
+                'INSERT INTO rq_fases (rq_id, numero, titulo, herramienta_id, responsable_id, fecha_inicio, fecha_fin, estado, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$rqId, $numero, $titulo, $herramientaId, $responsableId, $inicio, $fin, $responsableId === null ? 'PENDIENTE' : 'ASIGNADO', $u['id']]
+            );
+            $codigo = $rq['codigo'] . '-F' . $numero;
+            if ($responsableId === null) {
+                // el aviso que el coordinador no puede pasar por alto: notificación persistente + bandeja «Por atender»
+                Notificador::avisar($rq, 'FASE_NUEVA', $u['nombre'] . ' dividió ' . $rq['codigo'] . ': nueva fase ' . $codigo . ' «' . $titulo . '» — falta asignarla', $u, self::gestores());
+            } else {
+                self::avisarAsignacion($rq, $codigo, $titulo, $responsableId, $inicio, $fin, $u);
+            }
+            return $id;
+        });
+        Http::json(self::dto(self::cargar($rqId, $id)), 201);
+    }
+
+    /** PUT /api/rqs/{rqId}/fases/{faseId} {titulo, herramientaId}: datos de la fase (no su responsable ni fechas). */
+    public static function actualizar($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('titulo', true, 255)->ok();
+        $rq = Rqs::cargar($rqId);
+        if (!Permisos::gestor($u) && !Permisos::puedeAtender($rq, $u)) throw NegocioException::prohibido('No puedes modificar las fases de este RQ');
+        $f = self::cargar($rqId, (int) $p['faseId']);
+        Db::ejecutar('UPDATE rq_fases SET titulo = ?, herramienta_id = ? WHERE id = ?', [trim($b->titulo), self::herramienta($b->herramientaId ?? null), $f['id']]);
+        Http::json(self::dto(self::cargar($rqId, (int) $f['id'])));
+    }
+
+    /** PUT /api/rqs/{rqId}/fases/{faseId}/asignacion {responsableId|null, fechaInicio, fechaFin}: solo coordinador/administrador (la ruta lo exige). */
+    public static function asignar($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $b = Http::cuerpo();
+        $responsableId = empty($b->responsableId) ? null : (int) $b->responsableId;
+        $inicio = Util::fecha($b->fechaInicio ?? null, 'fechaInicio');
+        $fin = Util::fecha($b->fechaFin ?? null, 'fechaFin');
+        if ($responsableId !== null) self::validarAsignacion($responsableId, $inicio, $fin);
+        Db::transaccion(function () use ($rqId, $p, $u, $responsableId, $inicio, $fin) {
+            $rq = Rqs::cargarParaEscribir($rqId);
+            $f = self::cargar($rqId, (int) $p['faseId']);
+            if ($f['estado'] === 'FINALIZADO') throw NegocioException::invalido('FASE_FINALIZADA', 'Una fase finalizada no se reasigna: reábrela primero');
+            $codigo = $rq['codigo'] . '-F' . (int) $f['numero'];
+            if ($responsableId === null) {
+                Db::ejecutar("UPDATE rq_fases SET responsable_id = NULL, estado = 'PENDIENTE' WHERE id = ?", [$f['id']]);
+                Notificador::cambio($rq, 'FASE_ESTADO', "$codigo quedó sin responsable (" . $u['nombre'] . ')', $u, false);
+                return;
+            }
+            $estado = $f['estado'] === 'PENDIENTE' ? 'ASIGNADO' : $f['estado'];
+            Db::ejecutar('UPDATE rq_fases SET responsable_id = ?, fecha_inicio = ?, fecha_fin = ?, estado = ? WHERE id = ?', [$responsableId, $inicio, $fin, $estado, $f['id']]);
+            if ((int) $f['responsable_id'] !== $responsableId) self::avisarAsignacion($rq, $codigo, $f['titulo'], $responsableId, $inicio, $fin, $u);
+            else Notificador::cambio($rq, 'FASE_ESTADO', "$codigo: nuevas fechas " . Util::fechaCorta($inicio) . ' al ' . Util::fechaCorta($fin), $u, false);
+        });
+        Http::json(self::dto(self::cargar($rqId, (int) $p['faseId'])));
+    }
+
+    /** POST /api/rqs/{rqId}/fases/{faseId}/estado {estado}: lo mueve su responsable o el coordinador/administrador. */
+    public static function estado($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('estado', true, 20)->ok();
+        $destino = $b->estado;
+        if (!in_array($destino, self::ESTADOS, true)) throw NegocioException::invalido('ESTADO_INVALIDO', 'Estado de fase desconocido');
+        Db::transaccion(function () use ($rqId, $p, $u, $destino) {
+            $rq = Rqs::cargarParaEscribir($rqId);
+            $f = self::cargar($rqId, (int) $p['faseId']);
+            $gestor = Permisos::gestor($u);
+            if (!$gestor && (int) $f['responsable_id'] !== (int) $u['id']) throw NegocioException::prohibido('Esta fase no está asignada a ti');
+            $origen = $f['estado'];
+            if ($origen === $destino) throw NegocioException::invalido('MISMO_ESTADO', 'La fase ya está en ese estado');
+            if ($origen === 'PENDIENTE') throw NegocioException::invalido('FASE_SIN_RESPONSABLE', 'Primero hay que asignar la fase (responsable, inicio y fin)');
+            $permitidas = ['ASIGNADO>EN_DESARROLLO' => false, 'EN_DESARROLLO>ASIGNADO' => false, 'EN_DESARROLLO>FINALIZADO' => false, 'FINALIZADO>EN_DESARROLLO' => true];
+            $clave = "$origen>$destino";
+            if (!array_key_exists($clave, $permitidas)) throw NegocioException::invalido('TRANSICION_NO_PERMITIDA', 'Esa transición de fase no está permitida');
+            if ($permitidas[$clave] && !$gestor) throw NegocioException::prohibido('Solo el coordinador reabre una fase finalizada');
+            Db::ejecutar('UPDATE rq_fases SET estado = ?, terminado_en = ' . ($destino === 'FINALIZADO' ? 'NOW(6)' : 'NULL') . ' WHERE id = ?', [$destino, $f['id']]);
+            $codigo = $rq['codigo'] . '-F' . (int) $f['numero'];
+            Notificador::cambio($rq, 'FASE_ESTADO', $u['nombre'] . " movió $codigo a " . self::nombre($destino), $u, false);
+            if ($destino === 'FINALIZADO' && (int) Db::valor("SELECT COUNT(*) FROM rq_fases WHERE rq_id = ? AND estado <> 'FINALIZADO'", [$rq['id']]) === 0) {
+                $destinatarios = array_merge(self::gestores(), array_map('intval', array_column(Db::todas('SELECT usuario_id FROM rq_responsables WHERE rq_id = ?', [$rq['id']]), 'usuario_id')));
+                Notificador::avisar($rq, 'FASES_COMPLETAS', 'Todas las fases de ' . $rq['codigo'] . ' están finalizadas: falta entregarlo a Calidad y confirmarlo', $u, $destinatarios);
+            }
+        });
+        Http::json(self::dto(self::cargar($rqId, (int) $p['faseId'])));
+    }
+
+    /** DELETE /api/rqs/{rqId}/fases/{faseId}: el coordinador siempre; quien la propuso o atiende el RQ, mientras siga sin asignar. */
+    public static function eliminar($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $rq = Rqs::cargar($rqId);
+        $f = self::cargar($rqId, (int) $p['faseId']);
+        $puede = Permisos::gestor($u) || ($f['estado'] === 'PENDIENTE' && ((int) $f['creado_por'] === (int) $u['id'] || Permisos::puedeAtender($rq, $u)));
+        if (!$puede) throw NegocioException::prohibido('Solo el coordinador elimina una fase ya asignada');
+        Db::transaccion(function () use ($rq, $f, $u) {
+            Db::ejecutar('DELETE FROM rq_fases WHERE id = ?', [$f['id']]);
+            Notificador::cambio($rq, 'FASE_ESTADO', $u['nombre'] . ' eliminó la fase ' . $rq['codigo'] . '-F' . (int) $f['numero'] . ' «' . $f['titulo'] . '»', $u, false);
+        });
+        Http::sinContenido();
+    }
+
+    // ----------------------------------------------------------------- auxiliares
+
+    public static function nombre($estado)
+    {
+        return ['PENDIENTE' => 'Pendiente', 'ASIGNADO' => 'Asignado', 'EN_DESARROLLO' => 'En desarrollo', 'FINALIZADO' => 'Finalizado'][$estado] ?? $estado;
+    }
+
+    private static function herramienta($id)
+    {
+        if ($id === null || $id === '' || $id === 0) return null;
+        if (!is_int($id) && !(is_string($id) && ctype_digit($id))) throw NegocioException::validacion(['herramientaId' => 'valor no válido']);
+        if (!Db::una('SELECT 1 FROM herramientas WHERE id = ?', [(int) $id])) throw NegocioException::invalido('HERRAMIENTA_INVALIDA', 'La herramienta no existe');
+        return (int) $id;
+    }
+
+    private static function validarAsignacion($responsableId, $inicio, $fin)
+    {
+        if ($inicio === null || $fin === null) throw NegocioException::invalido('FECHAS_REQUERIDAS', 'Para asignar una fase hay que indicar la fecha de inicio y la de fin');
+        if ($fin < $inicio) throw NegocioException::invalido('FECHAS_INVALIDAS', 'La fecha fin no puede ser anterior a la fecha de inicio');
+        $e = Db::una('SELECT activo FROM usuarios WHERE id = ?', [$responsableId]);
+        if (!$e) throw NegocioException::invalido('RESPONSABLE_INVALIDO', 'El responsable no existe');
+        if (!Util::bool($e['activo'])) throw NegocioException::invalido('RESPONSABLE_INACTIVO', 'No se puede asignar un usuario desactivado');
+    }
+
+    private static function avisarAsignacion(array $rq, $codigo, $titulo, $responsableId, $inicio, $fin, array $actor)
+    {
+        Notificador::avisar($rq, 'FASE_ASIGNADA', $actor['nombre'] . " te asignó la fase $codigo «$titulo» (" . Util::fechaCorta($inicio) . ' al ' . Util::fechaCorta($fin) . ')', $actor, [$responsableId]);
+    }
+}
+`,Flujo_default=`<?php
+
+/** Máquina de estados leída de las tablas estados y transiciones_permitidas. */
+class Flujo
+{
+    public static function dtoEstado(array $e, $prefijo = '')
+    {
+        return [
+            'id' => (int) $e[$prefijo . 'id'],
+            'codigo' => $e[$prefijo . 'codigo'],
+            'nombre' => $e[$prefijo . 'nombre'],
+            'orden' => (int) $e[$prefijo . 'orden'],
+            'color' => $e[$prefijo . 'color'],
+            'esInicial' => Util::bool($e[$prefijo . 'es_inicial']),
+            'esFinal' => Util::bool($e[$prefijo . 'es_final']),
+        ];
+    }
+
+    public static function estados()
+    {
+        return array_map([self::class, 'dtoEstado'], Db::todas('SELECT * FROM estados ORDER BY orden ASC'));
+    }
+
+    public static function flujo()
+    {
+        $roles = [];
+        $pares = [];
+        foreach (Db::todas(
+            'SELECT t.estado_origen_id AS o, t.estado_destino_id AS d, r.codigo FROM transiciones_permitidas t JOIN roles r ON r.id = t.rol_id ORDER BY t.id'
+        ) as $t) {
+            $k = $t['o'] . '>' . $t['d'];
+            $roles[$k][] = $t['codigo'];
+            $pares[$k] = [(int) $t['o'], (int) $t['d']];
+        }
+        $transiciones = [];
+        foreach ($pares as $k => $par) {
+            $r = array_values(array_unique($roles[$k]));
+            sort($r);
+            $transiciones[] = ['origenId' => $par[0], 'destinoId' => $par[1], 'roles' => $r];
+        }
+        return ['estados' => self::estados(), 'transiciones' => $transiciones];
+    }
+
+    public static function endpoint($p, $u)
+    {
+        Http::json(self::flujo());
+    }
+
+    public static function estadoInicial()
+    {
+        $e = Db::una('SELECT * FROM estados WHERE es_inicial = 1 ORDER BY id LIMIT 1');
+        if (!$e) throw new RuntimeException('No hay un estado marcado como inicial');
+        return $e;
+    }
+
+    /** Estado por su código (PENDIENTE, ASIGNADO, EN_DESARROLLO, CALIDAD, TERMINADO) o null si no existe (p. ej. falta la migración V10). */
+    public static function porCodigo($codigo)
+    {
+        return Db::una('SELECT * FROM estados WHERE codigo = ?', [$codigo]);
+    }
+
+    public static function estado($id)
+    {
+        $e = Db::una('SELECT * FROM estados WHERE id = ?', [$id]);
+        if (!$e) throw NegocioException::noEncontrado('Estado', $id);
+        return $e;
+    }
+
+    /** Lanza el error de negocio si el cambio origen→destino no existe o ningún rol del usuario puede ejecutarlo. */
+    public static function validarTransicion(array $origen, array $destino, array $rolesUsuario)
+    {
+        if ((int) $origen['id'] === (int) $destino['id']) {
+            throw NegocioException::invalido('MISMO_ESTADO', 'El requerimiento ya está en el estado ' . $origen['nombre']);
+        }
+        $permitido = false;
+        if ($rolesUsuario) {
+            $permitido = Db::una(
+                'SELECT 1 FROM transiciones_permitidas t JOIN roles r ON r.id = t.rol_id WHERE t.estado_origen_id = ? AND t.estado_destino_id = ? AND r.codigo IN (' . Db::marcas($rolesUsuario) . ') LIMIT 1',
+                array_merge([$origen['id'], $destino['id']], array_values($rolesUsuario))
+            ) !== null;
+        }
+        if (!$permitido) {
+            throw NegocioException::invalido('TRANSICION_NO_PERMITIDA',
+                'No se puede pasar de ' . $origen['nombre'] . ' a ' . $destino['nombre'] . ' con tu rol');
+        }
+    }
+}
+`,Fotos_default=`<?php
+
+/**
+ * Foto de perfil de cada persona. Cada quien cambia la suya; se ve en todas partes donde aparece la persona (tabla, Kanban, indicadores,
+ * quién está conectado, comentarios…). La imagen se guarda en el almacenamiento configurado (STORAGE_TIPO: disco del servidor o Azure Blob;
+ * ver php/README.md) y aquí solo se guarda su dirección. El navegador la reduce antes de enviarla (unos 20-40 KB).
+ * La tabla se crea sola la primera vez (como \`presencia\`): no hace falta ninguna migración.
+ */
+class Fotos
+{
+    const MAX_BYTES = 2 * 1024 * 1024;
+
+    private static function crearTabla()
+    {
+        Db::ejecutar('CREATE TABLE IF NOT EXISTS usuario_fotos (
+            usuario_id BIGINT NOT NULL PRIMARY KEY,
+            url VARCHAR(200) NOT NULL,
+            actualizado_en DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+            CONSTRAINT fk_foto_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+
+    /** Ejecuta $fn; si la tabla no existe todavía, la crea y reintenta una vez. */
+    private static function conTabla(callable $fn)
+    {
+        try {
+            return $fn();
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1146) throw $e;
+            self::crearTabla();
+            return $fn();
+        }
+    }
+
+    /** GET /api/usuarios/fotos → { "fotos": { "<usuarioId>": "/api/imagenes/<clave>", … } } solo de quienes tienen foto. */
+    public static function mapa($p, $u)
+    {
+        $filas = self::conTabla(function () {
+            return Db::todas('SELECT f.usuario_id, f.url FROM usuario_fotos f JOIN usuarios u ON u.id = f.usuario_id WHERE u.activo = 1');
+        });
+        $fotos = [];
+        foreach ($filas as $f) $fotos[(string) (int) $f['usuario_id']] = $f['url'];
+        Http::json(['fotos' => (object) $fotos]);
+    }
+
+    /** POST /api/usuarios/yo/foto (multipart, campo «archivo»): cambia MI foto; la anterior se borra del almacenamiento. */
+    public static function cambiar($p, $u)
+    {
+        $nueva = Adjuntos::guardarImagenPropia($u, self::MAX_BYTES);
+        $url = '/api/imagenes/' . $nueva['clave_almacenamiento'];
+        $anterior = self::conTabla(function () use ($u, $url) {
+            $a = Db::valor('SELECT url FROM usuario_fotos WHERE usuario_id = ?', [$u['id']]);
+            Db::ejecutar('INSERT INTO usuario_fotos (usuario_id, url) VALUES (?, ?) ON DUPLICATE KEY UPDATE url = VALUES(url), actualizado_en = CURRENT_TIMESTAMP(6)', [$u['id'], $url]);
+            return $a;
+        });
+        if ($anterior) Adjuntos::borrarImagenPorUrl($anterior);
+        Http::json(['url' => $url], 201);
+    }
+
+    /** DELETE /api/usuarios/yo/foto: vuelve a las iniciales. */
+    public static function quitar($p, $u)
+    {
+        $anterior = self::conTabla(function () use ($u) {
+            $a = Db::valor('SELECT url FROM usuario_fotos WHERE usuario_id = ?', [$u['id']]);
+            Db::ejecutar('DELETE FROM usuario_fotos WHERE usuario_id = ?', [$u['id']]);
+            return $a;
+        });
+        if ($anterior) Adjuntos::borrarImagenPorUrl($anterior);
+        Http::sinContenido();
+    }
+}
+`,Http_default=`<?php
+
+/** Petición y respuesta HTTP. */
+class Http
+{
+    private static $cuerpo = false;
+
+    public static function metodo()
+    {
+        return strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    }
+
+    /** Ruta de la API a partir de "/api" (el sitio puede vivir en una subcarpeta, p. ej. /mintakarq/api/...). */
+    public static function ruta()
+    {
+        // Hosting sin reescritura de URL: el frontend llama a api/index.php?_r=/api/rqs/3&… y la ruta viaja en "_r".
+        $r = self::consulta('_r');
+        if ($r !== null && strpos($r, '/api/') === 0) {
+            return rtrim($r, '/') === '' ? '/' : rtrim($r, '/');
+        }
+        $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        $uri = rawurldecode($uri);
+        $pos = strpos($uri, '/api/');
+        if ($pos === false) {
+            $pos = (substr($uri, -4) === '/api') ? strlen($uri) - 4 : false;
+        }
+        $ruta = $pos === false ? $uri : substr($uri, $pos);
+        return rtrim($ruta, '/') === '' ? '/' : rtrim($ruta, '/');
+    }
+
+    /** Todos los valores de un parámetro de la URL (admite repetidos: ?clienteId=1&clienteId=2). */
+    public static function consultaTodos($nombre)
+    {
+        $valores = [];
+        $qs = $_SERVER['QUERY_STRING'] ?? '';
+        if ($qs === '') return $valores;
+        foreach (explode('&', $qs) as $par) {
+            if ($par === '') continue;
+            $kv = explode('=', $par, 2);
+            if (urldecode($kv[0]) === $nombre) $valores[] = urldecode($kv[1] ?? '');
+        }
+        return $valores;
+    }
+
+    public static function consulta($nombre, $defecto = null)
+    {
+        $v = self::consultaTodos($nombre);
+        return $v ? end($v) : $defecto;
+    }
+
+    public static function consultaEnteros($nombre)
+    {
+        $res = [];
+        foreach (self::consultaTodos($nombre) as $v) {
+            foreach (explode(',', $v) as $x) {
+                if (trim($x) !== '' && is_numeric($x)) $res[] = (int) $x;
+            }
+        }
+        return $res;
+    }
+
+    public static function consultaBool($nombre, $defecto)
+    {
+        $v = self::consulta($nombre);
+        if ($v === null) return $defecto;
+        return strtolower($v) === 'true';
+    }
+
+    /** Cuerpo JSON como objeto (stdClass): así un {} del editor no se convierte en [] al volver a codificarlo. */
+    public static function cuerpo()
+    {
+        if (self::$cuerpo === false) {
+            $crudo = file_get_contents('php://input');
+            $datos = $crudo === '' || $crudo === false ? null : json_decode($crudo);
+            if ($crudo !== '' && $crudo !== false && json_last_error() !== JSON_ERROR_NONE) {
+                throw new NegocioException(400, 'JSON_INVALIDO', 'El cuerpo de la petición no es JSON válido');
+            }
+            self::$cuerpo = is_object($datos) ? $datos : new stdClass();
+        }
+        return self::$cuerpo;
+    }
+
+    /**
+     * IP del cliente. Detrás del proxy de Azure, REMOTE_ADDR es la del proxy (la misma para todos): se usa la última entrada de
+     * X-Forwarded-For, que es la que añadió el proxy de confianza (las anteriores las puede escribir el propio cliente).
+     */
+    public static function ipCliente()
+    {
+        $xff = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+        if ($xff !== '') {
+            $partes = array_map('trim', explode(',', $xff));
+            $ip = preg_replace('/:\\d+$/', '', end($partes)); // Azure añade el puerto: 1.2.3.4:5678
+            if (filter_var(trim($ip, '[]'), FILTER_VALIDATE_IP)) return trim($ip, '[]');
+        }
+        return $_SERVER['REMOTE_ADDR'] ?? '?';
+    }
+
+    public static function cabecera($nombre)
+    {
+        $clave = 'HTTP_' . strtoupper(str_replace('-', '_', $nombre));
+        if (isset($_SERVER[$clave])) return $_SERVER[$clave];
+        if (strtolower($nombre) === 'authorization') {
+            // Algunos servidores web consumen "Authorization" antes de PHP: el frontend envía también X-Authorization.
+            if (isset($_SERVER['HTTP_X_AUTHORIZATION'])) return $_SERVER['HTTP_X_AUTHORIZATION'];
+            if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) return $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+            if (function_exists('getallheaders')) {
+                foreach (getallheaders() as $k => $v) if (strtolower($k) === 'authorization') return $v;
+            }
+        }
+        return null;
+    }
+
+    public static function json($datos, $status = 200)
+    {
+        http_response_code($status);
+        header('Content-Type: application/json;charset=UTF-8');
+        header('Cache-Control: no-cache, no-store, must-revalidate');
+        header('X-Content-Type-Options: nosniff');
+        echo json_encode($datos, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    }
+
+    public static function sinContenido($status = 204)
+    {
+        http_response_code($status);
+        exit;
+    }
+
+    public static function error($status, $codigo, $mensaje, $campos = null)
+    {
+        self::json(['codigo' => $codigo, 'mensaje' => $mensaje, 'campos' => $campos], $status);
+    }
+}
+`,ImportacionApi_default=`<?php
+
+/**
+ * POST /api/importaciones/smartsheet (solo administrador): sube el Excel (.xlsx) o el CSV exportado de Smartsheet y sincroniza los RQs. El nombre del archivo no importa.
+ * Campos (multipart): «archivo» (el .xlsx o el CSV), «aplicar» ('1' guarda; cualquier otro valor es un ENSAYO que no cambia nada), «cancelados» ('papelera'|'omitir').
+ * Siempre actualiza lo que ya existe y crea lo nuevo (nunca borra RQs). La lógica está en ImportadorSmartsheet.
+ */
+class ImportacionApi
+{
+    const MAX_BYTES = 5 * 1024 * 1024;
+
+    public static function smartsheet($p, $u)
+    {
+        if (function_exists('set_time_limit')) @set_time_limit(300); // 190 RQs tardan unos segundos; se deja margen por si la base va lenta
+        $f = $_FILES['archivo'] ?? null;
+        if (!$f || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) throw NegocioException::validacion(['archivo' => 'sube el archivo exportado de Smartsheet (.xlsx o .csv)']);
+        if ((int) $f['size'] <= 0) throw NegocioException::invalido('ARCHIVO_VACIO', 'El archivo está vacío');
+        if ((int) $f['size'] > self::MAX_BYTES) throw NegocioException::invalido('ARCHIVO_GRANDE', 'El archivo supera 5 MB: ¿es el CSV de la hoja?');
+        $ext = strtolower(pathinfo((string) $f['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['xlsx', 'csv', 'txt'], true)) throw NegocioException::invalido('EXTENSION_NO_PERMITIDA', 'Sube el Excel (.xlsx) que exporta Smartsheet, o un CSV. El nombre del archivo da igual.');
+        $cancelados = ($_POST['cancelados'] ?? 'papelera') === 'omitir' ? 'omitir' : 'papelera';
+        $aplicar = ($_POST['aplicar'] ?? '0') === '1';
+
+        try {
+            $informe = ImportadorSmartsheet::ejecutar((string) file_get_contents($f['tmp_name']), [
+                'aplicar' => $aplicar, 'actualizar' => true, 'reemplazar' => false, 'cancelados' => $cancelados,
+                'creador' => ['id' => (int) $u['id'], 'correo' => $u['correo'], 'nombre' => $u['nombre']],
+            ]);
+        } catch (RuntimeException $e) { // problemas del archivo o de la base de datos que se pueden explicar: no queda nada guardado
+            throw NegocioException::invalido('IMPORTACION_INVALIDA', $e->getMessage());
+        }
+        Http::json($informe);
+    }
+}
+`,ImportadorSmartsheet_default=`<?php
+
+/**
+ * Importa a MintakaRQ los requerimientos exportados de Smartsheet: el Excel (.xlsx) tal como lo baja Smartsheet, o un CSV (con «;» o «,»).
+ * Lo usan la pantalla de Administración (solo administrador) y el script de línea de comandos php/herramientas/importar-smartsheet.php.
+ *
+ * Todo ocurre dentro de una transacción: con \`aplicar\` = false es un ENSAYO (se hace todo, se arma el informe y se deshace).
+ *
+ * Con \`actualizar\` los RQs que ya existen (mismo código) se ACTUALIZAN con lo que diga la hoja (estado, fechas, responsables, cliente,
+ * herramientas, papelera, cierre) conservando todo lo demás (especificación, checklist, comentarios, fases, soportes); los que no existen se
+ * crean. Cada cambio de estado queda en el historial. Sin \`actualizar\`, un código ya existente es un error (y \`reemplazar\`, solo para datos
+ * de prueba, los borra antes de crearlos de cero).
+ *
+ * Qué hace con cada fila:
+ *  - Código: se conserva (RQEC0000123) y el contador de la plataforma se adelanta al más alto.
+ *  - Título: la primera línea de la descripción (recortada); la descripción completa, «Solicitado por», correo, dirección, entrega,
+ *    duración y avance van a la especificación del RQ.
+ *  - Cliente y herramientas: se unifican mayúsculas/minúsculas y se crean en el catálogo los clientes que falten.
+ *  - Asignado a: por nombre o correo; quienes no existen en la plataforma se crean DESACTIVADOS (sin acceso, solo para el historial).
+ *  - Estado: Terminado→Terminado, Calidad→En Calidad, Proceso→En desarrollo, Pausa→En desarrollo (con nota), Pendiente→Asignado si ya tiene
+ *    responsable y fechas (si no, Pendiente), Cancelado→papelera (restaurable) o se omite. Un Calidad/Proceso/Pausa sin responsable o sin
+ *    fechas entra Pendiente con una nota. Un Terminado sin responsable ni fechas es un «cierre administrativo»: no se inventa fecha de entrega.
+ *  - Fecha y hora de registro → fecha de creación (hora de Ecuador pasada a UTC). Entrega → fecha real de cierre de los Terminados.
+ *  - Comentarios → un comentario del RQ (se omite el texto automático «Cargado desde antigua hoja de SmartSheet…»).
+ */
+class ImportadorSmartsheet
+{
+    // ------------------------------------------------------------------ utilidades
+    private static function sinAcentos($s)
+    {
+        return strtr(mb_strtolower($s), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+    }
+
+    private static function norm($s) { return trim(preg_replace('/\\s+/u', ' ', self::sinAcentos($s))); }
+
+    /** Para comparar nombres de usuario sin importar espacios ni signos: «pedro salazar» = «pedrosalazar». */
+    private static function compacto($s) { return preg_replace('/[^a-z0-9]/', '', self::norm($s)); }
+
+    private static function limpio($s) { return trim(preg_replace('/[ \\t]+/u', ' ', str_replace("\\r", '', (string) $s))); }
+
+    /** «11/12/25 8:30 AM» o «11/05/25» (mes/día/año) → [año, mes, día, hora, minuto] o null. */
+    private static function partesFecha($s)
+    {
+        $s = trim((string) $s);
+        if (!preg_match('#^(\\d{1,2})/(\\d{1,2})/(\\d{2,4})(?:\\s+(\\d{1,2}):(\\d{2})\\s*(AM|PM)?)?$#i', $s, $m)) return null;
+        $anio = (int) $m[3]; if ($anio < 100) $anio += 2000;
+        $h = isset($m[4]) && $m[4] !== '' ? (int) $m[4] : 12;
+        $mi = isset($m[5]) && $m[5] !== '' ? (int) $m[5] : 0;
+        if (!empty($m[6])) { $ap = strtoupper($m[6]); if ($ap === 'PM' && $h < 12) $h += 12; if ($ap === 'AM' && $h === 12) $h = 0; }
+        if (!checkdate((int) $m[1], (int) $m[2], $anio)) return null;
+        return [$anio, (int) $m[1], (int) $m[2], $h, $mi];
+    }
+
+    private static function fechaSolo($s) { $p = self::partesFecha($s); return $p ? sprintf('%04d-%02d-%02d', $p[0], $p[1], $p[2]) : null; }
+
+    /** Hora local de Ecuador (UTC-5, sin horario de verano) → «Y-m-d H:i:s» en UTC. */
+    private static function utcDesdeEcuador($s)
+    {
+        $p = self::partesFecha($s);
+        return $p ? gmdate('Y-m-d H:i:s', gmmktime($p[3], $p[4], 0, $p[1], $p[2], $p[0]) + 5 * 3600) : null;
+    }
+
+    /** Qué columna del CSV es cada dato: se buscan por el NOMBRE de la cabecera (así da igual el orden o que falten columnas extra); si no, por posición. */
+    private static function columnas(array $cabecera)
+    {
+        $patrones = [
+            'codigo' => '/codigo.*requerimiento|^codigo$/', 'registro' => '/fecha.*registro/', 'solicitante' => '/^solicitado/', 'email' => '/^(email|correo)/',
+            'direccion' => '/^direccion/', 'cliente' => '/^cliente/', 'descripcion' => '/^descripcion/', 'herramientas' => '/^herramienta/', 'inicio' => '/^fecha inicio/',
+            'fin' => '/^fecha fin/', 'duracion' => '/^duracion/', 'avance' => '/^avance/', 'entrega' => '/^entrega/', 'asignado' => '/^asignado/', 'estado' => '/^estado$/', 'comentarios' => '/^comentario/',
+        ];
+        $posicion = ['codigo' => 1, 'registro' => 2, 'solicitante' => 3, 'email' => 4, 'direccion' => 5, 'cliente' => 6, 'descripcion' => 7, 'herramientas' => 8, 'inicio' => 9,
+            'fin' => 10, 'duracion' => 11, 'avance' => 12, 'entrega' => 13, 'asignado' => 14, 'estado' => 15, 'comentarios' => 16];
+        $idx = [];
+        foreach ($patrones as $campo => $re) {
+            foreach ($cabecera as $n => $nombre) {
+                if (preg_match($re, self::norm((string) $nombre))) { $idx[$campo] = $n; break; }
+            }
+        }
+        // sin cabeceras reconocibles (o faltan las imprescindibles) se usa el orden habitual de la hoja
+        if (!isset($idx['codigo']) || !isset($idx['estado'])) return $posicion;
+        return $idx + array_fill_keys(array_keys($posicion), -1); // lo que no esté en la cabecera queda vacío
+    }
+
+    // ------------------------------------------------------------------ lectura de Excel (.xlsx) sin librerías
+    // Un .xlsx es un ZIP con XML dentro. Se lee con funciones básicas de PHP (zlib + SimpleXML), sin ZipArchive ni Composer.
+
+    /** Índice de un ZIP: nombre => [método, tamaño comprimido, tamaño real, posición de la cabecera local]. */
+    private static function zipIndice($b)
+    {
+        $pos = strrpos($b, "PK\\x05\\x06");
+        if ($pos === false || strlen($b) < $pos + 22) throw new RuntimeException('El archivo no es un Excel (.xlsx) válido.');
+        $total = unpack('v', substr($b, $pos + 10, 2))[1];
+        $p = unpack('V', substr($b, $pos + 16, 4))[1];
+        $idx = [];
+        for ($k = 0; $k < $total; $k++) {
+            if (substr($b, $p, 4) !== "PK\\x01\\x02") break;
+            $metodo = unpack('v', substr($b, $p + 10, 2))[1];
+            $comp = unpack('V', substr($b, $p + 20, 4))[1];
+            $tam = unpack('V', substr($b, $p + 24, 4))[1];
+            $nl = unpack('v', substr($b, $p + 28, 2))[1];
+            $el = unpack('v', substr($b, $p + 30, 2))[1];
+            $cl = unpack('v', substr($b, $p + 32, 2))[1];
+            $lo = unpack('V', substr($b, $p + 42, 4))[1];
+            $idx[substr($b, $p + 46, $nl)] = [$metodo, $comp, $tam, $lo];
+            $p += 46 + $nl + $el + $cl;
+        }
+        return $idx;
+    }
+
+    private static function zipContenido($b, array $idx, $nombre)
+    {
+        if (!isset($idx[$nombre])) return null;
+        [$metodo, $comp, $tam, $lo] = $idx[$nombre];
+        if ($tam > 60 * 1024 * 1024) throw new RuntimeException('El Excel es demasiado grande.');
+        $nl = unpack('v', substr($b, $lo + 26, 2))[1];
+        $el = unpack('v', substr($b, $lo + 28, 2))[1];
+        $datos = substr($b, $lo + 30 + $nl + $el, $comp);
+        if ($metodo === 0) return $datos;
+        if ($metodo === 8 && function_exists('gzinflate')) { $r = @gzinflate($datos, 60 * 1024 * 1024); if ($r !== false) return $r; }
+        throw new RuntimeException('No se pudo descomprimir el Excel (formato no admitido).');
+    }
+
+    private static function xml($texto)
+    {
+        if (!function_exists('simplexml_load_string')) throw new RuntimeException('Este servidor no puede leer Excel (falta SimpleXML): guarda el archivo como CSV.');
+        $x = @simplexml_load_string($texto, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+        if ($x === false) throw new RuntimeException('El Excel está dañado o no es un .xlsx.');
+        return $x;
+    }
+
+    /** ¿Este formato numérico de Excel es de fecha u hora? */
+    private static function formatoFecha($id, $codigo)
+    {
+        if (($id >= 14 && $id <= 22) || ($id >= 27 && $id <= 36) || ($id >= 45 && $id <= 47) || ($id >= 50 && $id <= 58)) return true;
+        if ($codigo === null) return false;
+        $c = preg_replace('/"[^"]*"|\\[[^\\]]*\\]|\\\\\\\\.|_.|\\*./', '', $codigo);
+        return (bool) preg_match('/[ymdhs]/i', $c);
+    }
+
+    /** Número de Excel (días desde 1900) → texto «m/d/Y» o «m/d/Y h:mm AM/PM», el mismo formato que trae el CSV de Smartsheet. */
+    private static function fechaDeExcel($valor)
+    {
+        $dias = floor($valor);
+        $seg = (int) round(($valor - $dias) * 86400);
+        $ts = (int) (($dias - 25569) * 86400) + $seg;
+        return $seg > 0 ? gmdate('n/j/Y g:i A', $ts) : gmdate('n/j/Y', $ts);
+    }
+
+    private static function textoRico($si)
+    {
+        if (isset($si->t)) return (string) $si->t;
+        $t = '';
+        foreach ($si->r as $r) $t .= (string) $r->t;
+        return $t;
+    }
+
+    /** Primera hoja de un .xlsx → matriz de textos (filas × columnas). */
+    public static function matrizXlsx($bytes)
+    {
+        $idx = self::zipIndice($bytes);
+        $compartidas = [];
+        if (($ss = self::zipContenido($bytes, $idx, 'xl/sharedStrings.xml')) !== null) {
+            foreach (self::xml($ss)->si as $si) $compartidas[] = self::textoRico($si);
+        }
+        // qué formatos de celda son fechas
+        $esFecha = [];
+        if (($st = self::zipContenido($bytes, $idx, 'xl/styles.xml')) !== null) {
+            $sx = self::xml($st);
+            $codigos = [];
+            if (isset($sx->numFmts)) foreach ($sx->numFmts->numFmt as $nf) $codigos[(int) $nf['numFmtId']] = (string) $nf['formatCode'];
+            $n = 0;
+            if (isset($sx->cellXfs)) foreach ($sx->cellXfs->xf as $xf) { $id = (int) $xf['numFmtId']; $esFecha[$n++] = self::formatoFecha($id, $codigos[$id] ?? null); }
+        }
+        // ruta de la primera hoja (según el libro; si no, la habitual)
+        $hoja = 'xl/worksheets/sheet1.xml';
+        if (($wb = self::zipContenido($bytes, $idx, 'xl/workbook.xml')) !== null && ($rels = self::zipContenido($bytes, $idx, 'xl/_rels/workbook.xml.rels')) !== null) {
+            $w = self::xml($wb);
+            $rid = '';
+            if (isset($w->sheets->sheet[0])) $rid = (string) $w->sheets->sheet[0]->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
+            foreach (self::xml($rels)->Relationship as $r) if ($rid !== '' && (string) $r['Id'] === $rid) { $t = (string) $r['Target']; $hoja = ltrim(strpos($t, '/') === 0 ? $t : 'xl/' . $t, '/'); }
+        }
+        $cuerpo = self::zipContenido($bytes, $idx, $hoja);
+        if ($cuerpo === null) throw new RuntimeException('No encontré la hoja de datos dentro del Excel.');
+        $x = self::xml($cuerpo);
+        $matriz = []; $ancho = 0; $nFila = 0;
+        foreach ($x->sheetData->row as $fila) {
+            $r = isset($fila['r']) ? (int) $fila['r'] - 1 : $nFila;
+            $cel = [];
+            $col = 0;
+            foreach ($fila->c as $c) {
+                if (isset($c['r']) && preg_match('/^([A-Z]+)/', (string) $c['r'], $m)) { $col = 0; foreach (str_split($m[1]) as $ch) $col = $col * 26 + (ord($ch) - 64); $col--; }
+                $tipo = (string) $c['t']; $v = (string) $c->v;
+                if ($tipo === 's') $txt = $compartidas[(int) $v] ?? '';
+                elseif ($tipo === 'inlineStr') $txt = isset($c->is) ? self::textoRico($c->is) : '';
+                elseif ($tipo === 'b') $txt = $v === '1' ? 'TRUE' : 'FALSE';
+                elseif ($tipo === 'e') $txt = '';
+                elseif ($tipo === 'str' || $v === '' || !is_numeric($v)) $txt = $v;
+                elseif (!empty($esFecha[(int) $c['s']])) $txt = self::fechaDeExcel((float) $v);
+                else $txt = (string) (0 + $v);
+                $cel[$col] = $txt;
+                $ancho = max($ancho, $col + 1);
+                $col++;
+            }
+            $matriz[$r] = $cel;
+            $nFila = $r + 1;
+        }
+        $res = [];
+        for ($i = 0; $i < $nFila; $i++) {
+            $f = $matriz[$i] ?? [];
+            $lineal = [];
+            for ($k = 0; $k < $ancho; $k++) $lineal[] = $f[$k] ?? '';
+            $res[] = $lineal;
+        }
+        return $res;
+    }
+
+    /** CSV (Windows-1252 o UTF-8; separado por «;» o por «,») → matriz de textos. */
+    private static function matrizCsv($crudo)
+    {
+        if (!mb_check_encoding($crudo, 'UTF-8')) $crudo = mb_convert_encoding($crudo, 'UTF-8', 'Windows-1252');
+        $crudo = preg_replace('/^\\xEF\\xBB\\xBF/', '', $crudo);
+        $primera = (string) strtok($crudo, "\\n");
+        $sep = substr_count($primera, ';') >= substr_count($primera, ',') ? ';' : ','; // Excel en español separa con «;»; el CSV directo, con «,»
+        $tmp = fopen('php://temp', 'r+'); fwrite($tmp, $crudo); rewind($tmp);
+        $m = [];
+        while (($c = fgetcsv($tmp, 0, $sep, '"', '')) !== false) $m[] = $c;
+        fclose($tmp);
+        return $m;
+    }
+
+    /** Contenido de un archivo exportado de Smartsheet: Excel (.xlsx) o CSV → filas con los datos que importan. */
+    public static function leer($crudo)
+    {
+        $matriz = strncmp($crudo, "PK\\x03\\x04", 4) === 0 ? self::matrizXlsx($crudo) : self::matrizCsv($crudo);
+        // la cabecera es la primera fila (de las 15 primeras) que trae las columnas «Código requerimiento» y «Estado»; si no, la primera
+        $h = 0;
+        foreach (array_slice($matriz, 0, 15, true) as $n => $fila) {
+            $nombres = array_map([self::class, 'norm'], array_map('strval', $fila));
+            if (count(preg_grep('/codigo.*requerimiento/', $nombres)) && count(preg_grep('/^estado$/', $nombres))) { $h = $n; break; }
+        }
+        $cabecera = $matriz[$h] ?? [];
+        $ix = self::columnas($cabecera);
+        $v = function (array $c, $campo) use ($ix) { return (string) ($c[$ix[$campo]] ?? ''); };
+        $filas = [];
+        foreach (array_slice($matriz, $h + 1) as $c) {
+            if (!preg_match('/^RQEC\\d{7}$/', trim($v($c, 'codigo')))) continue; // línea en blanco o sin código
+            $filas[] = ['codigo' => trim($v($c, 'codigo')), 'registro' => trim($v($c, 'registro')), 'solicitante' => self::limpio($v($c, 'solicitante')), 'email' => trim($v($c, 'email')),
+                'direccion' => self::limpio($v($c, 'direccion')), 'cliente' => self::limpio($v($c, 'cliente')), 'descripcion' => trim(str_replace("\\r", '', $v($c, 'descripcion'))),
+                'herramientas' => $v($c, 'herramientas'), 'inicio' => trim($v($c, 'inicio')), 'fin' => trim($v($c, 'fin')), 'duracion' => trim($v($c, 'duracion')),
+                'avance' => trim($v($c, 'avance')), 'entrega' => trim($v($c, 'entrega')), 'asignado' => $v($c, 'asignado'), 'estado' => self::limpio($v($c, 'estado')),
+                'comentarios' => trim(str_replace("\\r", '', $v($c, 'comentarios')))];
+        }
+        return $filas;
+    }
+
+    /**
+     * @param string $texto  contenido del CSV
+     * @param array  $opc    aplicar (bool), actualizar (bool), reemplazar (bool), cancelados ('papelera'|'omitir'), creador {id, correo, nombre}
+     * @return array informe (ver las claves al final del método)
+     * @throws RuntimeException con un mensaje legible si algo impide importar (no queda nada en la base)
+     */
+    public static function ejecutar($texto, array $opc)
+    {
+        $aplicar = !empty($opc['aplicar']);
+        $actualizar = !empty($opc['actualizar']);
+        $reemplazar = !empty($opc['reemplazar']);
+        $cancelados = ($opc['cancelados'] ?? 'papelera') === 'omitir' ? 'omitir' : 'papelera';
+        $creador = $opc['creador'] ?? null;
+        if (!$creador || empty($creador['id'])) throw new RuntimeException('Falta el usuario que figura como creador de los RQs importados.');
+
+        $filas = self::leer($texto);
+        if (!$filas) throw new RuntimeException('No encontré filas con código RQEC… en el archivo. Sube el Excel (.xlsx) o el CSV exportado de la hoja de Smartsheet, sin modificarlo.');
+        $avisos = [];
+        $codigos = array_column($filas, 'codigo');
+        $repetidos = array_keys(array_filter(array_count_values($codigos), function ($n) { return $n > 1; }));
+        if ($repetidos) $avisos[] = 'Hay códigos repetidos en el archivo (se usa la última fila de cada uno): ' . implode(', ', $repetidos);
+
+        $pdo = Db::pdo();
+        Solicitud::asegurar(); // el CREATE TABLE confirma transacciones: va antes de abrir la del ensayo
+        $pdo->beginTransaction();
+        $borrados = [];
+        try {
+            // --- choques con RQs que ya existen
+            $existentes = Db::todas('SELECT id, codigo, titulo FROM requerimientos WHERE codigo IN (' . Db::marcas($codigos) . ')', $codigos);
+            $yaExiste = [];
+            if ($actualizar) { foreach ($existentes as $x) $yaExiste[$x['codigo']] = (int) $x['id']; $existentes = []; }
+            if ($existentes && !$reemplazar) {
+                throw new RuntimeException('Ya existen ' . count($existentes) . ' RQs con códigos del archivo (' . implode(', ', array_slice(array_column($existentes, 'codigo'), 0, 8)) . (count($existentes) > 8 ? '…' : '') . '). '
+                    . 'Para volver a importar una hoja ya cargada hay que actualizar en vez de crear.');
+            }
+            if ($existentes) {
+                $ids = array_map('intval', array_column($existentes, 'id'));
+                $hijas = Db::todas("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.KEY_COLUMN_USAGE
+                    WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'requerimientos' AND REFERENCED_COLUMN_NAME = 'id'");
+                foreach ($hijas as $h) Db::ejecutar("DELETE FROM \`{$h['t']}\` WHERE \`{$h['c']}\` IN (" . Db::marcas($ids) . ')', $ids);
+                Db::ejecutar('DELETE FROM requerimientos WHERE id IN (' . Db::marcas($ids) . ')', $ids);
+                $borrados = array_column($existentes, 'codigo');
+            }
+
+            // --- catálogo de estados y herramientas
+            $estado = [];
+            foreach (Db::todas('SELECT id, codigo FROM estados') as $e) $estado[$e['codigo']] = (int) $e['id'];
+            foreach (['PENDIENTE', 'ASIGNADO', 'EN_DESARROLLO', 'CALIDAD', 'TERMINADO'] as $k) if (!isset($estado[$k])) throw new RuntimeException("Falta el estado $k: ejecuta antes las migraciones V10 a V12.");
+            $herr = [];
+            foreach (Db::todas('SELECT id, nombre FROM herramientas') as $h) $herr[self::norm($h['nombre'])] = (int) $h['id'];
+
+            // --- clientes: se unifican las variantes de mayúsculas/minúsculas y se reutilizan los que ya existen
+            $variantes = [];
+            foreach ($filas as $fl) if ($fl['cliente'] !== '') $variantes[self::norm($fl['cliente'])][$fl['cliente']] = ($variantes[self::norm($fl['cliente'])][$fl['cliente']] ?? 0) + 1;
+            $clienteId = [];
+            $clientesNuevos = [];
+            $existentesCli = [];
+            foreach (Db::todas('SELECT id, nombre FROM clientes') as $c) $existentesCli[self::norm($c['nombre'])] = $c;
+            foreach ($variantes as $n => $vs) {
+                if (isset($existentesCli[$n])) { $clienteId[$n] = (int) $existentesCli[$n]['id']; continue; }
+                arsort($vs);
+                $elegida = null;
+                foreach (array_keys($vs) as $v) {
+                    $esMayus = mb_strtoupper($v) === $v;
+                    if (!$esMayus && preg_match('/\\p{Ll}\\p{Lu}/u', $v)) { $elegida = $v; break; } // mezcla con intención (PayJoy): se respeta
+                }
+                if ($elegida === null) $elegida = mb_convert_case(array_keys($vs)[0], MB_CASE_TITLE);
+                $clienteId[$n] = Db::insertar('INSERT INTO clientes (nombre) VALUES (?)', [mb_substr($elegida, 0, 120)]);
+                $clientesNuevos[] = $elegida . ' (' . implode(' / ', array_keys($vs)) . ')';
+            }
+
+            // --- personas
+            $alias = ['psalazar@empresa.com' => 'pedrosalazar', 'dramirez@empresa.com' => 'diegoramirez', 'lsanchez@empresa.com' => 'laurasanchez'];
+            $porClave = [];
+            foreach (Db::todas('SELECT id, correo, nombre FROM usuarios') as $u) {
+                foreach ([$u['correo'], $u['nombre']] as $t) { $porClave[self::norm($t)] = (int) $u['id']; $porClave['~' . self::compacto($t)] = (int) $u['id']; } // «~» = comparación sin espacios
+            }
+            $mapa = []; $creados = [];
+            $resolver = function ($token) use (&$porClave, &$mapa, &$creados, $alias) {
+                $token = self::limpio($token);
+                if ($token === '') return null;
+                $k = self::norm($token);
+                if (isset($mapa[$k])) return $mapa[$k];
+                $id = $porClave[$k] ?? null;
+                if ($id === null && isset($alias[$k])) $id = $porClave[self::norm($alias[$k])] ?? $porClave['~' . self::compacto($alias[$k])] ?? null;
+                if ($id === null) $id = $porClave['~' . self::compacto(explode('@', $token)[0])] ?? null; // «Pedro  Salazar» = el usuario «pedro salazar»
+                if ($id === null) { // ¿ya existe con el usuario que saldría de este texto (la parte antes de la @, o el nombre sin espacios)?
+                    $esCorreo = strpos($token, '@') !== false;
+                    $loginProbable = $esCorreo ? mb_strtolower(explode('@', $token)[0]) : preg_replace('/[^a-z0-9]/', '', $k);
+                    $id = $porClave[self::norm($loginProbable)] ?? $porClave['~' . self::compacto($loginProbable)] ?? null;
+                }
+                if ($id === null) { // no existe: se crea DESACTIVADO (sirve para el historial, no puede entrar)
+                    $login = $loginProbable;
+                    $nombre = $esCorreo ? mb_convert_case(preg_replace('/[._-]+/', ' ', explode('@', $token)[0]), MB_CASE_TITLE) : mb_convert_case($token, MB_CASE_TITLE);
+                    $id = Db::insertar('INSERT INTO usuarios (correo, nombre, activo) VALUES (?, ?, 0)', [$login, $nombre]);
+                    Db::ejecutar("INSERT INTO usuario_roles (usuario_id, rol_id) SELECT ?, id FROM roles WHERE codigo = 'DESARROLLADOR'", [$id]);
+                    $porClave[self::norm($login)] = $id; $porClave[self::norm($nombre)] = $id; $porClave['~' . self::compacto($login)] = $id; $porClave['~' . self::compacto($nombre)] = $id;
+                    $creados[] = "$nombre (usuario: $login) ← «{$token}»";
+                }
+                return $mapa[$k] = $id;
+            };
+
+            // «Solicitado por» = quien pidió el RQ = su creador. Se reconoce por correo o nombre; si no existe se crea DESACTIVADO (rol Analista).
+            $solicitantesCreados = [];
+            $resolverSolicitante = function ($nombre, $correo) use (&$porClave, &$solicitantesCreados, $alias) {
+                $nombre = self::limpio($nombre); $correo = mb_strtolower(trim($correo));
+                if ($nombre === '' && $correo === '') return null;
+                $local = $correo !== '' ? explode('@', $correo)[0] : '';
+                $claves = array_filter([$correo !== '' ? self::norm($correo) : '', $nombre !== '' ? self::norm($nombre) : '']);
+                foreach ($claves as $k) if (isset($porClave[$k])) return $porClave[$k];
+                foreach ($claves as $k) if (isset($alias[$k])) { $x = $porClave[self::norm($alias[$k])] ?? $porClave['~' . self::compacto($alias[$k])] ?? null; if ($x !== null) return $x; }
+                foreach ([$local, $nombre] as $t) if ($t !== '' && isset($porClave['~' . self::compacto($t)])) return $porClave['~' . self::compacto($t)];
+                $login = $local !== '' ? $local : preg_replace('/[^a-z0-9]/', '', self::norm($nombre));
+                if ($login === '') return null;
+                $mostrar = $nombre !== '' ? $nombre : mb_convert_case(preg_replace('/[._-]+/', ' ', $local), MB_CASE_TITLE);
+                $id = Db::insertar('INSERT INTO usuarios (correo, nombre, activo) VALUES (?, ?, 0)', [$login, $mostrar]);
+                Db::ejecutar("INSERT INTO usuario_roles (usuario_id, rol_id) SELECT ?, id FROM roles WHERE codigo = 'ANALISTA'", [$id]);
+                foreach ([$login, $mostrar, $correo] as $t) if ($t !== '') { $porClave[self::norm($t)] = $id; $porClave['~' . self::compacto($t)] = $id; }
+                $solicitantesCreados[] = $mostrar . ' (usuario: ' . $login . ($correo !== '' ? ', ' . $correo : '') . ')';
+                return $id;
+            };
+
+            // --- filas
+            $actualizados = 0; $sinCambios = []; $detalleCambios = []; $cierresAdmin = []; $cambiosDetalle = []; $nuevosDetalle = [];
+            // nombres legibles para el informe («Terminado», «Pedro Salazar»…), con caché; lo que se acaba de crear se consulta en el momento
+            $cacheNombres = [];
+            $nombreDe = function ($tabla, $id) use (&$cacheNombres) {
+                if ($id === null || $id === '') return '—';
+                if (!isset($cacheNombres[$tabla][(int) $id])) $cacheNombres[$tabla][(int) $id] = (string) Db::valor("SELECT nombre FROM $tabla WHERE id = ?", [(int) $id]);
+                return $cacheNombres[$tabla][(int) $id] ?: '—';
+            };
+            $nombres = function ($tabla, array $ids) use ($nombreDe) { return $ids ? implode(', ', array_map(function ($i) use ($tabla, $nombreDe) { return $nombreDe($tabla, $i); }, $ids)) : '—'; };
+            $diaEc = function ($f) { return $f ? date('d/m/Y', strtotime($f)) : '—'; };
+            $cierreEc = function ($f) { return $f ? gmdate('d/m/Y H:i', strtotime(substr((string) $f, 0, 19) . ' UTC') - 5 * 3600) : '—'; };
+            $porEstado = []; $maxNumero = 0; $importados = 0; $omitidos = 0; $papelera = 0; $comentarios = 0;
+            $vistos = [];
+            foreach (array_reverse($filas) as $fl) { // si un código se repite, vale la última fila
+                if (isset($vistos[$fl['codigo']])) continue;
+                $vistos[$fl['codigo']] = $fl;
+            }
+            foreach (array_reverse(array_values($vistos)) as $fl) {
+                $cod = $fl['codigo'];
+                $est = self::norm($fl['estado']);
+                $cancelado = ($est === 'cancelado');
+                if ($cancelado && $cancelados === 'omitir') { $omitidos++; continue; }
+
+                $descripcion = $fl['descripcion'] !== '' ? $fl['descripcion'] : '(sin descripción)';
+                $lineas = array_values(array_filter(array_map([self::class, 'limpio'], preg_split('/\\n+/', preg_replace('/\\t+/', ' ', $descripcion))), function ($l) { return $l !== ''; }));
+                $titulo = $lineas[0] ?? $descripcion;
+                for ($i = 1; $i < count($lineas) && (mb_substr($titulo, -1) === ':' || mb_strlen($titulo) < 12) && mb_strlen($titulo) < 80; $i++) $titulo .= ' ' . $lineas[$i]; // «Cambios del cliente:» solo no dice nada
+                if (mb_strlen($titulo) > 110) { $corte = mb_substr($titulo, 0, 110); $sp = mb_strrpos($corte, ' '); $titulo = rtrim(mb_substr($corte, 0, $sp > 60 ? $sp : 110), " ,;:.-") . '…'; }
+                $titulo = ltrim($titulo, '*•-· ');
+
+                $inicio = self::fechaSolo($fl['inicio']); $fin = self::fechaSolo($fl['fin']);
+                if ($inicio !== null && $fin === null) { $fin = $inicio; $avisos[] = "$cod: tenía inicio pero no fin; se usó el inicio como fin."; }
+                if ($inicio === null && $fin !== null) { $inicio = $fin; $avisos[] = "$cod: tenía fin pero no inicio; se usó el fin como inicio."; }
+                if ($inicio !== null && $fin < $inicio) { $avisos[] = "$cod: el fin ($fin) era anterior al inicio ($inicio); se intercambiaron."; [$inicio, $fin] = [$fin, $inicio]; }
+
+                $responsables = [];
+                foreach (preg_split('/[,\\n]+/', $fl['asignado']) as $t) { $rid = $resolver($t); if ($rid !== null) $responsables[$rid] = true; }
+                $responsables = array_keys($responsables);
+
+                // estado en la plataforma
+                $nota = null;
+                if ($cancelado) { $codEstado = 'PENDIENTE'; $responsables = []; $inicio = $fin = null; }
+                else {
+                    switch ($est) {
+                        case 'terminado': $codEstado = 'TERMINADO'; break;
+                        case 'calidad': $codEstado = 'CALIDAD'; break;
+                        case 'proceso': $codEstado = 'EN_DESARROLLO'; break;
+                        case 'pausa': $codEstado = 'EN_DESARROLLO'; $nota = 'Estaba EN PAUSA en Smartsheet.'; break;
+                        default: $codEstado = 'PENDIENTE';
+                    }
+                    if (in_array($codEstado, ['EN_DESARROLLO', 'CALIDAD'], true) && (!$responsables || $inicio === null)) {
+                        $avisos[] = "$cod: «{$fl['estado']}» sin responsable o sin fechas; se importa como Pendiente.";
+                        $nota = 'En Smartsheet estaba en «' . $fl['estado'] . '» pero sin responsable o sin fechas, así que aquí queda Pendiente hasta que el coordinador lo asigne.';
+                        $codEstado = 'PENDIENTE';
+                    }
+                    if ($codEstado === 'PENDIENTE') {
+                        if ($responsables && $inicio !== null && $fin !== null) $codEstado = 'ASIGNADO';
+                        elseif ($responsables) { $nota = 'Responsable sugerido en Smartsheet: ' . implode(', ', array_map([self::class, 'limpio'], preg_split('/[,\\n]+/', $fl['asignado']))) . ' (aún sin fechas, no se asignó).'; $responsables = []; }
+                    }
+                }
+                // un Pendiente no lleva fechas (las fija el coordinador al asignar)
+                if ($codEstado === 'PENDIENTE') { $inicio = $fin = null; }
+
+                $creado = self::utcDesdeEcuador($fl['registro']) ?: gmdate('Y-m-d H:i:s');
+                $terminadoEn = null;
+                if ($codEstado === 'TERMINADO') {
+                    $e = self::fechaSolo($fl['entrega']);
+                    // la entrega puede traer hora (Excel de Smartsheet) o solo el día (CSV): sin hora se toma el mediodía
+                    $terminadoEn = $e ? self::utcDesdeEcuador(preg_match('/\\d:\\d\\d/', $fl['entrega']) ? $fl['entrega'] : $fl['entrega'] . ' 12:00 PM') : ($fin ? $fin . ' 17:00:00' : $creado);
+                    if ($terminadoEn < $creado) $terminadoEn = $creado;
+                }
+                // Un Terminado sin responsable ni fechas es un cierre administrativo (se limpió la hoja): no se inventa una fecha de entrega, para no
+                // distorsionar «tiempo de entrega» ni «terminados del mes» en Indicadores.
+                if ($codEstado === 'TERMINADO' && !$responsables && $inicio === null) { $terminadoEn = null; $cierresAdmin[] = $cod; $nota = trim(($nota ? $nota . ' ' : '') . 'Cierre administrativo: figuraba Terminado en Smartsheet sin responsable ni fechas.'); }
+                $cliente = $fl['cliente'] !== '' ? ($clienteId[self::norm($fl['cliente'])] ?? null) : null;
+                $eliminado = $cancelado ? gmdate('Y-m-d H:i:s') : null;
+
+                $hNuevo = [];
+                foreach (preg_split('/\\n+/', $fl['herramientas']) as $h) {
+                    $hid = $herr[self::norm($h)] ?? null;
+                    if ($hid !== null) $hNuevo[$hid] = $hid;
+                    elseif (self::limpio($h) !== '') $avisos[] = "$cod: herramienta desconocida «" . self::limpio($h) . '» (no se asignó).';
+                }
+                $hNuevo = array_values($hNuevo); sort($hNuevo);
+
+                $com = $fl['comentarios'];
+                $esAuto = $com !== '' && stripos($com, 'Cargado desde antigua hoja') === 0 && stripos($com, 'no hay adjuntos') !== false && mb_strlen($com) < 80;
+                $textoCom = ($com !== '' && !$esAuto) ? '[Smartsheet] ' . $com : null;
+                $claveEstado = $cancelado ? 'CANCELADO (papelera)' : $codEstado;
+
+                if ($actualizar && isset($yaExiste[$cod])) {
+                    $id = $yaExiste[$cod];
+                    $prev = Db::una('SELECT estado_actual_id, eliminado_en, fecha_inicio, fecha_fin, terminado_en, cliente_id, creado_por FROM requerimientos WHERE id = ?', [$id]);
+                    $solId = $resolverSolicitante($fl['solicitante'], $fl['email']);
+                    $solPrev = Solicitud::de([$id])[$id] ?? ['direccion' => null, 'correo' => null];
+                    $respPrev = array_map('intval', array_column(Db::todas('SELECT usuario_id FROM rq_responsables WHERE rq_id = ?', [$id]), 'usuario_id')); sort($respPrev);
+                    $respNuevo = array_map('intval', $responsables); sort($respNuevo);
+                    $hPrev = array_map('intval', array_column(Db::todas('SELECT herramienta_id FROM rq_herramientas WHERE rq_id = ?', [$id]), 'herramienta_id')); sort($hPrev);
+                    $elimNuevo = $cancelado ? ($prev['eliminado_en'] ?: gmdate('Y-m-d H:i:s')) : null;
+                    $cambios = [];
+                    if ((int) $prev['estado_actual_id'] !== $estado[$codEstado]) $cambios[] = 'estado';
+                    if ($prev['fecha_inicio'] !== $inicio || $prev['fecha_fin'] !== $fin) $cambios[] = 'fechas';
+                    if ((int) $prev['cliente_id'] !== (int) $cliente) $cambios[] = 'cliente';
+                    if ($respPrev !== $respNuevo) $cambios[] = 'responsables';
+                    if ($hPrev !== $hNuevo) $cambios[] = 'herramientas';
+                    if (($prev['eliminado_en'] === null) !== ($elimNuevo === null)) $cambios[] = $cancelado ? 'a la papelera' : 'fuera de la papelera';
+                    if (substr((string) $prev['terminado_en'], 0, 19) !== substr((string) $terminadoEn, 0, 19)) $cambios[] = 'cierre';
+                    if ($solId !== null && (int) $prev['creado_por'] !== $solId) $cambios[] = 'creado por';
+                    if ($fl['direccion'] !== '' && (string) $solPrev['direccion'] !== $fl['direccion']) $cambios[] = 'dirección';
+                    if ($cambios) {
+                        Db::ejecutar('UPDATE requerimientos SET cliente_id = ?, fecha_inicio = ?, fecha_fin = ?, estado_actual_id = ?, terminado_en = ?, eliminado_en = ?, creado_por = ?, version = version + 1, actualizado_en = NOW(6) WHERE id = ?',
+                            [$cliente, $inicio, $fin, $estado[$codEstado], $terminadoEn, $elimNuevo, $solId ?? $prev['creado_por'], $id]);
+                        Solicitud::guardar($id, $fl['direccion'], $fl['email']);
+                        if ($respPrev !== $respNuevo) {
+                            Db::ejecutar('DELETE FROM rq_responsables WHERE rq_id = ?', [$id]);
+                            foreach ($responsables as $rid) Db::ejecutar('INSERT INTO rq_responsables (rq_id, usuario_id) VALUES (?, ?)', [$id, $rid]);
+                        }
+                        if ($hPrev !== $hNuevo) {
+                            Db::ejecutar('DELETE FROM rq_herramientas WHERE rq_id = ?', [$id]);
+                            foreach ($hNuevo as $hid) Db::ejecutar('INSERT INTO rq_herramientas (rq_id, herramienta_id) VALUES (?, ?)', [$id, $hid]);
+                        }
+                        if ((int) $prev['estado_actual_id'] !== $estado[$codEstado]) {
+                            Db::ejecutar('INSERT INTO rq_historial_estados (rq_id, estado_anterior_id, estado_nuevo_id, usuario_id, comentario) VALUES (?, ?, ?, ?, ?)',
+                                [$id, (int) $prev['estado_actual_id'], $estado[$codEstado], $creador['id'], 'Actualizado desde Smartsheet (estado allí: ' . ($fl['estado'] ?: '—') . ')']);
+                        }
+                        $actualizados++;
+                        $detalleCambios[] = "$cod: " . implode(', ', $cambios);
+                        $estr = [];
+                        foreach ($cambios as $cmb) {
+                            if ($cmb === 'estado') $estr[] = ['campo' => 'estado', 'antes' => $nombreDe('estados', $prev['estado_actual_id']), 'despues' => $nombreDe('estados', $estado[$codEstado])];
+                            elseif ($cmb === 'fechas') $estr[] = ['campo' => 'fechas', 'antes' => $diaEc($prev['fecha_inicio']) . ' → ' . $diaEc($prev['fecha_fin']), 'despues' => $diaEc($inicio) . ' → ' . $diaEc($fin)];
+                            elseif ($cmb === 'cliente') $estr[] = ['campo' => 'cliente', 'antes' => $nombreDe('clientes', $prev['cliente_id']), 'despues' => $nombreDe('clientes', $cliente)];
+                            elseif ($cmb === 'responsables') $estr[] = ['campo' => 'responsables', 'antes' => $nombres('usuarios', $respPrev), 'despues' => $nombres('usuarios', $respNuevo)];
+                            elseif ($cmb === 'herramientas') $estr[] = ['campo' => 'herramientas', 'antes' => $nombres('herramientas', $hPrev), 'despues' => $nombres('herramientas', $hNuevo)];
+                            elseif ($cmb === 'cierre') $estr[] = ['campo' => 'cierre real', 'antes' => $cierreEc($prev['terminado_en']), 'despues' => $cierreEc($terminadoEn)];
+                            elseif ($cmb === 'creado por') $estr[] = ['campo' => 'creado por', 'antes' => $nombreDe('usuarios', $prev['creado_por']), 'despues' => $nombreDe('usuarios', $solId)];
+                            elseif ($cmb === 'dirección') $estr[] = ['campo' => 'dirección', 'antes' => (string) $solPrev['direccion'] ?: '—', 'despues' => $fl['direccion']];
+                            else $estr[] = ['campo' => $cmb, 'antes' => '', 'despues' => ''];
+                        }
+                        $cambiosDetalle[] = ['codigo' => $cod, 'id' => $id, 'cambios' => $estr];                    } else {
+                        $sinCambios[] = $cod;
+                    }
+                    if ($textoCom !== null && !Db::una('SELECT 1 FROM rq_comentarios WHERE rq_id = ? AND texto = ? LIMIT 1', [$id, $textoCom])) {
+                        Db::ejecutar('INSERT INTO rq_comentarios (rq_id, usuario_id, texto) VALUES (?, ?, ?)', [$id, $creador['id'], $textoCom]);
+                        $comentarios++;
+                    }
+                    $maxNumero = max($maxNumero, (int) substr($cod, 4));
+                    if ($cancelado) $papelera++;
+                    $porEstado[$claveEstado] = ($porEstado[$claveEstado] ?? 0) + 1;
+                    continue;
+                }
+
+                $solId = $resolverSolicitante($fl['solicitante'], $fl['email']);
+                $id = Db::insertar('INSERT INTO requerimientos (codigo, titulo, cliente_id, fecha_inicio, fecha_fin, estado_actual_id, creado_por, version, eliminado_en, creado_en, actualizado_en, terminado_en)
+                                    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
+                    [$cod, $titulo, $cliente, $inicio, $fin, $estado[$codEstado], $solId ?? $creador['id'], $eliminado, $creado, $terminadoEn ?: $creado, $terminadoEn]);
+                Solicitud::guardar($id, $fl['direccion'], $fl['email']);
+                $maxNumero = max($maxNumero, (int) substr($cod, 4));
+                foreach ($hNuevo as $hid) Db::ejecutar('INSERT IGNORE INTO rq_herramientas (rq_id, herramienta_id) VALUES (?, ?)', [$id, $hid]);
+                foreach ($responsables as $rid) Db::ejecutar('INSERT INTO rq_responsables (rq_id, usuario_id) VALUES (?, ?)', [$id, $rid]);
+
+                // especificación: quién lo pidió + la descripción completa + datos de la hoja
+                $p = function ($partes) { return ['type' => 'paragraph', 'content' => $partes]; };
+                $t = function ($txt, $negrita = false) { $n = ['type' => 'text', 'text' => $txt]; if ($negrita) $n['marks'] = [['type' => 'bold']]; return $n; };
+                $doc = ['type' => 'doc', 'content' => []];
+                $cabeza = [];
+                if ($fl['solicitante'] !== '') { $cabeza[] = $t('Solicitado por: ', true); $cabeza[] = $t($fl['solicitante'] . ($fl['email'] !== '' ? ' (' . mb_strtolower($fl['email']) . ')' : '')); }
+                if ($fl['direccion'] !== '') { if ($cabeza) $cabeza[] = $t(' · '); $cabeza[] = $t('Dirección: ', true); $cabeza[] = $t($fl['direccion']); }
+                if ($cabeza) $doc['content'][] = $p($cabeza);
+                $doc['content'][] = $p([$t('Descripción de la solicitud', true)]);
+                foreach ($lineas as $l) $doc['content'][] = $p([$t($l)]);
+                $datos = [];
+                if (self::fechaSolo($fl['entrega'])) $datos[] = 'Entrega al cliente: ' . self::fechaSolo($fl['entrega']);
+                if ($fl['duracion'] !== '') $datos[] = 'Duración: ' . $fl['duracion'];
+                if ($fl['avance'] !== '') $datos[] = 'Avance: ' . $fl['avance'];
+                if ($nota) $datos[] = $nota;
+                $datos[] = 'Importado de Smartsheet (estado allí: ' . ($fl['estado'] ?: '—') . ').';
+                $doc['content'][] = $p([$t(implode(' · ', $datos))]);
+                $json = json_encode($doc, JSON_UNESCAPED_UNICODE);
+                Db::ejecutar('INSERT INTO rq_contenidos (rq_id, contenido, resumen_texto, actualizado_por, version, creado_en, actualizado_en) VALUES (?, ?, ?, ?, 0, ?, ?)',
+                    [$id, $json, TextoPlano::extracto(json_decode($json), 300), $creador['id'], $creado, $creado]);
+
+                // historial de estados
+                Db::ejecutar('INSERT INTO rq_historial_estados (rq_id, estado_anterior_id, estado_nuevo_id, usuario_id, comentario, creado_en) VALUES (?, NULL, ?, ?, ?, ?)',
+                    [$id, $estado['PENDIENTE'], $creador['id'], 'Registrado (cargado desde Smartsheet)', $creado]);
+                if ($codEstado !== 'PENDIENTE') {
+                    Db::ejecutar('INSERT INTO rq_historial_estados (rq_id, estado_anterior_id, estado_nuevo_id, usuario_id, comentario, creado_en) VALUES (?, ?, ?, ?, ?, ?)',
+                        [$id, $estado['PENDIENTE'], $estado[$codEstado], $creador['id'], 'Estado en Smartsheet: ' . ($fl['estado'] ?: '—'), $terminadoEn ?: $creado]);
+                }
+                if ($textoCom !== null) {
+                    Db::ejecutar('INSERT INTO rq_comentarios (rq_id, usuario_id, texto, creado_en) VALUES (?, ?, ?, ?)', [$id, $creador['id'], $textoCom, $creado]);
+                    $comentarios++;
+                }
+                if ($cancelado) $papelera++;
+                $importados++;
+                $nuevosDetalle[] = ['codigo' => $cod, 'titulo' => $titulo, 'estado' => $cancelado ? 'Papelera (cancelado)' : $nombreDe('estados', $estado[$codEstado])];
+                $porEstado[$claveEstado] = ($porEstado[$claveEstado] ?? 0) + 1;
+            }
+
+            // --- el contador de códigos de la plataforma sigue desde el más alto
+            $c = (int) Db::valor("SELECT valor FROM contadores WHERE nombre = 'RQ'");
+            if ($maxNumero > $c) Db::ejecutar("UPDATE contadores SET valor = ? WHERE nombre = 'RQ'", [$maxNumero]);
+
+            $viejos = [];
+            foreach ($vistos as $fl) {
+                if (self::norm($fl['estado']) === 'pendiente' && trim($fl['asignado']) === '' && (self::utcDesdeEcuador($fl['registro']) ?: '9') < gmdate('Y-m-d', strtotime('-90 days'))) $viejos[] = $fl['codigo'];
+            }
+
+            $informe = [
+                'aplicado' => $aplicar, 'filas' => count($vistos), 'borrados' => $borrados,
+                'nuevos' => $importados, 'actualizados' => $actualizados, 'sinCambios' => count($sinCambios), 'detalleCambios' => $detalleCambios, 'cambios' => $cambiosDetalle, 'nuevosDetalle' => $nuevosDetalle,
+                'omitidos' => $omitidos, 'papelera' => $papelera, 'comentarios' => $comentarios,
+                'porEstado' => $porEstado, 'contador' => max($c, $maxNumero),
+                'clientesNuevos' => $clientesNuevos, 'personasCreadas' => $creados, 'solicitantesCreados' => $solicitantesCreados, 'personasReconocidas' => count($mapa),
+                'cierresAdministrativos' => count($cierresAdmin), 'pendientesViejos' => $viejos, 'avisos' => $avisos,
+            ];
+            if ($aplicar) $pdo->commit(); else $pdo->rollBack();
+            return $informe;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+}
+`,Jwt_default=`<?php
+
+/** JWT propio de la aplicación (HS256, mismo formato que emitía el backend Java). */
+class Jwt
+{
+    const EMISOR = 'gestor-rq';
+
+    public static function b64($datos)
+    {
+        return rtrim(strtr(base64_encode($datos), '+/', '-_'), '=');
+    }
+
+    public static function b64Decodificar($texto)
+    {
+        $relleno = strlen($texto) % 4;
+        if ($relleno) $texto .= str_repeat('=', 4 - $relleno);
+        return base64_decode(strtr($texto, '-_', '+/'), true);
+    }
+
+    private static function secreto()
+    {
+        $s = (string) Config::get('JWT_SECRET', '');
+        if (strlen($s) < 32) {
+            throw new RuntimeException('JWT_SECRET debe definirse con al menos 32 caracteres');
+        }
+        return $s;
+    }
+
+    public static function emitir(array $usuario)
+    {
+        $ahora = time();
+        $claims = [
+            'iss' => self::EMISOR,
+            'sub' => (string) $usuario['id'],
+            'iat' => $ahora,
+            'exp' => $ahora + 60 * (int) Config::get('JWT_TTL_MINUTES', 480),
+            'correo' => $usuario['correo'],
+            'nombre' => $usuario['nombre'],
+            'roles' => array_values($usuario['roles']),
+        ];
+        $cabecera = self::b64(json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
+        $cuerpo = self::b64(json_encode($claims, JSON_UNESCAPED_UNICODE));
+        $firma = self::b64(hash_hmac('sha256', "$cabecera.$cuerpo", self::secreto(), true));
+        return "$cabecera.$cuerpo.$firma";
+    }
+
+    /** @return array|null datos del usuario si el token es válido y no ha vencido */
+    public static function validar($token)
+    {
+        $partes = explode('.', (string) $token);
+        if (count($partes) !== 3) return null;
+        list($cabecera, $cuerpo, $firma) = $partes;
+        $h = json_decode((string) self::b64Decodificar($cabecera), true);
+        if (!is_array($h) || ($h['alg'] ?? '') !== 'HS256') return null; // nunca aceptar "none" ni otros algoritmos
+        $esperada = self::b64(hash_hmac('sha256', "$cabecera.$cuerpo", self::secreto(), true));
+        if (!hash_equals($esperada, $firma)) return null;
+        $c = json_decode((string) self::b64Decodificar($cuerpo), true);
+        if (!is_array($c) || ($c['iss'] ?? '') !== self::EMISOR) return null;
+        if (!isset($c['exp']) || $c['exp'] < time()) return null;
+        if (!isset($c['sub']) || !ctype_digit((string) $c['sub'])) return null;
+        return [
+            'id' => (int) $c['sub'],
+            'correo' => $c['correo'] ?? '',
+            'nombre' => $c['nombre'] ?? '',
+            'roles' => is_array($c['roles'] ?? null) ? $c['roles'] : [],
+        ];
+    }
+}
+`,Kpis_default=`<?php
+
+/**
+ * Indicadores del área de desarrollo (solo coordinador y administrador): cómo va todo, quién está libre u ocupado y dónde hay cuellos de botella.
+ * Son consultas agregadas (pocas y ligeras: el hosting se comparte con otras aplicaciones). Se calculan al pedirlos; el frontend no refresca antes de 60 s.
+ *
+ * Carga de una persona = RQs suyos en Asignado + En desarrollo (En Calidad espera al coordinador, no cuenta como carga).
+ *   0 → LIBRE · 1..LIMITE_CARGA → NORMAL · más de LIMITE_CARGA → SATURADO (cuello de botella).
+ */
+class Kpis
+{
+    const LIMITE_CARGA = 5;
+    const DIAS_SIN_MOVIMIENTO = 5;
+    const LIMITE_LISTAS = 30;
+
+    public static function resumen($p, $u)
+    {
+        Alertas::revisar(true);
+        $hoy = Util::hoy();
+        $manana = date('Y-m-d', strtotime($hoy . ' +1 day'));
+
+        // ---- por estado
+        $estados = Db::todas(
+            'SELECT e.id, e.codigo, e.nombre, e.color, e.es_final, COUNT(r.id) AS n
+             FROM estados e LEFT JOIN requerimientos r ON r.estado_actual_id = e.id AND r.eliminado_en IS NULL
+             GROUP BY e.id, e.codigo, e.nombre, e.color, e.es_final, e.orden ORDER BY e.orden'
+        );
+        $porEstado = [];
+        $activos = 0;
+        $terminados = 0;
+        $sinAsignar = 0;
+        foreach ($estados as $e) {
+            $n = (int) $e['n'];
+            $porEstado[] = ['codigo' => $e['codigo'], 'nombre' => $e['nombre'], 'color' => $e['color'], 'cantidad' => $n];
+            if (Util::bool($e['es_final'])) $terminados += $n;
+            else $activos += $n;
+            if ($e['codigo'] === 'PENDIENTE') $sinAsignar = $n;
+        }
+
+        // ---- plazos (solo RQs no terminados con fecha de fin)
+        $filasPlazo = Db::todas(
+            'SELECT r.id, r.codigo, r.titulo, r.fecha_fin, e.nombre AS estado, e.color AS estado_color
+             FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.es_final = 0 AND r.fecha_fin IS NOT NULL AND r.fecha_fin <= ?
+             ORDER BY r.fecha_fin ASC, r.id ASC LIMIT ' . (self::LIMITE_LISTAS * 2),
+            [$manana]
+        );
+        $sinMov = Db::todas(
+            'SELECT r.id, r.codigo, r.titulo, r.actualizado_en, e.nombre AS estado, e.color AS estado_color
+             FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.codigo IN (\\'ASIGNADO\\', \\'EN_DESARROLLO\\') AND r.actualizado_en < ?
+             ORDER BY r.actualizado_en ASC LIMIT ' . self::LIMITE_LISTAS,
+            [date('Y-m-d H:i:s', strtotime('-' . self::DIAS_SIN_MOVIMIENTO . ' days'))]
+        );
+
+        // responsables de los RQs que se listan (una sola consulta)
+        $ids = array_unique(array_merge(array_column($filasPlazo, 'id'), array_column($sinMov, 'id')));
+        $resp = [];
+        if ($ids) {
+            foreach (Db::todas('SELECT x.rq_id, u.id, u.nombre FROM rq_responsables x JOIN usuarios u ON u.id = x.usuario_id WHERE x.rq_id IN (' . Db::marcas($ids) . ')', array_values($ids)) as $f) {
+                $resp[(int) $f['rq_id']][] = ['usuarioId' => (int) $f['id'], 'nombre' => $f['nombre']];
+            }
+        }
+        $dto = function ($f, array $extra) use ($resp) {
+            return array_merge(['id' => (int) $f['id'], 'codigo' => $f['codigo'], 'titulo' => $f['titulo'], 'estado' => $f['estado'],
+                'estadoColor' => $f['estado_color'], 'responsables' => $resp[(int) $f['id']] ?? []], $extra);
+        };
+        $vencidos = [];
+        $porVencer = [];
+        foreach ($filasPlazo as $f) {
+            if ($f['fecha_fin'] < $hoy) {
+                $vencidos[] = $dto($f, ['fechaFin' => $f['fecha_fin'], 'diasVencido' => Util::dias($f['fecha_fin'], $hoy)]);
+            } else {
+                $porVencer[] = $dto($f, ['fechaFin' => $f['fecha_fin'], 'vencePronto' => $f['fecha_fin'] === $hoy ? 'hoy' : 'mañana']);
+            }
+        }
+        $totalVencidos = (int) Db::valor(
+            'SELECT COUNT(*) FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id
+             WHERE r.eliminado_en IS NULL AND e.es_final = 0 AND r.fecha_fin < ?', [$hoy]
+        );
+        $sinMovimiento = array_map(function ($f) use ($dto, $hoy) {
+            return $dto($f, ['diasSinMovimiento' => Util::dias(substr($f['actualizado_en'], 0, 10), $hoy)]);
+        }, $sinMov);
+
+        // ---- carga por persona: desarrolladores (aunque estén libres) y cualquiera con trabajo activo
+        $personas = Db::todas(
+            "SELECT u.id, u.nombre,
+                    MAX(ro.codigo = 'DESARROLLADOR') AS es_dev,
+                    SUM(e.codigo = 'ASIGNADO') AS asignados,
+                    SUM(e.codigo = 'EN_DESARROLLO') AS en_desarrollo,
+                    SUM(e.codigo = 'CALIDAD') AS en_calidad,
+                    SUM(e.es_final = 0 AND r.fecha_fin < ?) AS vencidos,
+                    MIN(CASE WHEN e.es_final = 0 THEN r.fecha_fin END) AS proximo_fin
+             FROM usuarios u
+             LEFT JOIN usuario_roles ur ON ur.usuario_id = u.id LEFT JOIN roles ro ON ro.id = ur.rol_id
+             LEFT JOIN rq_responsables x ON x.usuario_id = u.id
+             LEFT JOIN requerimientos r ON r.id = x.rq_id AND r.eliminado_en IS NULL
+             LEFT JOIN estados e ON e.id = r.estado_actual_id
+             WHERE u.activo = 1
+             GROUP BY u.id, u.nombre
+             HAVING es_dev = 1 OR SUM(e.codigo IN ('ASIGNADO', 'EN_DESARROLLO', 'CALIDAD')) > 0
+                 OR u.id IN (SELECT responsable_id FROM rq_fases WHERE estado IN ('ASIGNADO', 'EN_DESARROLLO') AND responsable_id IS NOT NULL)
+             ORDER BY u.nombre",
+            [$hoy]
+        );
+        // fases activas por persona (cada fase asignada cuenta como una unidad de trabajo) y soportes del mes
+        $fasesDe = [];
+        foreach (Db::todas(
+            "SELECT f.responsable_id, COUNT(*) AS n, SUM(f.fecha_fin < ?) AS vencidas, MIN(f.fecha_fin) AS proximo
+             FROM rq_fases f JOIN requerimientos r ON r.id = f.rq_id AND r.eliminado_en IS NULL
+             WHERE f.responsable_id IS NOT NULL AND f.estado IN ('ASIGNADO', 'EN_DESARROLLO') GROUP BY f.responsable_id", [$hoy]) as $a) {
+            $fasesDe[(int) $a['responsable_id']] = $a;
+        }
+        $soportesDe = [];
+        foreach (Db::todas(
+            'SELECT usuario_id, COUNT(*) AS n, SUM(cierre IS NULL) AS abiertos,
+                    SUM(cierre IS NULL AND TIMESTAMPDIFF(MINUTE, inicio, NOW(6)) >= ' . Soportes::ESTANCADO_MIN . ') AS estancados,
+                    COALESCE(SUM(COALESCE(minutos, LEAST(TIMESTAMPDIFF(MINUTE, inicio, NOW(6)), ' . Soportes::MINUTOS_POR_DEFECTO_MAX . '))), 0) AS minutos
+             FROM soportes WHERE inicio >= ? OR cierre IS NULL GROUP BY usuario_id', [date('Y-m-01 00:00:00')]) as $a) {
+            $soportesDe[(int) $a['usuario_id']] = $a;
+        }
+        $nombres = [];
+        foreach ($personas as $f) $nombres[(int) $f['id']] = true;
+        $faltan = array_diff(array_keys($fasesDe + $soportesDe), array_keys($nombres));
+        if ($faltan) {
+            foreach (Db::todas('SELECT id, nombre FROM usuarios WHERE activo = 1 AND id IN (' . Db::marcas($faltan) . ')', array_values($faltan)) as $x) {
+                $personas[] = ['id' => $x['id'], 'nombre' => $x['nombre'], 'asignados' => 0, 'en_desarrollo' => 0, 'en_calidad' => 0, 'vencidos' => 0, 'proximo_fin' => null];
+            }
+        }
+        $carga = [];
+        $minutosSoporte = 0;
+        $soportesMes = 0;
+        foreach ($personas as $f) {
+            $uid = (int) $f['id'];
+            $asig = (int) $f['asignados'];
+            $dev = (int) $f['en_desarrollo'];
+            $fa = $fasesDe[$uid] ?? null;
+            $so = $soportesDe[$uid] ?? null;
+            $activosPersona = $asig + $dev + ($fa ? (int) $fa['n'] : 0);
+            $proximo = $f['proximo_fin'];
+            if ($fa && $fa['proximo'] !== null && ($proximo === null || $fa['proximo'] < $proximo)) $proximo = $fa['proximo'];
+            $carga[] = [
+                'usuarioId' => $uid, 'nombre' => $f['nombre'],
+                'asignados' => $asig, 'enDesarrollo' => $dev, 'enCalidad' => (int) $f['en_calidad'],
+                'fasesActivas' => $fa ? (int) $fa['n'] : 0, 'activos' => $activosPersona,
+                'vencidos' => (int) $f['vencidos'] + ($fa ? (int) $fa['vencidas'] : 0), 'proximoFin' => $proximo,
+                'soportesMes' => $so ? (int) $so['n'] : 0, 'soporteEnCurso' => $so ? (int) $so['abiertos'] : 0, 'soportesEstancados' => $so ? (int) $so['estancados'] : 0, 'minutosSoporteMes' => $so ? (int) $so['minutos'] : 0,
+                'nivel' => self::nivel($activosPersona),
+            ];
+            if ($so) { $soportesMes += (int) $so['n']; $minutosSoporte += (int) $so['minutos']; }
+        }
+        usort($carga, function ($a, $b) {
+            return $b['activos'] <=> $a['activos'] ?: strcmp($a['nombre'], $b['nombre']);
+        });
+
+        // ---- tiempo de entrega: de la fecha de registro a la confirmación, de lo terminado en los últimos 90 días
+        $entrega = Db::una(
+            'SELECT COUNT(*) AS n, AVG(DATEDIFF(terminado_en, creado_en)) AS dias FROM requerimientos
+             WHERE eliminado_en IS NULL AND terminado_en IS NOT NULL AND terminado_en >= ?',
+            [date('Y-m-d H:i:s', strtotime('-90 days'))]
+        );
+        $terminadosMes = (int) Db::valor(
+            'SELECT COUNT(*) FROM requerimientos WHERE eliminado_en IS NULL AND terminado_en >= ?', [date('Y-m-01 00:00:00')]
+        );
+
+        $estancados = array_map(function ($s) {
+            return ['id' => (int) $s['id'], 'usuarioId' => (int) $s['usuario_id'], 'usuario' => $s['nombre'], 'titulo' => $s['titulo'],
+                'minutos' => (int) $s['minutos'], 'critico' => (int) $s['minutos'] >= Soportes::CRITICO_MIN];
+        }, Db::todas(
+            'SELECT s.id, s.usuario_id, s.titulo, u.nombre, TIMESTAMPDIFF(MINUTE, s.inicio, NOW(6)) AS minutos
+             FROM soportes s JOIN usuarios u ON u.id = s.usuario_id
+             WHERE s.cierre IS NULL AND s.inicio <= NOW(6) - INTERVAL ' . Soportes::ESTANCADO_MIN . ' MINUTE ORDER BY s.inicio ASC LIMIT 20'
+        ));
+        $saturados = array_values(array_filter($carga, function ($c) { return $c['nivel'] === 'SATURADO'; }));
+        Http::json([
+            'generadoEn' => gmdate('Y-m-d\\TH:i:s\\Z'),
+            'limiteCarga' => self::LIMITE_CARGA,
+            'totales' => [
+                'activos' => $activos, 'terminados' => $terminados, 'sinAsignar' => $sinAsignar,
+                'vencidos' => $totalVencidos, 'porVencer' => count($porVencer), 'terminadosMes' => $terminadosMes,
+                'tiempoMedioEntregaDias' => ($entrega && (int) $entrega['n'] > 0) ? round((float) $entrega['dias'], 1) : null,
+                'terminadosEnMuestra' => $entrega ? (int) $entrega['n'] : 0,
+                'libres' => count(array_filter($carga, function ($c) { return $c['nivel'] === 'LIBRE'; })),
+                'saturados' => count($saturados),
+                'soportesMes' => $soportesMes, 'minutosSoporteMes' => $minutosSoporte, 'soportesEstancados' => count($estancados),
+            ],
+            'porEstado' => $porEstado,
+            'carga' => $carga,
+            'cuellosDeBotella' => ['personasSaturadas' => $saturados, 'sinMovimiento' => $sinMovimiento, 'diasSinMovimiento' => self::DIAS_SIN_MOVIMIENTO, 'soportesEstancados' => $estancados],
+            'vencidos' => array_slice($vencidos, 0, self::LIMITE_LISTAS),
+            'porVencer' => array_slice($porVencer, 0, self::LIMITE_LISTAS),
+        ]);
+    }
+
+    public static function nivel($activos)
+    {
+        if ($activos <= 0) return 'LIBRE';
+        return $activos > self::LIMITE_CARGA ? 'SATURADO' : 'NORMAL';
+    }
+}
+`,Microsoft_default=`<?php
+
+/**
+ * Valida el id_token de Microsoft Entra ID: firma RS256 por JWKS, emisor del tenant, audiencia = client id y vigencia.
+ * Si AZURE_TENANT_ID / AZURE_CLIENT_ID no están definidos, el login Microsoft queda deshabilitado.
+ */
+class Microsoft
+{
+    /** Solo para pruebas: JWKS inyectado ({"keys":[...]}) en lugar de descargarlo. */
+    public static $jwksPrueba = null;
+
+    public static function habilitado()
+    {
+        return (string) Config::get('AZURE_TENANT_ID', '') !== '' && (string) Config::get('AZURE_CLIENT_ID', '') !== '';
+    }
+
+    /** @return array {oid, correo, nombre} */
+    public static function validar($idToken)
+    {
+        if (!self::habilitado()) {
+            throw new NegocioException(503, 'MICROSOFT_NO_CONFIGURADO', 'El login con Microsoft aún no está configurado en este entorno');
+        }
+        $invalido = function () { return new NegocioException(401, 'TOKEN_INVALIDO', 'Token de Microsoft inválido'); };
+
+        $partes = explode('.', (string) $idToken);
+        if (count($partes) !== 3) throw $invalido();
+        $cab = json_decode((string) Jwt::b64Decodificar($partes[0]), true);
+        $pay = json_decode((string) Jwt::b64Decodificar($partes[1]), true);
+        $firma = Jwt::b64Decodificar($partes[2]);
+        if (!is_array($cab) || !is_array($pay) || $firma === false) throw $invalido();
+        if (($cab['alg'] ?? '') !== 'RS256' || empty($cab['kid'])) throw $invalido(); // solo RS256, nunca "none"
+
+        $clave = self::buscarClave($cab['kid']);
+        if ($clave === null) throw $invalido();
+        $pem = self::pem($clave['n'] ?? '', $clave['e'] ?? '');
+        if ($pem === null || openssl_verify($partes[0] . '.' . $partes[1], $firma, $pem, OPENSSL_ALGO_SHA256) !== 1) throw $invalido();
+
+        $tenant = (string) Config::get('AZURE_TENANT_ID');
+        $cliente = (string) Config::get('AZURE_CLIENT_ID');
+        $ahora = time();
+        if (($pay['iss'] ?? '') !== "https://login.microsoftonline.com/$tenant/v2.0") throw $invalido();
+        $aud = $pay['aud'] ?? null;
+        if (!($aud === $cliente || (is_array($aud) && in_array($cliente, $aud, true)))) throw $invalido();
+        if (!isset($pay['exp']) || $pay['exp'] < $ahora - 60) throw $invalido();
+        if (isset($pay['nbf']) && $pay['nbf'] > $ahora + 60) throw $invalido();
+
+        $correo = null;
+        foreach (['preferred_username', 'email', 'upn'] as $c) {
+            if (!empty($pay[$c])) { $correo = $pay[$c]; break; }
+        }
+        if ($correo === null) throw new NegocioException(401, 'TOKEN_INVALIDO', 'El token no incluye correo');
+        return [
+            'oid' => $pay['oid'] ?? null,
+            'correo' => mb_strtolower($correo),
+            'nombre' => !empty($pay['name']) ? $pay['name'] : $correo,
+        ];
+    }
+
+    private static function buscarClave($kid)
+    {
+        foreach ([false, true] as $forzar) { // si la clave no está, se vuelve a descargar una vez (rotación de claves)
+            $jwks = self::jwks($forzar);
+            foreach ($jwks['keys'] ?? [] as $k) {
+                if (($k['kid'] ?? null) === $kid && ($k['kty'] ?? '') === 'RSA') return $k;
+            }
+            if (self::$jwksPrueba !== null) break;
+        }
+        return null;
+    }
+
+    private static function jwks($forzar)
+    {
+        if (self::$jwksPrueba !== null) return self::$jwksPrueba;
+        $tenant = (string) Config::get('AZURE_TENANT_ID');
+        $cache = sys_get_temp_dir() . '/mintaka_jwks_' . md5($tenant) . '.json';
+        if (!$forzar && is_file($cache) && filemtime($cache) > time() - 3600) {
+            $d = json_decode((string) file_get_contents($cache), true);
+            if (is_array($d)) return $d;
+        }
+        $url = "https://login.microsoftonline.com/$tenant/discovery/v2.0/keys";
+        $cuerpo = null;
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_SSL_VERIFYPEER => true]);
+            $cuerpo = curl_exec($ch);
+            curl_close($ch);
+        } else {
+            $cuerpo = @file_get_contents($url);
+        }
+        $d = json_decode((string) $cuerpo, true);
+        if (!is_array($d) || empty($d['keys'])) {
+            throw new NegocioException(503, 'MICROSOFT_NO_DISPONIBLE', 'No se pudo contactar con Microsoft para validar la sesión');
+        }
+        @file_put_contents($cache, json_encode($d));
+        return $d;
+    }
+
+    /** Clave pública RSA (n, e en base64url) → PEM, codificando la estructura ASN.1 a mano. */
+    public static function pem($n, $e)
+    {
+        $nb = Jwt::b64Decodificar($n);
+        $eb = Jwt::b64Decodificar($e);
+        if ($nb === false || $eb === false || $nb === '' || $eb === '') return null;
+        $entero = function ($b) {
+            if (ord($b[0]) > 0x7f) $b = "\\x00" . $b;
+            return "\\x02" . self::longitud(strlen($b)) . $b;
+        };
+        $rsa = "\\x30" . self::longitud(strlen($entero($nb) . $entero($eb))) . $entero($nb) . $entero($eb);
+        $algoritmo = "\\x30\\x0d\\x06\\x09\\x2a\\x86\\x48\\x86\\xf7\\x0d\\x01\\x01\\x01\\x05\\x00";
+        $bits = "\\x03" . self::longitud(strlen($rsa) + 1) . "\\x00" . $rsa;
+        $der = "\\x30" . self::longitud(strlen($algoritmo . $bits)) . $algoritmo . $bits;
+        return "-----BEGIN PUBLIC KEY-----\\n" . chunk_split(base64_encode($der), 64, "\\n") . "-----END PUBLIC KEY-----\\n";
+    }
+
+    private static function longitud($n)
+    {
+        if ($n < 128) return chr($n);
+        $b = ltrim(pack('N', $n), "\\x00");
+        return chr(0x80 | strlen($b)) . $b;
+    }
+}
+`,NegocioException_default=`<?php
+
+/** Error de regla de negocio con código estable para que el frontend pueda reaccionar. */
+class NegocioException extends Exception
+{
+    public $status;
+    public $codigo;
+    public $campos;
+
+    public function __construct($status, $codigo, $mensaje, $campos = null)
+    {
+        parent::__construct($mensaje);
+        $this->status = $status;
+        $this->codigo = $codigo;
+        $this->campos = $campos;
+    }
+
+    public static function noEncontrado($que, $id)
+    {
+        return new self(404, 'NO_ENCONTRADO', $que . ' no encontrado: ' . $id);
+    }
+
+    public static function invalido($codigo, $mensaje)
+    {
+        return new self(422, $codigo, $mensaje);
+    }
+
+    public static function conflicto($codigo, $mensaje)
+    {
+        return new self(409, $codigo, $mensaje);
+    }
+
+    public static function prohibido($mensaje)
+    {
+        return new self(403, 'PROHIBIDO', $mensaje);
+    }
+
+    /** Errores de validación de campos del cuerpo (equivale a @Valid en el backend Java). */
+    public static function validacion(array $campos)
+    {
+        return new self(400, 'VALIDACION', 'Datos inválidos', $campos);
+    }
+}
+`,Notificaciones_default=`<?php
+
+/**
+ * Campana (notificaciones), actividad global y "tiempo real".
+ * El tiempo real es por consultas periódicas (el navegador pregunta cada pocos segundos qué hay nuevo), porque un hosting PHP
+ * no mantiene conexiones abiertas. Los eventos se derivan de las tablas actividad y notificaciones, así que no hace falta
+ * ningún servicio adicional.
+ */
+class Notificaciones
+{
+    private static function limite($defecto)
+    {
+        return min(max((int) Http::consulta('limite', $defecto), 1), 100);
+    }
+
+    /** Todo lo que pasa en la plataforma (incluidos tus propios cambios), del más reciente al más antiguo. */
+    public static function actividad($p, $u)
+    {
+        $filas = Db::todas('SELECT id, rq_id, tipo, mensaje, creado_en FROM actividad ORDER BY creado_en DESC, id DESC LIMIT ' . self::limite(40));
+        Http::json(array_map(function ($a) {
+            return ['id' => (int) $a['id'], 'rqId' => $a['rq_id'] === null ? null : (int) $a['rq_id'], 'tipo' => $a['tipo'],
+                'mensaje' => $a['mensaje'], 'creadoEn' => Util::iso($a['creado_en'])];
+        }, $filas));
+    }
+
+    public static function listar($p, $u)
+    {
+        $filas = Db::todas('SELECT * FROM notificaciones WHERE usuario_id = ? ORDER BY creado_en DESC, id DESC LIMIT ' . self::limite(30), [$u['id']]);
+        Http::json(array_map(function ($n) {
+            return ['id' => (int) $n['id'], 'rqId' => $n['rq_id'] === null ? null : (int) $n['rq_id'], 'tipo' => $n['tipo'],
+                'mensaje' => $n['mensaje'], 'leida' => Util::bool($n['leida']), 'creadoEn' => Util::iso($n['creado_en'])];
+        }, $filas));
+    }
+
+    public static function noLeidas($p, $u)
+    {
+        Http::json(['cantidad' => (int) Db::valor('SELECT COUNT(*) FROM notificaciones WHERE usuario_id = ? AND leida = 0', [$u['id']])]);
+    }
+
+    public static function leida($p, $u)
+    {
+        Db::ejecutar('UPDATE notificaciones SET leida = 1 WHERE id = ? AND usuario_id = ?', [(int) $p['id'], $u['id']]);
+        Http::sinContenido();
+    }
+
+    public static function leerTodas($p, $u)
+    {
+        Db::ejecutar('UPDATE notificaciones SET leida = 1 WHERE usuario_id = ? AND leida = 0', [$u['id']]);
+        Http::sinContenido();
+    }
+
+    /**
+     * Qué pasó desde la última consulta. Sin parámetros devuelve solo los marcadores actuales (primera consulta).
+     * ?actividad=<último id de actividad visto>&notificacion=<último id de notificación visto>
+     */
+    public static function eventosDesde($p, $u)
+    {
+        Alertas::revisar(); // alertas de plazo y de soportes estancados: sin tareas programadas, se revisan al consultar (con freno)
+        $tope = 200;
+        $maxActividad = (int) Db::valor('SELECT COALESCE(MAX(id), 0) FROM actividad');
+        $maxNotif = (int) Db::valor('SELECT COALESCE(MAX(id), 0) FROM notificaciones WHERE usuario_id = ?', [$u['id']]);
+        $desdeA = Http::consulta('actividad');
+        $desdeN = Http::consulta('notificacion');
+        if ($desdeA === null || $desdeN === null || !ctype_digit((string) $desdeA) || !ctype_digit((string) $desdeN)) {
+            Http::json(['actividad' => $maxActividad, 'notificacion' => $maxNotif, 'cambios' => [], 'notificaciones' => [], 'exceso' => false]);
+        }
+
+        $cambios = Db::todas(
+            "SELECT x.id, x.tipo, x.rq_id, r.codigo, x.actor_id, a.nombre AS actor, x.mensaje
+             FROM actividad x LEFT JOIN requerimientos r ON r.id = x.rq_id LEFT JOIN usuarios a ON a.id = x.actor_id
+             WHERE x.id > ? ORDER BY x.id ASC LIMIT $tope",
+            [(int) $desdeA]
+        );
+        $notifs = Db::todas(
+            "SELECT x.id, x.tipo, x.rq_id, r.codigo, x.actor_id, a.nombre AS actor, x.mensaje
+             FROM notificaciones x LEFT JOIN requerimientos r ON r.id = x.rq_id LEFT JOIN usuarios a ON a.id = x.actor_id
+             WHERE x.usuario_id = ? AND x.id > ? ORDER BY x.id ASC LIMIT $tope",
+            [$u['id'], (int) $desdeN]
+        );
+
+        $evento = function ($f) {
+            return ['tipo' => $f['tipo'], 'rqId' => $f['rq_id'] === null ? null : (int) $f['rq_id'], 'codigo' => $f['codigo'],
+                'actorId' => $f['actor_id'] === null ? null : (int) $f['actor_id'], 'actor' => $f['actor'] ?? '?', 'mensaje' => $f['mensaje']];
+        };
+        $ultimaA = $cambios ? (int) end($cambios)['id'] : (int) $desdeA;
+        $ultimaN = $notifs ? (int) end($notifs)['id'] : (int) $desdeN;
+        Http::json([
+            'actividad' => $ultimaA,
+            'notificacion' => $ultimaN,
+            'cambios' => array_map($evento, $cambios),
+            'notificaciones' => array_map($evento, $notifs),
+            'exceso' => count($cambios) >= $tope || count($notifs) >= $tope,
+        ]);
+    }
+}
+`,Notificador_default=`<?php
+
+/**
+ * Punto único para avisar de cambios en un RQ: registra la actividad y guarda la notificación de los involucrados
+ * (si corresponde). Los navegadores se enteran consultando /api/eventos/desde (ver Eventos).
+ * Debe llamarse DENTRO de la transacción del cambio.
+ */
+class Notificador
+{
+    /**
+     * @param array $rq         {id, codigo, creado_por}
+     * @param bool  $persistente true = además deja una notificación en la campana de los involucrados
+     *                          (responsables + creador, menos quien hizo el cambio)
+     * @param array $extra      destinatarios adicionales (ej. el recién asignado como responsable)
+     */
+    public static function cambio(array $rq, $tipo, $mensaje, array $actor, $persistente, array $extra = [])
+    {
+        $destinatarios = [];
+        if ($persistente) {
+            foreach (Db::todas('SELECT usuario_id FROM rq_responsables WHERE rq_id = ?', [$rq['id']]) as $r) {
+                $destinatarios[(int) $r['usuario_id']] = true;
+            }
+            $destinatarios[(int) $rq['creado_por']] = true;
+            foreach ($extra as $e) $destinatarios[(int) $e] = true;
+            unset($destinatarios[(int) $actor['id']]);
+        }
+        self::emitir($rq, $tipo, $mensaje, $actor, array_keys($destinatarios), $persistente);
+    }
+
+    /** Avisa EXACTAMENTE a estos usuarios (ej. los administradores ante una solicitud de eliminación). */
+    public static function avisar(array $rq, $tipo, $mensaje, array $actor, array $destinatarios)
+    {
+        $ids = [];
+        foreach ($destinatarios as $d) $ids[(int) $d] = true;
+        unset($ids[(int) $actor['id']]);
+        self::emitir($rq, $tipo, $mensaje, $actor, array_keys($ids), true);
+    }
+
+    private static function emitir(array $rq, $tipo, $mensaje, array $actor, array $destinatarios, $persistir)
+    {
+        $texto = Util::recortar($mensaje, 400);
+        Db::ejecutar('INSERT INTO actividad (rq_id, tipo, mensaje, actor_id) VALUES (?, ?, ?, ?)', [$rq['id'], $tipo, $texto, $actor['id']]);
+        if ($persistir) {
+            foreach ($destinatarios as $uid) {
+                Db::ejecutar('INSERT INTO notificaciones (usuario_id, rq_id, tipo, mensaje, actor_id) VALUES (?, ?, ?, ?, ?)',
+                    [$uid, $rq['id'], $tipo, $texto, $actor['id']]);
+            }
+        }
+    }
+}
+`,Paginas_default=`<?php
+
+/** Páginas de documentación estilo Notion: notas de un RQ, privadas (solo su dueño) o compartidas con todo el equipo. */
+class Paginas
+{
+    const LARGO_EXTRACTO = 240;
+    private static $AMBITOS = ['RQ', 'PRIVADA', 'COMPARTIDA'];
+
+    // ------------------------------------------------------------------ lectura
+
+    /** ?ambito=RQ&rqId=… | ?ambito=PRIVADA | ?ambito=COMPARTIDA | ?q=texto (busca en todo lo visible) */
+    public static function listar($p, $u)
+    {
+        $ambito = Http::consulta('ambito');
+        $rqId = Http::consulta('rqId');
+        $q = Http::consulta('q');
+        if ($q !== null && trim($q) !== '') {
+            $like = Util::like($q);
+            $filas = Db::todas(
+                "SELECT * FROM paginas p WHERE p.eliminado_en IS NULL
+                   AND (LOWER(p.titulo) LIKE ? " . Rqs::ESC . " OR LOWER(COALESCE(p.resumen_texto, '')) LIKE ? " . Rqs::ESC . ")
+                   AND (p.ambito = 'COMPARTIDA'
+                        OR (p.ambito = 'PRIVADA' AND p.propietario_id = ?)
+                        OR (p.ambito = 'RQ' AND p.rq_id IN (SELECT r.id FROM requerimientos r WHERE r.eliminado_en IS NULL)))
+                 ORDER BY p.actualizado_en DESC LIMIT 100",
+                [$like, $like, $u['id']]
+            );
+        } elseif ($ambito === 'RQ') {
+            if ($rqId === null || !ctype_digit($rqId)) {
+                $filas = Db::todas(
+                    "SELECT * FROM paginas p WHERE p.eliminado_en IS NULL AND p.ambito = 'RQ'
+                       AND p.rq_id IN (SELECT r.id FROM requerimientos r WHERE r.eliminado_en IS NULL)
+                     ORDER BY p.actualizado_en DESC LIMIT 100"
+                ); // todas las notas de RQs (más recientes)
+            } else {
+                Rqs::cargar((int) $rqId);
+                $filas = Db::todas('SELECT * FROM paginas WHERE rq_id = ? AND eliminado_en IS NULL ORDER BY actualizado_en DESC', [(int) $rqId]);
+            }
+        } elseif ($ambito === 'PRIVADA') {
+            $filas = Db::todas("SELECT * FROM paginas WHERE ambito = 'PRIVADA' AND propietario_id = ? AND eliminado_en IS NULL ORDER BY actualizado_en DESC", [$u['id']]);
+        } elseif ($ambito === 'COMPARTIDA') {
+            $filas = Db::todas("SELECT * FROM paginas WHERE ambito = 'COMPARTIDA' AND eliminado_en IS NULL ORDER BY actualizado_en DESC");
+        } else {
+            throw NegocioException::invalido('AMBITO_REQUERIDO', 'Indica el ámbito o un texto de búsqueda');
+        }
+        Http::json(self::resumenes($filas));
+    }
+
+    public static function detalle($p, $u)
+    {
+        $pag = self::visible((int) $p['id'], $u);
+        Http::json(self::armarDetalle($pag, self::puedeEditar($pag, $u)));
+    }
+
+    // ---------------------------------------------------------------- escritura
+
+    public static function crear($p, $u)
+    {
+        $b = Http::cuerpo();
+        $ambito = $b->ambito ?? null;
+        if (!is_string($ambito) || !in_array($ambito, self::$AMBITOS, true)) throw NegocioException::invalido('AMBITO_REQUERIDO', 'Indica el ámbito de la página');
+        $rqId = isset($b->rqId) ? (int) $b->rqId : null;
+        $rq = null;
+        if ($ambito === 'RQ') {
+            if ($rqId === null) throw NegocioException::invalido('RQ_REQUERIDO', 'Una nota de RQ necesita el RQ');
+            $rq = Rqs::cargar($rqId);
+        } elseif ($rqId !== null) {
+            throw NegocioException::invalido('RQ_NO_PERMITIDO', 'Solo las páginas de ámbito RQ se vinculan a un requerimiento');
+        }
+        $contenido = $b->contenido ?? null;
+        $id = Db::transaccion(function () use ($b, $u, $ambito, $rqId, $rq, $contenido) {
+            $titulo = self::tituloLimpio($b->titulo ?? null);
+            $id = Db::insertar(
+                'INSERT INTO paginas (rq_id, ambito, titulo, icono, contenido, resumen_texto, propietario_id, actualizado_por, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
+                [$rqId, $ambito, $titulo, self::iconoLimpio($b->icono ?? null), self::json($contenido),
+                    TextoPlano::extracto($contenido, self::LARGO_EXTRACTO), $u['id'], $u['id']]
+            );
+            if ($rq !== null) Notificador::cambio($rq, 'NOTA', $u['nombre'] . ' creó la nota «' . $titulo . '» en ' . $rq['codigo'], $u, false);
+            return $id;
+        });
+        Http::json(self::armarDetalle(Db::una('SELECT * FROM paginas WHERE id = ?', [$id]), true), 201);
+    }
+
+    public static function actualizar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        Db::transaccion(function () use ($id, $b, $u) {
+            Db::una('SELECT id FROM paginas WHERE id = ? FOR UPDATE', [$id]);
+            $pag = self::visible($id, $u);
+            if (!self::puedeEditar($pag, $u)) throw NegocioException::prohibido('No puedes editar esta página');
+            if (isset($b->version) && (int) $b->version !== (int) $pag['version']) {
+                throw NegocioException::conflicto('CONFLICTO_VERSION', 'Alguien más modificó esta página. Recarga e inténtalo de nuevo.');
+            }
+            $titulo = isset($b->titulo) ? self::tituloLimpio($b->titulo) : $pag['titulo'];
+            $icono = self::iconoLimpio($b->icono ?? null);
+            $contenido = $pag['contenido'];
+            $resumen = $pag['resumen_texto'];
+            if (isset($b->contenido)) {
+                $contenido = self::json($b->contenido);
+                $resumen = TextoPlano::extracto($b->contenido, self::LARGO_EXTRACTO);
+            }
+            Db::ejecutar('UPDATE paginas SET titulo = ?, icono = ?, contenido = ?, resumen_texto = ?, actualizado_por = ?, version = version + 1, actualizado_en = NOW(6) WHERE id = ?',
+                [$titulo, $icono, $contenido, $resumen, $u['id'], $id]);
+        });
+        Http::json(self::armarDetalle(Db::una('SELECT * FROM paginas WHERE id = ?', [$id]), true));
+    }
+
+    /** Borrado lógico. Autor o ADMIN (las privadas, solo su dueño). */
+    public static function eliminar($p, $u)
+    {
+        $id = (int) $p['id'];
+        Db::transaccion(function () use ($id, $u) {
+            $pag = self::visible($id, $u);
+            $esDueno = (int) $pag['propietario_id'] === (int) $u['id'];
+            if (!$esDueno && !(Auth::esAdmin($u) && $pag['ambito'] !== 'PRIVADA')) {
+                throw NegocioException::prohibido('Solo el autor o un administrador puede eliminar la página');
+            }
+            Db::ejecutar('UPDATE paginas SET eliminado_en = NOW(6) WHERE id = ?', [$id]);
+            if ($pag['ambito'] === 'RQ') {
+                $rq = Rqs::activo((int) $pag['rq_id']);
+                if ($rq) Notificador::cambio($rq, 'NOTA', $u['nombre'] . ' eliminó la nota «' . $pag['titulo'] . '» de ' . $rq['codigo'], $u, false);
+            }
+        });
+        Http::sinContenido();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static function json($contenido)
+    {
+        return $contenido === null ? null : json_encode($contenido, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** Carga la página aplicando la visibilidad; si no la puede ver responde "no encontrada" (no revela que existe). */
+    private static function visible($id, array $u)
+    {
+        $pag = Db::una('SELECT * FROM paginas WHERE id = ? AND eliminado_en IS NULL', [$id]);
+        if (!$pag) throw NegocioException::noEncontrado('Página', $id);
+        $ok = false;
+        if ($pag['ambito'] === 'COMPARTIDA') $ok = true;
+        elseif ($pag['ambito'] === 'PRIVADA') $ok = (int) $pag['propietario_id'] === (int) $u['id'];
+        elseif ($pag['ambito'] === 'RQ') $ok = Rqs::activo((int) $pag['rq_id']) !== null;
+        if (!$ok) throw NegocioException::noEncontrado('Página', $id);
+        return $pag;
+    }
+
+    private static function puedeEditar(array $pag, array $u)
+    {
+        return $pag['ambito'] === 'PRIVADA' ? (int) $pag['propietario_id'] === (int) $u['id'] : count($u['roles']) > 0;
+    }
+
+    private static function tituloLimpio($t)
+    {
+        $limpio = $t === null ? '' : trim((string) $t);
+        if ($limpio === '') return 'Sin título';
+        return mb_strlen($limpio) > 200 ? mb_substr($limpio, 0, 200) : $limpio;
+    }
+
+    /** Icono Material ("mi:clave[:#color]") o, por compatibilidad con páginas antiguas, un emoji corto. Otra cosa se descarta. */
+    private static function iconoLimpio($i)
+    {
+        if ($i === null || !is_string($i) || trim($i) === '') return null;
+        $limpio = trim($i);
+        if (preg_match('/^mi:[a-z0-9-]{1,30}(:#[0-9A-Fa-f]{6})?$/', $limpio)) return $limpio;
+        $emoji = strpos($limpio, 'mi:') !== 0 && mb_strlen($limpio) <= 4;
+        return $emoji ? $limpio : null;
+    }
+
+    private static function resumenes(array $filas)
+    {
+        if (!$filas) return [];
+        $rqIds = array_values(array_unique(array_filter(array_map(function ($f) { return $f['rq_id'] === null ? null : (int) $f['rq_id']; }, $filas))));
+        $codigos = [];
+        if ($rqIds) foreach (Db::todas('SELECT id, codigo FROM requerimientos WHERE id IN (' . Db::marcas($rqIds) . ')', $rqIds) as $r) $codigos[(int) $r['id']] = $r['codigo'];
+        $uids = array_values(array_unique(array_map('intval', array_column($filas, 'propietario_id'))));
+        $autores = [];
+        foreach (Db::todas('SELECT id, nombre FROM usuarios WHERE id IN (' . Db::marcas($uids) . ')', $uids) as $r) $autores[(int) $r['id']] = $r['nombre'];
+
+        $res = [];
+        foreach ($filas as $f) {
+            $res[] = [
+                'id' => (int) $f['id'], 'titulo' => $f['titulo'], 'icono' => $f['icono'], 'ambito' => $f['ambito'],
+                'rqId' => $f['rq_id'] === null ? null : (int) $f['rq_id'],
+                'rqCodigo' => $f['rq_id'] === null ? null : ($codigos[(int) $f['rq_id']] ?? null),
+                'extracto' => $f['resumen_texto'],
+                'autor' => $autores[(int) $f['propietario_id']] ?? '?', 'autorId' => (int) $f['propietario_id'],
+                'actualizadoEn' => Util::iso($f['actualizado_en']),
+            ];
+        }
+        return $res;
+    }
+
+    private static function armarDetalle(array $pag, $puedeEditar)
+    {
+        return [
+            'pagina' => self::resumenes([$pag])[0],
+            'contenido' => $pag['contenido'] !== null ? json_decode($pag['contenido']) : null,
+            'version' => (int) $pag['version'],
+            'puedeEditar' => (bool) $puedeEditar,
+        ];
+    }
+}
+`,Permisos_default=`<?php
+
+/**
+ * Quién puede hacer qué con un RQ. Una sola fuente de verdad (el frontend tiene su espejo en ui/permisos.ts).
+ *
+ *  - ADMIN / COORDINADOR ("gestores"): ven y atienden todos los RQs; solo ellos asignan responsables y fijan las fechas de inicio y fin.
+ *  - ANALISTA y COMERCIAL ("autores"): suben RQs y pueden editar los SUYOS mientras estén en el estado inicial (Pendiente); después, solo ver y comentar.
+ *    El comercial es quien manda hacer los RQs: mismos permisos que el analista, no asigna.
+ *  - DESARROLLADOR: ve todos los RQs, pero solo "atiende" (estado, checklist) y edita los que tiene asignados.
+ *  - Comentar y las notas/documentos están abiertos a todos los roles.
+ * Una persona puede tener varios roles: los permisos se suman.
+ */
+class Permisos
+{
+    public static function tiene(array $u, array $roles)
+    {
+        return count(array_intersect($roles, $u['roles'])) > 0;
+    }
+
+    /** Analista o comercial: suben RQs y editan los suyos mientras están Pendientes. */
+    public static function autor(array $u)
+    {
+        return self::tiene($u, ['ANALISTA', 'COMERCIAL']);
+    }
+
+    /**
+     * Adjuntar archivos a un RQ: coordinador, administrador y desarrolladores. Los analistas y el comercial NO: documentan el
+     * requerimiento en la propia plataforma (Especificación y Notas del RQ, estilo Notion), sin depender de PDF ni Excel.
+     */
+    public static function puedeAdjuntar(array $u)
+    {
+        return self::tiene($u, ['ADMIN', 'COORDINADOR', 'DESARROLLADOR']);
+    }
+
+    /** Fijar o cambiar la fecha de inicio y de fin: solo el coordinador (que las acuerda con el desarrollador) y el administrador. */
+    public static function puedeFechar(array $u)
+    {
+        return self::gestor($u);
+    }
+
+    /** Administrador o coordinador: gestionan todo. */
+    public static function gestor(array $u)
+    {
+        return self::tiene($u, ['ADMIN', 'COORDINADOR']);
+    }
+
+    public static function esResponsable($rqId, array $u)
+    {
+        return Db::una('SELECT 1 FROM rq_responsables WHERE rq_id = ? AND usuario_id = ? LIMIT 1', [$rqId, $u['id']]) !== null;
+    }
+
+    /** Editar los datos del RQ, su especificación, portada, imágenes y adjuntos. $rq = fila de Rqs::SELECT. */
+    public static function puedeEditar(array $rq, array $u)
+    {
+        if (self::gestor($u)) return true;
+        if (self::autor($u) && (int) $rq['creado_por'] === (int) $u['id'] && Util::bool($rq['e_es_inicial'])) return true;
+        return self::tiene($u, ['DESARROLLADOR']) && self::esResponsable($rq['id'], $u);
+    }
+
+    public static function exigirEditar(array $rq, array $u)
+    {
+        if (self::puedeEditar($rq, $u)) return;
+        if (self::autor($u) && (int) $rq['creado_por'] === (int) $u['id']) {
+            throw NegocioException::prohibido('Solo puedes editar tus RQs mientras estén en estado ' . self::nombreEstadoInicial() . '. Después, coméntalos.');
+        }
+        if (self::autor($u)) throw NegocioException::prohibido('Solo puedes editar los RQs que tú subiste');
+        if (self::tiene($u, ['DESARROLLADOR'])) throw NegocioException::prohibido('Este RQ no está asignado a ti');
+        throw NegocioException::prohibido('No tienes permiso para modificar este RQ');
+    }
+
+    /** Atender el RQ: cambiar su estado y llevar su checklist. */
+    public static function puedeAtender(array $rq, array $u)
+    {
+        return self::gestor($u) || (self::tiene($u, ['DESARROLLADOR']) && self::esResponsable($rq['id'], $u));
+    }
+
+    public static function exigirAtender(array $rq, array $u)
+    {
+        if (self::puedeAtender($rq, $u)) return;
+        if (self::tiene($u, ['DESARROLLADOR'])) throw NegocioException::prohibido('Este RQ no está asignado a ti: solo el coordinador o los desarrolladores asignados pueden atenderlo');
+        throw NegocioException::prohibido('Solo el coordinador y los desarrolladores asignados atienden los RQs');
+    }
+
+    private static function nombreEstadoInicial()
+    {
+        return Flujo::estadoInicial()['nombre'];
+    }
+}
+`,Presencia_default=`<?php
+
+/**
+ * Presencia: quién está en la plataforma, en qué pantalla, y dónde tiene el cursor en el Kanban.
+ *
+ * Un hosting PHP no sostiene conexiones permanentes (WebSockets), así que cada navegador envía su estado y recibe el de los demás
+ * en la misma petición, cada ~1-8 s según haya o no más gente en su pantalla.
+ *
+ * El estado vive en la tabla \`presencia\` (una fila por persona, se crea sola la primera vez). Antes era un archivo en la carpeta
+ * temporal, pero un App Service con más de una instancia (o un /tmp que no se comparte entre procesos) hace que cada persona
+ * escriba en un sitio distinto y nadie vea a nadie. La base de datos la ven todas las instancias. Con PRESENCIA=false se apaga.
+ */
+class Presencia
+{
+    const TTL = 20;      // segundos que cuenta una presencia sin renovarse
+    const BORRAR = 300;  // segundos tras los que se elimina la fila
+    const MAX = 60;
+    private static $VISTAS = ['rqs:tabla', 'rqs:kanban', 'rqs:calendario', 'rqs:cronograma', 'docs', 'admin', 'otra'];
+
+    private static function numero($v)
+    {
+        return (is_int($v) || is_float($v)) && is_finite((float) $v) ? max(-100000.0, min(100000.0, (float) $v)) : null;
+    }
+
+    /** Crea la tabla si aún no existe (el usuario de la base ya puede crear tablas: así no hace falta otra migración a mano). */
+    public static function crearTabla()
+    {
+        Db::ejecutar('CREATE TABLE IF NOT EXISTS presencia (
+            usuario_id BIGINT NOT NULL PRIMARY KEY,
+            nombre VARCHAR(80) NOT NULL,
+            vista VARCHAR(20) NOT NULL,
+            x DOUBLE NULL,
+            y DOUBLE NULL,
+            arrastrando VARCHAR(12) NULL,
+            actualizado DATETIME(3) NOT NULL,
+            INDEX ix_presencia_actualizado (actualizado)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+
+    /** Ejecuta $fn; si la tabla no existe todavía, la crea y reintenta una vez. */
+    private static function conTabla(callable $fn)
+    {
+        try {
+            return $fn();
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1146) throw $e;
+            self::crearTabla();
+            return $fn();
+        }
+    }
+
+    public static function actualizar($p, $u)
+    {
+        $yo = Auth::ligera();
+        if ($yo === null) Http::sinContenido(401);
+        if (!Config::bool('PRESENCIA', true)) Http::json(['activo' => false, 'presentes' => []]);
+
+        $b = Http::cuerpo();
+        $id = (int) $yo['id'];
+        if (($b->vista ?? null) === 'fuera') { // el navegador avisa que se va (cerrar sesión)
+            self::conTabla(function () use ($id) { Db::ejecutar('DELETE FROM presencia WHERE usuario_id = ?', [$id]); });
+            Http::json(['activo' => true, 'presentes' => []]);
+        }
+
+        $vista = in_array($b->vista ?? null, self::$VISTAS, true) ? $b->vista : 'otra';
+        // El cursor se conserva (COALESCE) si esta petición no trae uno nuevo.
+        $x = $y = null;
+        if (isset($b->cursor) && is_object($b->cursor)) {
+            $nx = self::numero($b->cursor->x ?? null);
+            $ny = self::numero($b->cursor->y ?? null);
+            if ($nx !== null && $ny !== null) { $x = $nx; $y = $ny; }
+        }
+        $arrastrando = isset($b->arrastrando) && is_string($b->arrastrando) && preg_match('/^RQEC\\d{7}$/', $b->arrastrando) ? $b->arrastrando : null;
+        $nombre = mb_substr((string) $yo['nombre'], 0, 80);
+
+        $otros = self::conTabla(function () use ($id, $nombre, $vista, $x, $y, $arrastrando) {
+            Db::ejecutar(
+                'INSERT INTO presencia (usuario_id, nombre, vista, x, y, arrastrando, actualizado) VALUES (?, ?, ?, ?, ?, ?, NOW(3))
+                 ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), vista = VALUES(vista), x = COALESCE(?, x), y = COALESCE(?, y),
+                 arrastrando = VALUES(arrastrando), actualizado = NOW(3)',
+                [$id, $nombre, $vista, $x, $y, $arrastrando, $x, $y]
+            );
+            if (mt_rand(1, 40) === 1) Db::ejecutar('DELETE FROM presencia WHERE actualizado < NOW(3) - INTERVAL ' . self::BORRAR . ' SECOND');
+            return Db::todas(
+                'SELECT usuario_id, nombre, vista, x, y, arrastrando, TIMESTAMPDIFF(MICROSECOND, actualizado, NOW(3)) / 1000000 AS edad
+                 FROM presencia WHERE usuario_id <> ? AND actualizado > NOW(3) - INTERVAL ' . self::TTL . ' SECOND ORDER BY usuario_id LIMIT ' . self::MAX,
+                [$id]
+            );
+        });
+
+        $res = [];
+        foreach ($otros as $d) {
+            $res[] = ['usuarioId' => (int) $d['usuario_id'], 'nombre' => $d['nombre'], 'vista' => $d['vista'],
+                'x' => $d['x'] !== null ? (float) $d['x'] : null, 'y' => $d['y'] !== null ? (float) $d['y'] : null,
+                'arrastrando' => $d['arrastrando'], 'edad' => round((float) $d['edad'], 1)];
+        }
+        Http::json(['activo' => true, 'presentes' => $res]);
+    }
+}
+`,Router_default=`<?php
+
+/** Enrutador mínimo: patrón + método → manejador. */
+class Router
+{
+    private $rutas = [];
+
+    /**
+     * @param string        $patron   p. ej. /api/rqs/{id} ({id} y {rqId} son numéricos; {clave} acepta cualquier texto sin "/")
+     * @param callable      $manejador function(array $parametros, ?array $usuario)
+     * @param bool          $publico  true = no exige sesión
+     * @param string[]|null $roles    roles permitidos (cualquiera de ellos); null = cualquier usuario autenticado
+     */
+    public function agregar($metodo, $patron, $manejador, $publico = false, $roles = null)
+    {
+        $regex = preg_replace_callback('/\\{(\\w+)\\}/', function ($m) {
+            $esId = $m[1] === 'id' || substr($m[1], -2) === 'Id';
+            return '(?P<' . $m[1] . '>' . ($esId ? '\\d+' : '[^/]+') . ')';
+        }, $patron);
+        $this->rutas[] = ['metodo' => $metodo, 'regex' => '#^' . $regex . '$#', 'manejador' => $manejador, 'publico' => $publico, 'roles' => $roles];
+    }
+
+    public function get($patron, $m, $publico = false, $roles = null) { $this->agregar('GET', $patron, $m, $publico, $roles); }
+    public function post($patron, $m, $publico = false, $roles = null) { $this->agregar('POST', $patron, $m, $publico, $roles); }
+    public function put($patron, $m, $publico = false, $roles = null) { $this->agregar('PUT', $patron, $m, $publico, $roles); }
+    public function delete($patron, $m, $publico = false, $roles = null) { $this->agregar('DELETE', $patron, $m, $publico, $roles); }
+
+    public function despachar($metodo, $ruta)
+    {
+        $existeRuta = false;
+        foreach ($this->rutas as $r) {
+            if (!preg_match($r['regex'], $ruta, $m)) continue;
+            $existeRuta = true;
+            if ($r['metodo'] !== $metodo) continue;
+            $params = [];
+            foreach ($m as $k => $v) if (!is_int($k)) $params[$k] = $v;
+            $usuario = null;
+            if (!$r['publico']) $usuario = $r['roles'] ? Auth::exigirRol($r['roles']) : Auth::requerir();
+            else $usuario = null; // las rutas públicas no consultan la base para identificar (la presencia usa Auth::ligera)
+            call_user_func($r['manejador'], $params, $usuario);
+            return;
+        }
+        if ($existeRuta) throw new NegocioException(405, 'METODO_NO_PERMITIDO', 'Método no permitido');
+        throw new NegocioException(404, 'NO_ENCONTRADO', 'Ruta no encontrada');
+    }
+}
+`,RqExtras_default=`<?php
+
+/** Comentarios y checklist de un RQ. */
+class RqExtras
+{
+    // ---------------------------------------------------------------- comentarios
+
+    private static function dtoComentario(array $c, $nombre)
+    {
+        return ['id' => (int) $c['id'], 'usuarioId' => (int) $c['usuario_id'], 'usuario' => $nombre, 'texto' => $c['texto'], 'creadoEn' => Util::iso($c['creado_en'])];
+    }
+
+    public static function comentarios($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        Rqs::cargar($rqId);
+        $filas = Db::todas(
+            'SELECT c.*, u.nombre AS autor FROM rq_comentarios c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.rq_id = ? AND c.eliminado_en IS NULL ORDER BY c.creado_en ASC, c.id ASC',
+            [$rqId]
+        );
+        Http::json(array_map(function ($c) { return self::dtoComentario($c, $c['autor'] ?? '?'); }, $filas));
+    }
+
+    public static function comentar($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('texto', true, 2000)->ok();
+        $dto = Db::transaccion(function () use ($rqId, $b, $u) {
+            $rq = Rqs::cargar($rqId);
+            $id = Db::insertar('INSERT INTO rq_comentarios (rq_id, usuario_id, texto) VALUES (?, ?, ?)', [$rqId, $u['id'], trim($b->texto)]);
+            Notificador::cambio($rq, 'COMENTARIO', $u['nombre'] . ' comentó en ' . $rq['codigo'], $u, true);
+            return self::dtoComentario(Db::una('SELECT * FROM rq_comentarios WHERE id = ?', [$id]), $u['nombre']);
+        });
+        Http::json($dto, 201);
+    }
+
+    public static function borrarComentario($p, $u)
+    {
+        $id = (int) $p['id'];
+        $c = Db::una('SELECT * FROM rq_comentarios WHERE id = ? AND eliminado_en IS NULL', [$id]);
+        if (!$c) throw NegocioException::noEncontrado('Comentario', $id);
+        if (!Auth::esAdmin($u) && (int) $c['usuario_id'] !== (int) $u['id']) {
+            throw NegocioException::prohibido('Solo el autor o un administrador puede borrar el comentario');
+        }
+        Db::ejecutar('UPDATE rq_comentarios SET eliminado_en = NOW(6) WHERE id = ?', [$id]);
+        Http::sinContenido();
+    }
+
+    // ------------------------------------------------------------------ checklist
+
+    private static function dtoItem(array $i)
+    {
+        return ['id' => (int) $i['id'], 'texto' => $i['texto'], 'hecho' => Util::bool($i['hecho']), 'orden' => (int) $i['orden'],
+            'responsableId' => isset($i['responsable_id']) ? (int) $i['responsable_id'] : null]; // la columna existe tras la migración V13
+    }
+
+    public static function checklist($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        Rqs::cargar($rqId);
+        Http::json(array_map([self::class, 'dtoItem'], Db::todas('SELECT * FROM rq_checklist WHERE rq_id = ? ORDER BY orden ASC, id ASC', [$rqId])));
+    }
+
+    public static function agregarItem($p, $u)
+    {
+        $rqId = (int) $p['rqId'];
+        Permisos::exigirAtender(Rqs::cargar($rqId), $u);
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('texto', true, 2000)->ok();
+        $texto = trim($b->texto);
+        if (mb_strlen($texto) > 255) throw NegocioException::invalido('TEXTO_LARGO', 'El texto del ítem no puede superar 255 caracteres');
+        $orden = (int) Db::valor('SELECT COALESCE(MAX(orden), 0) FROM rq_checklist WHERE rq_id = ?', [$rqId]) + 1;
+        $id = Db::insertar('INSERT INTO rq_checklist (rq_id, texto, orden) VALUES (?, ?, ?)', [$rqId, $texto, $orden]);
+        if (isset($b->responsableId) && $b->responsableId !== null) self::asignar($id, $rqId, $b->responsableId, $u);
+        Http::json(self::dtoItem(Db::una('SELECT * FROM rq_checklist WHERE id = ?', [$id])), 201);
+    }
+
+    /** Marcar/desmarcar lo puede hacer cualquier rol (QA valida); cambiar el texto, solo quien edita. */
+    public static function actualizarItem($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('texto', false, 255)->ok();
+        $dto = Db::transaccion(function () use ($id, $b, $u) {
+            $item = Db::una('SELECT * FROM rq_checklist WHERE id = ? FOR UPDATE', [$id]);
+            if (!$item) throw NegocioException::noEncontrado('Ítem', $id);
+            $hecho = array_key_exists('hecho', (array) $b) && $b->hecho !== null ? (bool) $b->hecho : null;
+            $cambiaHecho = $hecho !== null && $hecho !== Util::bool($item['hecho']);
+            $texto = $item['texto'];
+            Permisos::exigirAtender(Rqs::cargar((int) $item['rq_id']), $u);
+            if (isset($b->texto)) {
+                if (trim($b->texto) === '') throw NegocioException::invalido('TEXTO_REQUERIDO', 'El texto del ítem es obligatorio');
+                $texto = trim($b->texto);
+            }
+            $completadoPor = $item['completado_por'];
+            if ($cambiaHecho) $completadoPor = $hecho ? $u['id'] : null;
+            // asignar el punto a una persona (null = sin asignar)
+            if (array_key_exists('responsableId', (array) $b)) self::asignar($id, (int) $item['rq_id'], $b->responsableId, $u);
+            Db::ejecutar('UPDATE rq_checklist SET texto = ?, hecho = ?, completado_por = ? WHERE id = ?',
+                [$texto, $cambiaHecho ? ($hecho ? 1 : 0) : (int) $item['hecho'], $completadoPor, $id]);
+            if ($cambiaHecho) { // solo refresco en vivo (sin notificación): es un cambio menor y frecuente
+                $rq = Rqs::activo((int) $item['rq_id']);
+                if ($rq) Notificador::cambio($rq, 'CHECKLIST', $u['nombre'] . ' actualizó el checklist de ' . $rq['codigo'], $u, false);
+            }
+            return self::dtoItem(Db::una('SELECT * FROM rq_checklist WHERE id = ?', [$id]));
+        });
+        Http::json($dto);
+    }
+
+    /**
+     * Asigna un punto del checklist a una persona: cualquier desarrollador activo (también el coordinador o el administrador), no solo los
+     * responsables del RQ. Así un RQ largo se reparte entre varias personas.
+     * La persona recibe un aviso en la campana (salvo que se lo asigne ella misma).
+     */
+    private static function asignar($itemId, $rqId, $responsableId, array $u)
+    {
+        if ($responsableId !== null && !is_int($responsableId) && !(is_string($responsableId) && ctype_digit($responsableId))) {
+            throw NegocioException::validacion(['responsableId' => 'valor no válido']);
+        }
+        $nuevo = $responsableId === null ? null : (int) $responsableId;
+        if ($nuevo !== null && !Db::una(
+            "SELECT 1 FROM usuarios u JOIN usuario_roles ur ON ur.usuario_id = u.id JOIN roles r ON r.id = ur.rol_id
+             WHERE u.id = ? AND u.activo = 1 AND r.codigo IN ('DESARROLLADOR', 'COORDINADOR', 'ADMIN') LIMIT 1", [$nuevo])) {
+            throw NegocioException::invalido('RESPONSABLE_INVALIDO', 'Solo se puede asignar a un desarrollador (o al coordinador o administrador) activo');
+        }
+        try {
+            $antes = Db::valor('SELECT responsable_id FROM rq_checklist WHERE id = ?', [$itemId]);
+            if ($antes !== null && (int) $antes === $nuevo) return;
+            if ($antes === null && $nuevo === null) return;
+            Db::ejecutar('UPDATE rq_checklist SET responsable_id = ? WHERE id = ?', [$nuevo, $itemId]);
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1054) throw new NegocioException(503, 'MIGRACION_PENDIENTE', 'Falta ejecutar la migración V13 (puntos del checklist con responsable) en la base de datos.');
+            throw $e;
+        }
+        if ($nuevo !== null && $nuevo !== (int) $u['id']) {
+            $rq = Rqs::activo($rqId);
+            if ($rq) {
+                $texto = Db::valor('SELECT texto FROM rq_checklist WHERE id = ?', [$itemId]);
+                Notificador::avisar($rq, 'CHECKLIST_ASIGNADO', $u['nombre'] . ' te asignó un punto de ' . $rq['codigo'] . ': «' . Util::recortar((string) $texto, 120) . '»', $u, [$nuevo]);
+            }
+        }
+    }
+
+    public static function borrarItem($p, $u)
+    {
+        $id = (int) $p['id'];
+        $item = Db::una('SELECT rq_id FROM rq_checklist WHERE id = ?', [$id]);
+        if (!$item) throw NegocioException::noEncontrado('Ítem', $id);
+        Permisos::exigirAtender(Rqs::cargar((int) $item['rq_id']), $u);
+        Db::ejecutar('DELETE FROM rq_checklist WHERE id = ?', [$id]);
+        Http::sinContenido();
+    }
+}
+`,Rqs_default=`<?php
+
+/** Núcleo del producto: requerimientos (RQ). Lectura con filtros, escritura con bloqueo de fila, flujo de estados. */
+class Rqs
+{
+    const CONTADOR = 'RQ';
+    const MAX_TABLERO_POR_COLUMNA = 100;
+    const MAX_CALENDARIO = 500;
+    const MAX_SIN_FECHA = 100;
+    const TAMANO_MAXIMO = 200;
+    const LARGO_EXTRACTO = 240;
+    const ESC = "ESCAPE '\\\\\\\\'"; // en SQL: ESCAPE '\\\\'
+
+    private static $ORDENABLES = [
+        'codigo' => 'r.codigo', 'titulo' => 'r.titulo', 'cliente' => 'c.nombre', 'estado' => 'e.orden',
+        'fechaInicio' => 'r.fecha_inicio', 'fechaFin' => 'r.fecha_fin', 'creadoEn' => 'r.creado_en', 'actualizadoEn' => 'r.actualizado_en',
+    ];
+
+    const SELECT = 'SELECT r.id, r.codigo, r.titulo, r.cliente_id, c.nombre AS cliente_nombre, r.fecha_inicio, r.fecha_fin,
+            r.estado_actual_id, e.id AS e_id, e.codigo AS e_codigo, e.nombre AS e_nombre, e.orden AS e_orden, e.color AS e_color,
+            e.es_inicial AS e_es_inicial, e.es_final AS e_es_final,
+            r.portada_url, r.portada_color, r.version, r.creado_en, r.actualizado_en, r.terminado_en, r.creado_por, r.eliminado_en
+        FROM requerimientos r JOIN estados e ON e.id = r.estado_actual_id LEFT JOIN clientes c ON c.id = r.cliente_id';
+
+    // ------------------------------------------------------------------ carga
+
+    /** RQ no eliminado (con cliente y estado) o null. */
+    public static function activo($id)
+    {
+        return Db::una(self::SELECT . ' WHERE r.id = ? AND r.eliminado_en IS NULL', [$id]);
+    }
+
+    public static function cargar($id)
+    {
+        $rq = self::activo($id);
+        if (!$rq) throw NegocioException::noEncontrado('Requerimiento', $id);
+        return $rq;
+    }
+
+    /**
+     * Bloquea la fila (SELECT … FOR UPDATE) al empezar una modificación: dos cambios simultáneos al mismo RQ se atienden de
+     * a uno y el segundo recibe un 409 por versión desfasada. Debe llamarse dentro de una transacción.
+     */
+    public static function cargarParaEscribir($id)
+    {
+        if (!Db::una('SELECT id FROM requerimientos WHERE id = ? AND eliminado_en IS NULL FOR UPDATE', [$id])) {
+            throw NegocioException::noEncontrado('Requerimiento', $id);
+        }
+        return self::cargar($id);
+    }
+
+    // ------------------------------------------------------------- filtros
+
+    private static function filtros(array $f, array &$params)
+    {
+        $w = ['r.eliminado_en IS NULL'];
+        if (!empty($f['q'])) {
+            $like = Util::like($f['q']);
+            $w[] = '(LOWER(r.codigo) LIKE ? ' . self::ESC . ' OR LOWER(r.titulo) LIKE ? ' . self::ESC . ')';
+            array_push($params, $like, $like);
+        }
+        if (!empty($f['clienteIds'])) {
+            $w[] = 'r.cliente_id IN (' . Db::marcas($f['clienteIds']) . ')';
+            $params = array_merge($params, $f['clienteIds']);
+        }
+        if (!empty($f['herramientaIds'])) {
+            $w[] = 'EXISTS (SELECT 1 FROM rq_herramientas rh WHERE rh.rq_id = r.id AND rh.herramienta_id IN (' . Db::marcas($f['herramientaIds']) . '))';
+            $params = array_merge($params, $f['herramientaIds']);
+        }
+        if (!empty($f['estadoIds'])) {
+            $w[] = 'r.estado_actual_id IN (' . Db::marcas($f['estadoIds']) . ')';
+            $params = array_merge($params, $f['estadoIds']);
+        }
+        if (!empty($f['desde'])) { $w[] = 'r.fecha_inicio >= ?'; $params[] = $f['desde']; }
+        if (!empty($f['hasta'])) { $w[] = 'r.fecha_inicio <= ?'; $params[] = $f['hasta']; }
+        if (!empty($f['sinFecha'])) $w[] = 'r.fecha_inicio IS NULL';
+        if (!empty($f['ventanaDesde']) && !empty($f['ventanaHasta'])) {
+            // Período [inicio, fin] que toca la ventana. Sin fin = en curso: llega hasta hoy.
+            $w[] = 'r.fecha_inicio IS NOT NULL';
+            $w[] = 'r.fecha_inicio <= ?';
+            $params[] = $f['ventanaHasta'];
+            $hoyEnVentana = Util::hoy() >= $f['ventanaDesde'];
+            if ($hoyEnVentana) {
+                $w[] = '(r.fecha_fin >= ? OR r.fecha_fin IS NULL)';
+                $params[] = $f['ventanaDesde'];
+            } else {
+                $w[] = '(r.fecha_fin >= ? OR (r.fecha_fin IS NULL AND r.fecha_inicio >= ?))';
+                array_push($params, $f['ventanaDesde'], $f['ventanaDesde']);
+            }
+        }
+        if (!empty($f['responsableId'])) {
+            $w[] = 'EXISTS (SELECT 1 FROM rq_responsables rr WHERE rr.rq_id = r.id AND rr.usuario_id = ?)';
+            $params[] = (int) $f['responsableId'];
+        }
+        return implode(' AND ', $w);
+    }
+
+    /** Filtros desde la URL. */
+    private static function filtrosDeUrl($conEstados = true, $conFechas = true)
+    {
+        $f = [
+            'q' => Http::consulta('q'),
+            'clienteIds' => Http::consultaEnteros('clienteId'),
+            'herramientaIds' => Http::consultaEnteros('herramientaId'),
+            'estadoIds' => $conEstados ? Http::consultaEnteros('estadoId') : [],
+            'responsableId' => ($v = Http::consulta('responsableId')) !== null && is_numeric($v) ? (int) $v : null,
+        ];
+        if ($conFechas) {
+            $f['desde'] = Util::fecha(Http::consulta('desde'), 'desde');
+            $f['hasta'] = Util::fecha(Http::consulta('hasta'), 'hasta');
+        }
+        return $f;
+    }
+
+    // ------------------------------------------------------------- lectura
+
+    public static function listar($p, $u)
+    {
+        $f = self::filtrosDeUrl();
+        $pagina = max((int) Http::consulta('pagina', 0), 0);
+        $tamano = min(max((int) Http::consulta('tamano', 50), 1), self::TAMANO_MAXIMO);
+        $orden = self::$ORDENABLES[Http::consulta('orden', 'actualizadoEn')] ?? 'r.actualizado_en';
+        $dir = strtolower((string) Http::consulta('dir', 'desc')) === 'asc' ? 'ASC' : 'DESC';
+
+        $params = [];
+        $where = self::filtros($f, $params);
+        $total = (int) Db::valor("SELECT COUNT(*) FROM requerimientos r WHERE $where", $params);
+        $filas = Db::todas(self::SELECT . " WHERE $where ORDER BY $orden $dir, r.id DESC LIMIT $tamano OFFSET " . ($pagina * $tamano), $params);
+        Http::json([
+            'contenido' => self::resumenes($filas),
+            'pagina' => $pagina,
+            'tamano' => $tamano,
+            'totalElementos' => $total,
+            'totalPaginas' => (int) ceil($total / $tamano),
+        ]);
+    }
+
+    public static function tablero($p, $u)
+    {
+        $f = self::filtrosDeUrl(false, false);
+        $columnas = [];
+        foreach (Flujo::estados() as $estado) {
+            $f['estadoIds'] = [$estado['id']];
+            $params = [];
+            $where = self::filtros($f, $params);
+            $total = (int) Db::valor("SELECT COUNT(*) FROM requerimientos r WHERE $where", $params);
+            $filas = Db::todas(self::SELECT . " WHERE $where ORDER BY r.actualizado_en DESC, r.id DESC LIMIT " . self::MAX_TABLERO_POR_COLUMNA, $params);
+            $columnas[] = ['estado' => $estado, 'total' => $total, 'items' => self::resumenes($filas)];
+        }
+        Http::json($columnas);
+    }
+
+    /** Calendario y cronograma: RQs cuyo período toca [desde, hasta] + los que aún no tienen fecha. */
+    public static function calendario($p, $u)
+    {
+        $desde = Http::consulta('desde');
+        $hasta = Http::consulta('hasta');
+        try {
+            $desde = Util::fecha($desde, 'desde');
+            $hasta = Util::fecha($hasta, 'hasta');
+        } catch (NegocioException $e) {
+            $desde = $hasta = null;
+        }
+        if ($desde === null || $hasta === null || $hasta < $desde) {
+            throw NegocioException::invalido('VENTANA_INVALIDA', 'El rango de fechas no es válido');
+        }
+        if (Util::dias($desde, $hasta) > 400) {
+            throw NegocioException::invalido('VENTANA_GRANDE', 'El rango no puede superar 400 días');
+        }
+        $f = self::filtrosDeUrl(true, false);
+
+        $f1 = $f + ['ventanaDesde' => $desde, 'ventanaHasta' => $hasta];
+        $params = [];
+        $where = self::filtros($f1, $params);
+        $totalProg = (int) Db::valor("SELECT COUNT(*) FROM requerimientos r WHERE $where", $params);
+        $prog = Db::todas(self::SELECT . " WHERE $where ORDER BY r.fecha_inicio ASC, r.id ASC LIMIT " . self::MAX_CALENDARIO, $params);
+
+        $f2 = $f + ['sinFecha' => true];
+        $params2 = [];
+        $where2 = self::filtros($f2, $params2);
+        $sin = Db::todas(self::SELECT . " WHERE $where2 ORDER BY r.actualizado_en DESC, r.id DESC LIMIT " . self::MAX_SIN_FECHA, $params2);
+
+        Http::json([
+            'programados' => self::resumenes($prog),
+            'truncado' => $totalProg > self::MAX_CALENDARIO,
+            'sinFecha' => self::resumenes($sin),
+        ]);
+    }
+
+    public static function detalle($p, $u)
+    {
+        Http::json(self::armarDetalle(self::cargar((int) $p['id'])));
+    }
+
+    public static function historial($p, $u)
+    {
+        $id = (int) $p['id'];
+        self::cargar($id);
+        $estados = Db::todas('SELECT * FROM rq_historial_estados WHERE rq_id = ? ORDER BY creado_en DESC, id DESC', [$id]);
+        $cambios = Db::todas('SELECT * FROM rq_historial_cambios WHERE rq_id = ? ORDER BY creado_en DESC, id DESC', [$id]);
+
+        $uids = array_values(array_unique(array_merge(array_column($estados, 'usuario_id'), array_column($cambios, 'usuario_id'))));
+        $nombres = [];
+        if ($uids) {
+            foreach (Db::todas('SELECT id, nombre FROM usuarios WHERE id IN (' . Db::marcas($uids) . ')', $uids) as $f) $nombres[(int) $f['id']] = $f['nombre'];
+        }
+        $estadoNombres = [];
+        foreach (Db::todas('SELECT id, nombre FROM estados') as $f) $estadoNombres[(int) $f['id']] = $f['nombre'];
+
+        $items = [];
+        foreach ($estados as $e) {
+            $items[] = ['tipo' => 'ESTADO', 'fecha' => Util::iso($e['creado_en']), 'usuario' => $nombres[(int) $e['usuario_id']] ?? '?', 'campo' => 'estado',
+                'anterior' => $e['estado_anterior_id'] === null ? null : ($estadoNombres[(int) $e['estado_anterior_id']] ?? null),
+                'nuevo' => $estadoNombres[(int) $e['estado_nuevo_id']] ?? null, 'comentario' => $e['comentario']];
+        }
+        foreach ($cambios as $c) {
+            $items[] = ['tipo' => 'CAMBIO', 'fecha' => Util::iso($c['creado_en']), 'usuario' => $nombres[(int) $c['usuario_id']] ?? '?', 'campo' => $c['campo'],
+                'anterior' => $c['valor_anterior'], 'nuevo' => $c['valor_nuevo'], 'comentario' => null];
+        }
+        // Orden estable por fecha descendente (los empates conservan el orden original).
+        foreach ($items as $i => &$it) $it['_i'] = $i;
+        unset($it);
+        usort($items, function ($a, $b) {
+            return $a['fecha'] === $b['fecha'] ? $a['_i'] <=> $b['_i'] : strcmp($b['fecha'], $a['fecha']);
+        });
+        foreach ($items as &$it) unset($it['_i']);
+        Http::json($items);
+    }
+
+    // ----------------------------------------------------------- escritura
+
+    public static function crear($p, $u)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))
+            ->patron('codigo', '/^RQEC\\d{7}$/', 'El código debe tener el formato RQEC0000000')
+            ->texto('titulo', true, 255)->lista('herramientaIds')->lista('responsableIds')->ok();
+        $inicio = Util::fecha($b->fechaInicio ?? null, 'fechaInicio');
+        $fin = Util::fecha($b->fechaFin ?? null, 'fechaFin');
+        // Las fechas las acuerda el coordinador con el desarrollador: quien sube el RQ (analista/comercial) no las fija.
+        if (!Permisos::puedeFechar($u)) { $inicio = null; $fin = null; }
+        self::validarFechas($inicio, $fin);
+
+        $id = Db::transaccion(function () use ($b, $u, $inicio, $fin) {
+            $inicial = Flujo::estadoInicial();
+            $codigo = !empty($b->codigo) ? self::reservarCodigoManual($b->codigo) : self::siguienteCodigo();
+            $clienteId = self::resolverCliente($b->clienteId ?? null);
+            $herramientas = self::resolverHerramientas($b->herramientaIds ?? null);
+
+            $id = Db::insertar(
+                'INSERT INTO requerimientos (codigo, titulo, cliente_id, fecha_inicio, fecha_fin, estado_actual_id, creado_por, version) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+                [$codigo, trim($b->titulo), $clienteId, $inicio, $fin, $inicial['id'], $u['id']]
+            );
+            foreach ($herramientas as $h) Db::ejecutar('INSERT INTO rq_herramientas (rq_id, herramienta_id) VALUES (?, ?)', [$id, $h['id']]);
+            Db::ejecutar('INSERT INTO rq_contenidos (rq_id, version) VALUES (?, 0)', [$id]);
+            self::registrarEstado($id, null, $inicial['id'], $u['id'], 'Creación del RQ');
+            // Solo el coordinador (o el administrador) asigna responsables; si otro rol los envía, se ignoran.
+            // Asignar exige fechas y deja el RQ en «Asignado».
+            $ids = Permisos::gestor($u) ? self::enteros($b->responsableIds ?? []) : [];
+            if ($ids) self::aplicarAsignacion(self::cargar($id), $ids, $inicio, $fin, $u, false);
+
+            $creado = self::cargar($id);
+            // Los coordinadores reciben el aviso: son quienes lo asignan a un desarrollador.
+            Notificador::cambio($creado, 'RQ_CREADO', $u['nombre'] . ' creó ' . $creado['codigo'] . ' · ' . $creado['titulo'], $u, true, Usuarios::idsPorRol('COORDINADOR'));
+            return $id;
+        });
+        Http::json(self::armarDetalle(self::cargar($id)), 201);
+    }
+
+    public static function actualizar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('titulo', true, 255)->lista('herramientaIds')->ok();
+        $inicio = Util::fecha($b->fechaInicio ?? null, 'fechaInicio');
+        $fin = Util::fecha($b->fechaFin ?? null, 'fechaFin');
+
+        Db::transaccion(function () use ($id, $b, $u, $inicio, $fin) {
+            $rq = self::cargarParaEscribir($id);
+            Permisos::exigirEditar($rq, $u);
+            self::verificarVersion($b->version ?? null, $rq['version']);
+            self::validarFechas($inicio, $fin);
+            if (!Permisos::puedeFechar($u) && ($inicio !== $rq['fecha_inicio'] || $fin !== $rq['fecha_fin'])) {
+                throw NegocioException::prohibido('Solo el coordinador fija las fechas de inicio y de fin');
+            }
+            // Un RQ ya asignado no puede quedarse sin fechas.
+            if (!Util::bool($rq['e_es_inicial']) && (($rq['fecha_inicio'] !== null && $inicio === null) || ($rq['fecha_fin'] !== null && $fin === null))) {
+                throw NegocioException::invalido('FECHAS_REQUERIDAS', 'Un RQ asignado necesita fecha de inicio y de fin');
+            }
+
+            $clienteId = self::resolverCliente($b->clienteId ?? null);
+            $herrNuevas = self::resolverHerramientas($b->herramientaIds ?? null);
+            $herrActuales = self::herramientasDe($id);
+            $clienteNuevo = $clienteId === null ? null : Db::valor('SELECT nombre FROM clientes WHERE id = ?', [$clienteId]);
+            $titulo = trim($b->titulo);
+
+            $editados = [];
+            if (self::cambio($id, 'titulo', $rq['titulo'], $titulo, $u['id'])) $editados[] = 'título';
+            if (self::cambio($id, 'cliente', $rq['cliente_nombre'], $clienteNuevo, $u['id'])) $editados[] = 'cliente';
+            if (self::cambio($id, 'herramientas', self::nombres($herrActuales), self::nombres($herrNuevas), $u['id'])) $editados[] = 'herramientas';
+            if (self::cambio($id, 'fechaInicio', $rq['fecha_inicio'], $inicio, $u['id'])) $editados[] = 'fecha de inicio';
+            if (self::cambio($id, 'fechaFin', $rq['fecha_fin'], $fin, $u['id'])) $editados[] = 'fecha fin';
+
+            if ($editados) {
+                Db::ejecutar(
+                    'UPDATE requerimientos SET titulo = ?, cliente_id = ?, fecha_inicio = ?, fecha_fin = ?, version = version + 1, actualizado_en = NOW(6) WHERE id = ?',
+                    [$titulo, $clienteId, $inicio, $fin, $id]
+                );
+                if (in_array('herramientas', $editados, true)) {
+                    Db::ejecutar('DELETE FROM rq_herramientas WHERE rq_id = ?', [$id]);
+                    foreach ($herrNuevas as $h) Db::ejecutar('INSERT INTO rq_herramientas (rq_id, herramienta_id) VALUES (?, ?)', [$id, $h['id']]);
+                }
+                Notificador::cambio($rq, 'RQ_EDITADO', $u['nombre'] . ' editó ' . $rq['codigo'] . ' (' . implode(', ', $editados) . ')', $u, true);
+            }
+        });
+        Http::json(self::armarDetalle(self::cargar($id)));
+    }
+
+    public static function guardarContenido($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        Db::transaccion(function () use ($id, $b, $u) {
+            Permisos::exigirEditar(self::cargarParaEscribir($id), $u);
+            $contenido = $b->contenido ?? null;
+            $existente = Db::una('SELECT version FROM rq_contenidos WHERE rq_id = ? FOR UPDATE', [$id]);
+            $json = $contenido === null ? null : json_encode($contenido, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $resumen = TextoPlano::extracto($contenido, self::LARGO_EXTRACTO);
+            if ($existente) {
+                self::verificarVersion($b->version ?? null, $existente['version']);
+                Db::ejecutar('UPDATE rq_contenidos SET contenido = ?, resumen_texto = ?, actualizado_por = ?, version = version + 1 WHERE rq_id = ?',
+                    [$json, $resumen, $u['id'], $id]);
+            } else {
+                Db::ejecutar('INSERT INTO rq_contenidos (rq_id, contenido, resumen_texto, actualizado_por, version) VALUES (?, ?, ?, ?, 0)',
+                    [$id, $json, $resumen, $u['id']]);
+            }
+            // el RQ "se movió": sube en el orden por actualización
+            Db::ejecutar('UPDATE requerimientos SET version = version + 1, actualizado_en = NOW(6) WHERE id = ?', [$id]);
+        });
+        Http::json(self::armarDetalle(self::cargar($id)));
+    }
+
+    public static function responsables($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->lista('usuarioIds', true)->ok();
+        // Las fechas son opcionales en la petición (si no vienen se conservan las actuales), pero para asignar hacen falta.
+        $traeInicio = property_exists($b, 'fechaInicio');
+        $traeFin = property_exists($b, 'fechaFin');
+        $inicioNuevo = Util::fecha($b->fechaInicio ?? null, 'fechaInicio');
+        $finNuevo = Util::fecha($b->fechaFin ?? null, 'fechaFin');
+        Db::transaccion(function () use ($id, $b, $u, $traeInicio, $traeFin, $inicioNuevo, $finNuevo) {
+            $rq = self::cargarParaEscribir($id);
+            self::verificarVersion($b->version ?? null, $rq['version']);
+            $inicio = $traeInicio ? $inicioNuevo : $rq['fecha_inicio'];
+            $fin = $traeFin ? $finNuevo : $rq['fecha_fin'];
+            self::aplicarAsignacion($rq, self::enteros($b->usuarioIds), $inicio, $fin, $u, true);
+        });
+        Http::json(self::armarDetalle(self::cargar($id)));
+    }
+
+    public static function transicion($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        (new Validar($b))->requerido('estadoDestinoId')->texto('comentario', false, 500)->ok();
+        Db::transaccion(function () use ($id, $b, $u) {
+            $rq = self::cargarParaEscribir($id);
+            Permisos::exigirAtender($rq, $u); // solo coordinador/administrador o el desarrollador asignado
+            $origen = Flujo::estado((int) $rq['estado_actual_id']);
+            $destino = Flujo::estado((int) $b->estadoDestinoId);
+            Flujo::validarTransicion($origen, $destino, $u['roles']);
+
+            // Empezar a trabajar exige que el coordinador ya haya asignado: responsable e inicio/fin.
+            if (in_array($destino['codigo'], ['ASIGNADO', 'EN_DESARROLLO'], true)) {
+                $hayResp = Db::una('SELECT 1 FROM rq_responsables WHERE rq_id = ? LIMIT 1', [$id]) !== null;
+                if (!$hayResp || $rq['fecha_inicio'] === null || $rq['fecha_fin'] === null) {
+                    throw NegocioException::invalido('SIN_ASIGNAR', 'Para pasar a ' . $destino['nombre'] . ' el RQ necesita responsable y fechas de inicio y fin: usa «Asignar»');
+                }
+            }
+            // fecha_fin es el plazo que fijó el coordinador: no se toca. terminado_en guarda cuándo se confirmó de verdad.
+            if (Util::bool($destino['es_final'])) {
+                Db::ejecutar('UPDATE requerimientos SET estado_actual_id = ?, terminado_en = NOW(6), version = version + 1, actualizado_en = NOW(6) WHERE id = ?', [$destino['id'], $id]);
+            } else {
+                Db::ejecutar('UPDATE requerimientos SET estado_actual_id = ?, terminado_en = NULL, version = version + 1, actualizado_en = NOW(6) WHERE id = ?', [$destino['id'], $id]);
+            }
+            self::registrarEstado($id, $origen['id'], $destino['id'], $u['id'], $b->comentario ?? null);
+            $comentario = Util::textoONulo($b->comentario ?? null);
+            $nota = $comentario === null ? '' : ' — «' . $comentario . '»';
+            if ($destino['codigo'] === 'CALIDAD') {
+                // Entregado: el coordinador (y el administrador) deben confirmar el cierre.
+                $gestores = array_merge(Usuarios::idsPorRol('COORDINADOR'), Usuarios::idsPorRol('ADMIN'));
+                Notificador::cambio($rq, 'RQ_ENTREGADO', $u['nombre'] . ' entregó ' . $rq['codigo'] . ' a Calidad — falta confirmar' . $nota, $u, true, $gestores);
+            } else {
+                Notificador::cambio($rq, 'ESTADO', $u['nombre'] . ' movió ' . $rq['codigo'] . ' de ' . $origen['nombre'] . ' a ' . $destino['nombre'] . $nota, $u, true);
+            }
+        });
+        Http::json(self::armarDetalle(self::cargar($id)));
+    }
+
+    /** Portada de la tarjeta (estilo Trello): una imagen subida o un color sólido; ambos nulos = sin portada. */
+    public static function portada($p, $u)
+    {
+        $id = (int) $p['id'];
+        $b = Http::cuerpo();
+        $url = Util::textoONulo($b->url ?? null);
+        $color = Util::textoONulo($b->color ?? null);
+        if ($url !== null && !preg_match('/^\\/api\\/imagenes\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $url)) {
+            throw NegocioException::invalido('PORTADA_INVALIDA', 'La imagen de portada no es válida');
+        }
+        if ($color !== null && !preg_match('/^#[0-9A-Fa-f]{6}$/', $color)) {
+            throw NegocioException::invalido('PORTADA_INVALIDA', 'El color de portada no es válido');
+        }
+        Db::transaccion(function () use ($id, $u, $url, $color) {
+            $rq = self::cargarParaEscribir($id);
+            Permisos::exigirEditar($rq, $u);
+            $colorFinal = $url !== null ? null : $color; // la imagen manda sobre el color
+            if ($rq['portada_url'] !== $url || $rq['portada_color'] !== $colorFinal) {
+                Db::ejecutar('UPDATE requerimientos SET portada_url = ?, portada_color = ?, version = version + 1 WHERE id = ?', [$url, $colorFinal, $id]);
+            }
+            Notificador::cambio($rq, 'PORTADA', $u['nombre'] . ' cambió la portada de ' . $rq['codigo'], $u, false);
+        });
+        Http::json(self::armarDetalle(self::cargar($id)));
+    }
+
+    public static function eliminar($p, $u)
+    {
+        $id = (int) $p['id'];
+        Db::transaccion(function () use ($id, $u) {
+            self::eliminarEnTransaccion($id, $u);
+        });
+        Http::sinContenido();
+    }
+
+    /** Borrado lógico; también lo usa la aprobación de una solicitud de eliminación. */
+    public static function eliminarEnTransaccion($id, array $actor)
+    {
+        $rq = self::cargarParaEscribir($id);
+        Db::ejecutar('UPDATE requerimientos SET eliminado_en = NOW(6), version = version + 1 WHERE id = ?', [$id]);
+        Db::ejecutar(
+            "UPDATE solicitudes_eliminacion SET estado = 'APROBADA', resuelto_por = ?, resuelto_en = NOW(6), comentario_admin = 'RQ eliminado por un administrador' WHERE rq_id = ? AND estado = 'PENDIENTE'",
+            [$actor['id'], $id]
+        );
+        Notificador::cambio($rq, 'RQ_ELIMINADO', $actor['nombre'] . ' eliminó ' . $rq['codigo'], $actor, true);
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    private static function enteros($lista)
+    {
+        $res = [];
+        foreach ((array) $lista as $v) {
+            if (is_int($v) || (is_string($v) && ctype_digit($v))) $res[] = (int) $v;
+            else throw NegocioException::validacion(['ids' => 'valor no válido']);
+        }
+        return array_values(array_unique($res));
+    }
+
+    private static function siguienteCodigo()
+    {
+        $c = Db::una('SELECT valor FROM contadores WHERE nombre = ? FOR UPDATE', [self::CONTADOR]);
+        if (!$c) throw new RuntimeException('Falta el contador RQ');
+        $nuevo = (int) $c['valor'] + 1;
+        Db::ejecutar('UPDATE contadores SET valor = ? WHERE nombre = ?', [$nuevo, self::CONTADOR]);
+        return sprintf('RQEC%07d', $nuevo);
+    }
+
+    /** Código dado a mano (migración desde Smartsheet): debe ser único y adelanta el contador si hace falta. */
+    private static function reservarCodigoManual($codigo)
+    {
+        if (Db::una('SELECT id FROM requerimientos WHERE codigo = ?', [$codigo])) {
+            throw NegocioException::conflicto('CODIGO_DUPLICADO', 'Ya existe el requerimiento ' . $codigo);
+        }
+        $c = Db::una('SELECT valor FROM contadores WHERE nombre = ? FOR UPDATE', [self::CONTADOR]);
+        if (!$c) throw new RuntimeException('Falta el contador RQ');
+        $numero = (int) substr($codigo, 4);
+        if ($numero > (int) $c['valor']) Db::ejecutar('UPDATE contadores SET valor = ? WHERE nombre = ?', [$numero, self::CONTADOR]);
+        return $codigo;
+    }
+
+    private static function validarFechas($inicio, $fin)
+    {
+        if ($inicio !== null && $fin !== null && $fin < $inicio) {
+            throw NegocioException::invalido('FECHAS_INVALIDAS', 'La fecha fin no puede ser anterior a la fecha de inicio');
+        }
+    }
+
+    private static function verificarVersion($recibida, $actual)
+    {
+        if ($recibida !== null && (int) $recibida !== (int) $actual) {
+            throw NegocioException::conflicto('CONFLICTO_VERSION', 'Alguien más modificó este registro. Recarga e inténtalo de nuevo.');
+        }
+    }
+
+    private static function resolverCliente($id)
+    {
+        if ($id === null) return null;
+        if (!Db::una('SELECT id FROM clientes WHERE id = ?', [(int) $id])) throw NegocioException::noEncontrado('Cliente', $id);
+        return (int) $id;
+    }
+
+    /** @return array[] {id, nombre} ordenadas por nombre */
+    private static function resolverHerramientas($ids)
+    {
+        $ids = self::enteros($ids ?? []);
+        if (!$ids) return [];
+        $filas = Db::todas('SELECT id, nombre FROM herramientas WHERE id IN (' . Db::marcas($ids) . ') ORDER BY nombre', $ids);
+        if (count($filas) !== count($ids)) throw NegocioException::invalido('HERRAMIENTA_INVALIDA', 'Alguna de las herramientas no existe');
+        return $filas;
+    }
+
+    private static function herramientasDe($rqId)
+    {
+        return Db::todas('SELECT h.id, h.nombre FROM rq_herramientas rh JOIN herramientas h ON h.id = rh.herramienta_id WHERE rh.rq_id = ? ORDER BY h.nombre', [$rqId]);
+    }
+
+    private static function nombres(array $filas)
+    {
+        if (!$filas) return null;
+        $n = array_column($filas, 'nombre');
+        sort($n);
+        return implode(', ', $n);
+    }
+
+    /**
+     * Asigna responsables y fija inicio/fin en un solo paso, y mueve el RQ entre Pendiente y Asignado:
+     *  · con responsables → exige inicio y fin, y un RQ Pendiente pasa a «Asignado»;
+     *  · sin responsables → un RQ «Asignado» vuelve a Pendiente; uno ya en desarrollo (o más allá) no puede quedarse sin responsable.
+     * Debe llamarse dentro de una transacción con el RQ bloqueado. Si falta la migración V10 (no existe «Asignado»), solo asigna.
+     */
+    private static function aplicarAsignacion(array $rq, array $ids, $inicio, $fin, array $u, $notificar)
+    {
+        $id = (int) $rq['id'];
+        $actual = Flujo::estado((int) $rq['estado_actual_id']);
+        $asignado = Flujo::porCodigo('ASIGNADO');
+        $pendiente = Flujo::porCodigo('PENDIENTE');
+        $ids = array_values(array_unique($ids));
+
+        if ($asignado) {
+            if ($ids && ($inicio === null || $fin === null)) {
+                throw NegocioException::invalido('FECHAS_REQUERIDAS', 'Para asignar hay que indicar la fecha de inicio y la de fin');
+            }
+            if (!$ids && in_array($actual['codigo'], ['EN_DESARROLLO', 'CALIDAD', 'TERMINADO'], true)) {
+                throw NegocioException::invalido('SIN_RESPONSABLE', 'Un RQ en «' . $actual['nombre'] . '» necesita al menos un responsable');
+            }
+        }
+        self::validarFechas($inicio, $fin);
+
+        $antes = self::nombresResponsables($id);
+        $nuevos = self::asignarResponsables($id, $ids);
+        $despues = self::nombresResponsables($id);
+        $huboCambio = self::cambio($id, 'responsables', $antes, $despues, $u['id']);
+        // Las fechas solo se tocan si se asignó a alguien (quitar a todos conserva las fechas).
+        if ($ids) {
+            $huboFechas = self::cambio($id, 'fechaInicio', $rq['fecha_inicio'], $inicio, $u['id']);
+            $huboFechas = self::cambio($id, 'fechaFin', $rq['fecha_fin'], $fin, $u['id']) || $huboFechas;
+            if ($huboFechas) Db::ejecutar('UPDATE requerimientos SET fecha_inicio = ?, fecha_fin = ? WHERE id = ?', [$inicio, $fin, $id]);
+        } else {
+            $huboFechas = false;
+        }
+
+        $nuevoEstado = null;
+        if ($asignado && $ids && $actual['codigo'] === 'PENDIENTE') $nuevoEstado = $asignado;
+        elseif ($asignado && $pendiente && !$ids && $actual['codigo'] === 'ASIGNADO') $nuevoEstado = $pendiente;
+        if ($nuevoEstado) {
+            Db::ejecutar('UPDATE requerimientos SET estado_actual_id = ? WHERE id = ?', [$nuevoEstado['id'], $id]);
+            self::registrarEstado($id, $actual['id'], $nuevoEstado['id'], $u['id'], $ids ? 'Asignado por ' . $u['nombre'] : 'Sin responsables');
+        }
+        Db::ejecutar('UPDATE requerimientos SET version = version + 1, actualizado_en = NOW(6) WHERE id = ?', [$id]);
+
+        if ($notificar && ($huboCambio || $huboFechas || $nuevoEstado)) {
+            if ($ids) {
+                $texto = $u['nombre'] . ' asignó ' . $rq['codigo'] . ' a ' . $despues . ' (' . Util::fechaCorta($inicio) . ' al ' . Util::fechaCorta($fin) . ')';
+            } else {
+                $texto = $u['nombre'] . ' dejó ' . $rq['codigo'] . ' sin responsables';
+            }
+            Notificador::cambio($rq, 'RESPONSABLES', $texto, $u, true, $nuevos);
+        }
+        return $nuevos;
+    }
+
+    /** @return int[] ids de los usuarios recién asignados (no estaban antes) */
+    private static function asignarResponsables($rqId, array $usuarioIds)
+    {
+        $usuarioIds = array_values(array_unique($usuarioIds));
+        if ($usuarioIds) {
+            $encontrados = Db::todas('SELECT id, activo FROM usuarios WHERE id IN (' . Db::marcas($usuarioIds) . ')', $usuarioIds);
+            if (count($encontrados) !== count($usuarioIds)) throw NegocioException::invalido('RESPONSABLE_INVALIDO', 'Alguno de los responsables no existe');
+            foreach ($encontrados as $e) {
+                if (!Util::bool($e['activo'])) throw NegocioException::invalido('RESPONSABLE_INACTIVO', 'No se puede asignar un usuario desactivado');
+            }
+        }
+        $actuales = array_map('intval', array_column(Db::todas('SELECT usuario_id FROM rq_responsables WHERE rq_id = ?', [$rqId]), 'usuario_id'));
+        foreach (array_diff($actuales, $usuarioIds) as $sale) {
+            Db::ejecutar('DELETE FROM rq_responsables WHERE rq_id = ? AND usuario_id = ?', [$rqId, $sale]);
+        }
+        $nuevos = array_values(array_diff($usuarioIds, $actuales));
+        foreach ($nuevos as $uid) {
+            Db::ejecutar('INSERT INTO rq_responsables (rq_id, usuario_id) VALUES (?, ?)', [$rqId, $uid]);
+        }
+        return $nuevos;
+    }
+
+    private static function nombresResponsables($rqId)
+    {
+        $n = array_column(Db::todas('SELECT u.nombre FROM rq_responsables rr JOIN usuarios u ON u.id = rr.usuario_id WHERE rr.rq_id = ?', [$rqId]), 'nombre');
+        if (!$n) return null;
+        sort($n);
+        return implode(', ', $n);
+    }
+
+    private static function registrarEstado($rqId, $anterior, $nuevo, $usuarioId, $comentario)
+    {
+        Db::ejecutar('INSERT INTO rq_historial_estados (rq_id, estado_anterior_id, estado_nuevo_id, usuario_id, comentario) VALUES (?, ?, ?, ?, ?)',
+            [$rqId, $anterior, $nuevo, $usuarioId, Util::textoONulo($comentario)]);
+    }
+
+    private static function cambio($rqId, $campo, $antes, $despues, $usuarioId)
+    {
+        $a = $antes === null ? null : (string) $antes;
+        $d = $despues === null ? null : (string) $despues;
+        if ($a === $d) return false;
+        Db::ejecutar('INSERT INTO rq_historial_cambios (rq_id, campo, valor_anterior, valor_nuevo, usuario_id) VALUES (?, ?, ?, ?, ?)',
+            [$rqId, $campo, Util::recortar($a, 500), Util::recortar($d, 500), $usuarioId]);
+        return true;
+    }
+
+    // ------------------------------------------------------- armado de DTOs
+
+    /** Duración en días entre inicio y fin; si aún no hay fin, los transcurridos hasta hoy. Nunca negativa. */
+    private static function duracion(array $r)
+    {
+        if ($r['fecha_inicio'] === null) return null;
+        $hasta = $r['fecha_fin'] !== null ? $r['fecha_fin'] : Util::hoy();
+        return max(0, Util::dias($r['fecha_inicio'], $hasta));
+    }
+
+    /** Resumen de varios RQs con consultas agrupadas (sin N+1). */
+    public static function resumenes(array $filas)
+    {
+        if (!$filas) return [];
+        $ids = array_map('intval', array_column($filas, 'id'));
+        $in = Db::marcas($ids);
+
+        $herr = [];
+        foreach (Db::todas("SELECT rh.rq_id, h.id, h.nombre FROM rq_herramientas rh JOIN herramientas h ON h.id = rh.herramienta_id WHERE rh.rq_id IN ($in) ORDER BY h.nombre", $ids) as $h) {
+            $herr[(int) $h['rq_id']][] = ['id' => (int) $h['id'], 'nombre' => $h['nombre']];
+        }
+        $resp = [];
+        foreach (Db::todas("SELECT rr.rq_id, rr.usuario_id, u.nombre, u.correo, rr.rol_en_rq FROM rq_responsables rr JOIN usuarios u ON u.id = rr.usuario_id WHERE rr.rq_id IN ($in) ORDER BY rr.creado_en, rr.usuario_id", $ids) as $r) {
+            $resp[(int) $r['rq_id']][] = ['usuarioId' => (int) $r['usuario_id'], 'nombre' => $r['nombre'], 'correo' => $r['correo'], 'rolEnRq' => $r['rol_en_rq']];
+        }
+        $extractos = [];
+        foreach (Db::todas("SELECT rq_id, resumen_texto FROM rq_contenidos WHERE rq_id IN ($in)", $ids) as $c) $extractos[(int) $c['rq_id']] = $c['resumen_texto'];
+        $adj = [];
+        foreach (Db::todas("SELECT rq_id, COUNT(*) AS n FROM adjuntos_rq WHERE rq_id IN ($in) AND eliminado_en IS NULL AND tipo = 'ADJUNTO' GROUP BY rq_id", $ids) as $a) $adj[(int) $a['rq_id']] = (int) $a['n'];
+        $com = [];
+        foreach (Db::todas("SELECT rq_id, COUNT(*) AS n FROM rq_comentarios WHERE rq_id IN ($in) AND eliminado_en IS NULL GROUP BY rq_id", $ids) as $a) $com[(int) $a['rq_id']] = (int) $a['n'];
+        $chk = [];
+        foreach (Db::todas("SELECT rq_id, COUNT(*) AS total, SUM(CASE WHEN hecho = 1 THEN 1 ELSE 0 END) AS hechos FROM rq_checklist WHERE rq_id IN ($in) GROUP BY rq_id", $ids) as $a) {
+            $chk[(int) $a['rq_id']] = [(int) $a['total'], (int) $a['hechos']];
+        }
+
+        $fas = [];
+        foreach (Db::todas("SELECT rq_id, COUNT(*) AS total, SUM(CASE WHEN estado = 'FINALIZADO' THEN 1 ELSE 0 END) AS hechas FROM rq_fases WHERE rq_id IN ($in) GROUP BY rq_id", $ids) as $a) {
+            $fas[(int) $a['rq_id']] = [(int) $a['total'], (int) $a['hechas']];
+        }
+
+        $creadores = [];
+        $uids = array_values(array_unique(array_map('intval', array_column($filas, 'creado_por'))));
+        if ($uids) foreach (Db::todas('SELECT id, nombre FROM usuarios WHERE id IN (' . Db::marcas($uids) . ')', $uids) as $a) $creadores[(int) $a['id']] = $a['nombre'];
+        $sol = Solicitud::de($ids);
+
+        $res = [];
+        foreach ($filas as $r) {
+            $id = (int) $r['id'];
+            $res[] = [
+                'id' => $id,
+                'codigo' => $r['codigo'],
+                'titulo' => $r['titulo'],
+                'cliente' => $r['cliente_id'] === null ? null : ['id' => (int) $r['cliente_id'], 'nombre' => $r['cliente_nombre']],
+                'herramientas' => $herr[$id] ?? [],
+                'estado' => Flujo::dtoEstado($r, 'e_'),
+                'fechaInicio' => $r['fecha_inicio'],
+                'fechaFin' => $r['fecha_fin'],
+                'duracionDias' => self::duracion($r),
+                'enCurso' => $r['fecha_fin'] === null && $r['fecha_inicio'] !== null,
+                'responsables' => $resp[$id] ?? [],
+                'extracto' => $extractos[$id] ?? null,
+                'adjuntos' => $adj[$id] ?? 0,
+                'comentarios' => $com[$id] ?? 0,
+                'checklistTotal' => ($chk[$id] ?? [0, 0])[0],
+                'checklistHechos' => ($chk[$id] ?? [0, 0])[1],
+                'fasesTotal' => ($fas[$id] ?? [0, 0])[0],
+                'fasesFinalizadas' => ($fas[$id] ?? [0, 0])[1],
+                'creadoPorId' => (int) $r['creado_por'],
+                'creadoPor' => $creadores[(int) $r['creado_por']] ?? null,
+                'direccion' => $sol[$id]['direccion'] ?? null,
+                'portadaUrl' => $r['portada_url'],
+                'portadaColor' => $r['portada_color'],
+                'version' => (int) $r['version'],
+                'creadoEn' => Util::iso($r['creado_en']),
+                'actualizadoEn' => Util::iso($r['actualizado_en']),
+                'terminadoEn' => Util::iso($r['terminado_en']),
+            ];
+        }
+        return $res;
+    }
+
+    public static function armarDetalle(array $rq)
+    {
+        $c = Db::una('SELECT contenido, version FROM rq_contenidos WHERE rq_id = ?', [$rq['id']]);
+        $creador = Db::valor('SELECT nombre FROM usuarios WHERE id = ?', [$rq['creado_por']]);
+        return [
+            'rq' => self::resumenes([$rq])[0],
+            'contenido' => $c && $c['contenido'] !== null ? json_decode($c['contenido']) : null,
+            'contenidoVersion' => $c ? (int) $c['version'] : null,
+            'creadoPor' => $creador,
+        ];
+    }
+}
+`,Salud_default=`<?php
+
+/**
+ * GET /api/salud — diagnóstico del servidor para el primer despliegue: versión de PHP, extensiones, conexión a la base,
+ * almacenamiento y límites de subida. Público a propósito y sin secretos (no muestra claves, hosts ni usuarios).
+ */
+class Salud
+{
+    private static $MENSAJES_DB = [
+        1045 => 'usuario o contraseña rechazados',
+        1044 => 'el usuario no tiene permiso sobre la base',
+        1049 => 'la base de datos no existe',
+        2002 => 'no se alcanza el servidor MySQL (¿firewall o nombre incorrecto?)',
+        2006 => 'el servidor MySQL cerró la conexión',
+        9002 => 'conexión rechazada',
+    ];
+
+    public static function diagnostico($p, $u)
+    {
+        $extensiones = [];
+        foreach (['pdo_mysql', 'curl', 'openssl', 'mbstring', 'json', 'fileinfo', 'zlib', 'simplexml'] as $e) $extensiones[$e] = extension_loaded($e);
+
+        $db = ['ok' => false, 'detalle' => null];
+        try {
+            Db::valor('SELECT 1');
+            $db['ok'] = true;
+            $db['tablas'] = (int) Db::valor("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()");
+            $db['cifrado'] = (Db::una("SHOW SESSION STATUS LIKE 'Ssl_cipher'")['Value'] ?? '') !== '';
+        } catch (Throwable $e) {
+            $codigo = $e instanceof PDOException && isset($e->errorInfo[1]) ? (int) $e->errorInfo[1] : (int) $e->getCode();
+            error_log('Diagnóstico: error de base de datos: ' . $e->getMessage());
+            $db['detalle'] = 'error ' . $codigo . ': ' . (self::$MENSAJES_DB[$codigo] ?? 'ver el registro de errores de PHP');
+        }
+
+        $tipo = (string) Config::get('STORAGE_TIPO', 'local');
+        $almacenamiento = ['tipo' => $tipo, 'configurado' => $tipo === 'azure-blob'
+            ? strpos((string) Config::get('AZURE_STORAGE_CONNECTION_STRING', ''), 'AccountKey=') !== false
+            : true];
+
+        $acceso = ['microsoft' => Microsoft::habilitado(), 'piloto' => strlen((string) Config::get('ACCESO_PILOTO_CLAVE', '')) >= 8 && !Microsoft::habilitado(), // con Microsoft el piloto se apaga solo
+            'dev' => Config::bool('DEV_LOGIN', false)];
+
+        $limites = ['upload_max_filesize' => ini_get('upload_max_filesize'), 'post_max_size' => ini_get('post_max_size'),
+            'memory_limit' => ini_get('memory_limit')];
+        $aMb = function ($v) { $n = (int) $v; $u = strtolower(substr(trim((string) $v), -1)); return $u === 'g' ? $n * 1024 : ($u === 'k' ? $n / 1024 : ($u === 'm' ? $n : $n / 1048576)); };
+
+        $problemas = [];
+        if (version_compare(PHP_VERSION, '7.4', '<')) $problemas[] = 'PHP ' . PHP_VERSION . ' es demasiado antiguo (se necesita 7.4 o más)';
+        foreach ($extensiones as $e => $cargada) if (!$cargada && !in_array($e, ['fileinfo', 'zlib', 'simplexml'], true)) $problemas[] = "falta la extensión PHP $e";
+        if (strlen((string) Config::get('JWT_SECRET', '')) < 32) $problemas[] = 'JWT_SECRET falta o tiene menos de 32 caracteres';
+        if (!$db['ok']) $problemas[] = 'sin conexión a la base de datos: ' . $db['detalle'];
+        if ($db['ok'] && $db['tablas'] < 15) $problemas[] = 'la base casi no tiene tablas (¿se aplicaron las migraciones?)';
+        if ($db['ok'] && $db['tablas'] >= 15) {
+            try {
+                if (!Db::una("SHOW COLUMNS FROM usuarios LIKE 'password_hash'")) {
+                    $problemas[] = 'faltan las contraseñas personales en la base: ejecuta backend/src/main/resources/db/migration/V9__password_usuarios.sql (HeidiSQL, sobre gestor_rq)';
+                }
+                if (!Db::una("SHOW COLUMNS FROM rq_checklist LIKE 'responsable_id'")) {
+                    $problemas[] = 'faltan los responsables de los puntos del checklist: ejecuta backend/src/main/resources/db/migration/V13__checklist_responsable.sql (HeidiSQL, sobre gestor_rq)';
+                }
+                if (!Db::una("SELECT 1 FROM roles WHERE codigo = 'COORDINADOR'")) {
+                    $problemas[] = 'falta el rol COORDINADOR en la base: ejecuta backend/src/main/resources/db/migration/V8__rol_coordinador_y_flujo.sql (en HeidiSQL, sobre gestor_rq)';
+                }
+                if (!Db::una("SHOW COLUMNS FROM requerimientos LIKE 'terminado_en'") || !Db::una("SELECT 1 FROM roles WHERE codigo = 'COMERCIAL'")
+                    || !Db::una("SELECT 1 FROM estados WHERE codigo = 'ASIGNADO'")) {
+                    $problemas[] = 'falta la migración V10 (rol COMERCIAL, estados Asignado y En desarrollo): ejecuta backend/src/main/resources/db/migration/V10__comercial_asignacion_y_estados.sql en HeidiSQL sobre gestor_rq ANTES de usar esta versión';
+                }
+                if (!Db::una("SHOW TABLES LIKE 'rq_fases'")) {
+                    $problemas[] = 'falta la migración V11 (fases de RQ): ejecuta backend/src/main/resources/db/migration/V11__fases_de_rq.sql en HeidiSQL sobre gestor_rq ANTES de usar esta versión';
+                }
+                if (!Db::una("SHOW TABLES LIKE 'soportes'")) {
+                    $problemas[] = 'falta la migración V12 (soportes): ejecuta backend/src/main/resources/db/migration/V12__soportes.sql en HeidiSQL sobre gestor_rq ANTES de usar esta versión';
+                }
+            } catch (Throwable $e) {
+                $problemas[] = 'no se pudo comprobar la migración V8';
+            }
+        }
+        if (!$almacenamiento['configurado']) $problemas[] = 'falta AZURE_STORAGE_CONNECTION_STRING';
+        if ($tipo === 'local') {
+            $raiz = (string) Config::get('STORAGE_ROOT', __DIR__ . '/../../storage');
+            if (!is_dir($raiz) && !@mkdir($raiz, 0775, true)) $problemas[] = "no existe y no se pudo crear la carpeta de archivos (STORAGE_ROOT = $raiz): crea la carpeta o cambia la ruta";
+            elseif (!is_writable($raiz)) $problemas[] = "la carpeta de archivos no es escribible (STORAGE_ROOT = $raiz): revisa los permisos";
+            elseif (strpos(str_replace('\\\\', '/', realpath($raiz) ?: $raiz), str_replace('\\\\', '/', realpath(__DIR__ . '/../..') ?: '/////')) === 0) {
+                $problemas[] = 'STORAGE_ROOT está DENTRO de la carpeta de la aplicación: al subir una versión nueva por WinSCP podrías perder los archivos. Usa una carpeta fuera (p. ej. /home/mintaka-archivos)';
+            }
+        }
+        if ($aMb($limites['upload_max_filesize']) < 8 || $aMb($limites['post_max_size']) < 9) {
+            $problemas[] = 'los límites de subida de PHP (' . $limites['upload_max_filesize'] . ' / ' . $limites['post_max_size'] . ') son menores que 8 MB; revisa api/.user.ini (puede tardar unos minutos en aplicarse)';
+        }
+        if (!$acceso['microsoft'] && !$acceso['piloto'] && !$acceso['dev']) $problemas[] = 'no hay ningún método de acceso configurado (Microsoft, piloto o desarrollo)';
+        if ($acceso['dev']) $problemas[] = 'DEV_LOGIN está activo: cualquiera podría entrar como administrador. Desactívalo en un servidor accesible por otros';
+
+        Http::json([
+            'ok' => count($problemas) === 0,
+            'problemas' => $problemas,
+            'php' => PHP_VERSION,
+            'extensiones' => $extensiones,
+            'intl' => class_exists('Normalizer'),
+            'baseDeDatos' => $db,
+            'almacenamiento' => $almacenamiento,
+            'acceso' => $acceso,
+            'limites' => $limites,
+            'zonaHoraria' => date_default_timezone_get(),
+            'horaServidor' => date('c'),
+        ]);
+    }
+}
+`,Solicitud_default=`<?php
+
+/**
+ * Datos de la solicitud de un RQ que vienen de Smartsheet: «Dirección» y el correo de quien lo pidió.
+ * («Solicitado por» no se guarda aquí: es el creador del RQ, requerimientos.creado_por.)
+ * La tabla se crea sola (rq_solicitud), igual que presencia o usuario_fotos: no hace falta migración.
+ */
+class Solicitud
+{
+    /** Crea la tabla si falta. Llamar ANTES de abrir una transacción: el CREATE TABLE confirma la transacción en curso. */
+    public static function asegurar()
+    {
+        Db::ejecutar('CREATE TABLE IF NOT EXISTS rq_solicitud (
+            rq_id BIGINT NOT NULL PRIMARY KEY,
+            direccion VARCHAR(200) NULL,
+            solicitante_correo VARCHAR(200) NULL,
+            CONSTRAINT fk_solicitud_rq FOREIGN KEY (rq_id) REFERENCES requerimientos (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    }
+
+    private static function conTabla(callable $fn)
+    {
+        try {
+            return $fn();
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1146) throw $e;
+            self::asegurar();
+            return $fn();
+        }
+    }
+
+    /** [rq_id => ['direccion' => …, 'correo' => …]] de los RQs pedidos. */
+    public static function de(array $ids)
+    {
+        if (!$ids) return [];
+        $in = Db::marcas($ids);
+        $filas = self::conTabla(function () use ($in, $ids) {
+            return Db::todas("SELECT rq_id, direccion, solicitante_correo FROM rq_solicitud WHERE rq_id IN ($in)", $ids);
+        });
+        $r = [];
+        foreach ($filas as $f) $r[(int) $f['rq_id']] = ['direccion' => $f['direccion'], 'correo' => $f['solicitante_correo']];
+        return $r;
+    }
+
+    /** Guarda (o corrige) los datos; lo que venga vacío no borra lo que ya había. */
+    public static function guardar($rqId, $direccion, $correo)
+    {
+        $direccion = trim((string) $direccion); $correo = trim((string) $correo);
+        if ($direccion === '' && $correo === '') return;
+        self::conTabla(function () use ($rqId, $direccion, $correo) {
+            Db::ejecutar('INSERT INTO rq_solicitud (rq_id, direccion, solicitante_correo) VALUES (?, ?, ?)
+                          ON DUPLICATE KEY UPDATE direccion = COALESCE(VALUES(direccion), direccion), solicitante_correo = COALESCE(VALUES(solicitante_correo), solicitante_correo)',
+                [$rqId, $direccion === '' ? null : mb_substr($direccion, 0, 200), $correo === '' ? null : mb_substr(mb_strtolower($correo), 0, 200)]);
+        });
+    }
+}
+`,Soportes_default=`<?php
+
+/**
+ * Soportes: interrupciones no planificadas (alguien pide ayuda con una app) que registra la propia persona que las atiende
+ * (desarrollador, coordinador o administrador); nadie se los asigna. Sirven para los indicadores: en qué se fue el tiempo.
+ * No hay cronómetro manual: el soporte nace «en curso» con la hora de inicio, se cierra con un botón y los minutos se calculan solos
+ * (se pueden corregir). También se puede registrar uno que ya terminó indicando cuántos minutos tomó.
+ */
+class Soportes
+{
+    const MAX_MINUTOS = 1440;
+    const MINUTOS_POR_DEFECTO_MAX = 480; // un soporte olvidado abierto no cuenta más de 8 h salvo que se corrija
+    const ESTANCADO_MIN = 480;           // abierto 8 h o más: estancado (alerta al coordinador, al administrador y a la propia persona)
+    const CRITICO_MIN = 1440;            // abierto 1 día o más
+    const MAX_EVIDENCIA = 5 * 1024 * 1024;
+
+    const SELECT = 'SELECT s.*, u.nombre AS usuario_nombre, c.nombre AS cliente_nombre, h.nombre AS herramienta_nombre, ev.url AS evidencia_url,
+            TIMESTAMPDIFF(MINUTE, s.inicio, COALESCE(s.cierre, NOW(6))) AS transcurridos
+        FROM soportes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN clientes c ON c.id = s.cliente_id LEFT JOIN herramientas h ON h.id = s.herramienta_id
+        LEFT JOIN soporte_evidencias ev ON ev.soporte_id = s.id';
+
+    private static $tablasListas = false;
+
+    /**
+     * Crea (una vez por petición) las tablas auxiliares si aún no existen, como \`presencia\` y \`usuario_fotos\`: no hace falta migración.
+     *  - soporte_evidencias: la imagen del correo que concluye el soporte (obligatoria para cerrar uno en curso)
+     *  - soporte_avisos: qué alertas de «estancado» ya se enviaron (una por soporte y nivel)
+     */
+    public static function asegurar()
+    {
+        if (self::$tablasListas) return;
+        Db::ejecutar('CREATE TABLE IF NOT EXISTS soporte_evidencias (
+            soporte_id BIGINT NOT NULL PRIMARY KEY,
+            url VARCHAR(200) NOT NULL,
+            subido_en DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+            CONSTRAINT fk_evidencia_soporte FOREIGN KEY (soporte_id) REFERENCES soportes (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        Db::ejecutar('CREATE TABLE IF NOT EXISTS soporte_avisos (
+            soporte_id BIGINT NOT NULL,
+            nivel VARCHAR(10) NOT NULL,
+            creado_en DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+            PRIMARY KEY (soporte_id, nivel),
+            CONSTRAINT fk_aviso_soporte FOREIGN KEY (soporte_id) REFERENCES soportes (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        self::$tablasListas = true;
+    }
+
+    public static function dto(array $s)
+    {
+        $abierto = $s['cierre'] === null;
+        return [
+            'id' => (int) $s['id'],
+            'usuarioId' => (int) $s['usuario_id'],
+            'usuario' => $s['usuario_nombre'],
+            'titulo' => $s['titulo'],
+            'cliente' => $s['cliente_id'] === null ? null : ['id' => (int) $s['cliente_id'], 'nombre' => $s['cliente_nombre']],
+            'herramienta' => $s['herramienta_id'] === null ? null : ['id' => (int) $s['herramienta_id'], 'nombre' => $s['herramienta_nombre']],
+            'nota' => $s['nota'],
+            'inicio' => Util::iso($s['inicio']),
+            'cierre' => Util::iso($s['cierre']),
+            'enCurso' => $abierto,
+            'minutos' => $abierto ? (int) $s['transcurridos'] : (int) $s['minutos'],
+            'evidenciaUrl' => $s['evidencia_url'] ?? null,
+            'estancado' => $abierto && (int) $s['transcurridos'] >= self::ESTANCADO_MIN,
+            'critico' => $abierto && (int) $s['transcurridos'] >= self::CRITICO_MIN,
+        ];
+    }
+
+    private static function cargar($id)
+    {
+        self::asegurar();
+        $s = Db::una(self::SELECT . ' WHERE s.id = ?', [$id]);
+        if (!$s) throw NegocioException::noEncontrado('Soporte', $id);
+        return $s;
+    }
+
+    private static function exigirDuenoOGestor(array $s, array $u)
+    {
+        if ((int) $s['usuario_id'] !== (int) $u['id'] && !Permisos::gestor($u)) throw NegocioException::prohibido('Este soporte lo registró otra persona');
+    }
+
+    private static function entero($v, $campo, $min, $max)
+    {
+        if (!is_int($v) && !(is_string($v) && ctype_digit($v))) throw NegocioException::validacion([$campo => 'debe ser un número entero']);
+        $n = (int) $v;
+        if ($n < $min || $n > $max) throw NegocioException::validacion([$campo => "debe estar entre $min y $max"]);
+        return $n;
+    }
+
+    private static function catalogo($tabla, $id, $campo)
+    {
+        if ($id === null || $id === '' || $id === 0) return null;
+        if (!is_int($id) && !(is_string($id) && ctype_digit($id))) throw NegocioException::validacion([$campo => 'valor no válido']);
+        if (!Db::una("SELECT 1 FROM $tabla WHERE id = ?", [(int) $id])) throw NegocioException::invalido(strtoupper($campo) . '_INVALIDO', 'No existe el elemento elegido');
+        return (int) $id;
+    }
+
+    /** GET /api/soportes?usuarioId=&desde=&hasta=&abiertos=: cada quien ve los suyos; el coordinador, los de cualquiera. */
+    public static function listar($p, $u)
+    {
+        self::asegurar();
+        $w = ['1 = 1'];
+        $params = [];
+        if (!Permisos::gestor($u)) {
+            $w[] = 's.usuario_id = ?';
+            $params[] = $u['id'];
+        } elseif (Http::consulta('usuarioId') !== null) {
+            $w[] = 's.usuario_id = ?';
+            $params[] = (int) Http::consulta('usuarioId');
+        }
+        $desde = Util::fecha(Http::consulta('desde'), 'desde');
+        $hasta = Util::fecha(Http::consulta('hasta'), 'hasta');
+        if ($desde) { $w[] = 's.inicio >= ?'; $params[] = $desde . ' 00:00:00'; }
+        if ($hasta) { $w[] = 's.inicio < ?'; $params[] = date('Y-m-d', strtotime($hasta . ' +1 day')) . ' 00:00:00'; }
+        if (Http::consultaBool('abiertos', false)) $w[] = 's.cierre IS NULL';
+        $limite = min(max((int) Http::consulta('limite', 100), 1), 300);
+        Http::json(array_map([self::class, 'dto'], Db::todas(self::SELECT . ' WHERE ' . implode(' AND ', $w) . " ORDER BY s.inicio DESC, s.id DESC LIMIT $limite", $params)));
+    }
+
+    /** POST /api/soportes {titulo, clienteId?, herramientaId?, nota?, terminado?, minutos?} */
+    public static function crear($p, $u)
+    {
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('titulo', true, 255)->texto('nota', false, 1000)->ok();
+        $cliente = self::catalogo('clientes', $b->clienteId ?? null, 'clienteId');
+        $herramienta = self::catalogo('herramientas', $b->herramientaId ?? null, 'herramientaId');
+        $terminado = !empty($b->terminado);
+        $nota = Util::textoONulo($b->nota ?? null);
+        if ($terminado) {
+            $min = self::entero($b->minutos ?? null, 'minutos', 1, self::MAX_MINUTOS);
+            $id = Db::insertar('INSERT INTO soportes (usuario_id, titulo, cliente_id, herramienta_id, nota, inicio, cierre, minutos) VALUES (?, ?, ?, ?, ?, NOW(6) - INTERVAL ' . $min . ' MINUTE, NOW(6), ?)',
+                [$u['id'], trim($b->titulo), $cliente, $herramienta, $nota, $min]);
+        } else {
+            $id = Db::insertar('INSERT INTO soportes (usuario_id, titulo, cliente_id, herramienta_id, nota, inicio) VALUES (?, ?, ?, ?, ?, NOW(6))',
+                [$u['id'], trim($b->titulo), $cliente, $herramienta, $nota]);
+        }
+        Http::json(self::dto(self::cargar($id)), 201);
+    }
+
+    /** POST /api/soportes/{id}/cerrar {minutos?}: por defecto, el tiempo transcurrido. */
+    public static function cerrar($p, $u)
+    {
+        $s = self::cargar((int) $p['id']);
+        self::exigirDuenoOGestor($s, $u);
+        if ($s['cierre'] !== null) throw NegocioException::conflicto('YA_CERRADO', 'Este soporte ya estaba cerrado');
+        if (empty($s['evidencia_url'])) {
+            throw NegocioException::invalido('EVIDENCIA_REQUERIDA', 'Para cerrar el soporte sube la imagen del correo que lo concluye');
+        }
+        $b = Http::cuerpo();
+        $min = isset($b->minutos) ? self::entero($b->minutos, 'minutos', 1, self::MAX_MINUTOS) : max(1, min((int) $s['transcurridos'], self::MINUTOS_POR_DEFECTO_MAX));
+        Db::ejecutar('UPDATE soportes SET cierre = NOW(6), minutos = ? WHERE id = ?', [$min, $s['id']]);
+        Http::json(self::dto(self::cargar((int) $s['id'])));
+    }
+
+    /** PUT /api/soportes/{id} {titulo, clienteId?, herramientaId?, nota?, minutos?} */
+    public static function actualizar($p, $u)
+    {
+        $s = self::cargar((int) $p['id']);
+        self::exigirDuenoOGestor($s, $u);
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('titulo', true, 255)->texto('nota', false, 1000)->ok();
+        $cliente = self::catalogo('clientes', $b->clienteId ?? null, 'clienteId');
+        $herramienta = self::catalogo('herramientas', $b->herramientaId ?? null, 'herramientaId');
+        $min = $s['cierre'] !== null && isset($b->minutos) ? self::entero($b->minutos, 'minutos', 1, self::MAX_MINUTOS) : $s['minutos'];
+        Db::ejecutar('UPDATE soportes SET titulo = ?, cliente_id = ?, herramienta_id = ?, nota = ?, minutos = ? WHERE id = ?',
+            [trim($b->titulo), $cliente, $herramienta, Util::textoONulo($b->nota ?? null), $min, $s['id']]);
+        Http::json(self::dto(self::cargar((int) $s['id'])));
+    }
+
+    public static function eliminar($p, $u)
+    {
+        $s = self::cargar((int) $p['id']);
+        self::exigirDuenoOGestor($s, $u);
+        Db::ejecutar('DELETE FROM soportes WHERE id = ?', [$s['id']]);
+        if (!empty($s['evidencia_url'])) Adjuntos::borrarImagenPorUrl($s['evidencia_url']);
+        Http::sinContenido();
+    }
+
+    /** POST /api/soportes/{id}/evidencia (multipart, campo «archivo»): la imagen del correo que concluye el soporte. Reemplaza la anterior. */
+    public static function subirEvidencia($p, $u)
+    {
+        $s = self::cargar((int) $p['id']);
+        self::exigirDuenoOGestor($s, $u);
+        $nueva = Adjuntos::guardarImagenPropia($u, self::MAX_EVIDENCIA);
+        $url = '/api/imagenes/' . $nueva['clave_almacenamiento'];
+        Db::ejecutar('INSERT INTO soporte_evidencias (soporte_id, url) VALUES (?, ?) ON DUPLICATE KEY UPDATE url = VALUES(url), subido_en = CURRENT_TIMESTAMP(6)', [$s['id'], $url]);
+        if (!empty($s['evidencia_url'])) Adjuntos::borrarImagenPorUrl($s['evidencia_url']);
+        Http::json(self::dto(self::cargar((int) $s['id'])), 201);
+    }
+
+    /**
+     * POST /api/soportes/{id}/ayuda {mensaje?}: la persona avisa a coordinadores y administradores (campana) de que está atascada con este soporte.
+     * Como mucho un aviso cada 5 minutos por persona, para que no se use como timbre.
+     */
+    public static function pedirAyuda($p, $u)
+    {
+        $s = self::cargar((int) $p['id']);
+        if ((int) $s['usuario_id'] !== (int) $u['id']) throw NegocioException::prohibido('Solo quien atiende el soporte puede pedir ayuda por él');
+        if ($s['cierre'] !== null) throw NegocioException::conflicto('YA_CERRADO', 'Este soporte ya está cerrado');
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('mensaje', false, 300)->ok();
+        if (Db::una("SELECT 1 FROM notificaciones WHERE actor_id = ? AND tipo = 'SOPORTE_AYUDA' AND creado_en > NOW(6) - INTERVAL 5 MINUTE LIMIT 1", [$u['id']])) {
+            throw NegocioException::conflicto('AYUDA_RECIENTE', 'Ya avisaste hace pocos minutos. Espera un poco o habla directamente con el coordinador.');
+        }
+        $extra = Util::textoONulo($b->mensaje ?? null);
+        $texto = $u['nombre'] . ' pide ayuda con el soporte «' . Util::recortar($s['titulo'], 100) . '» (lleva ' . self::duracion((int) $s['transcurridos']) . ')' . ($extra === null ? '' : ': ' . $extra);
+        $destinatarios = array_unique(array_merge(Usuarios::idsPorRol('ADMIN'), Usuarios::idsPorRol('COORDINADOR')));
+        $enviados = 0;
+        foreach ($destinatarios as $uid) {
+            if ((int) $uid === (int) $u['id']) continue;
+            Db::ejecutar("INSERT INTO notificaciones (usuario_id, rq_id, tipo, mensaje, actor_id) VALUES (?, NULL, 'SOPORTE_AYUDA', ?, ?)", [$uid, Util::recortar($texto, 400), $u['id']]);
+            $enviados++;
+        }
+        Http::json(['avisados' => $enviados]);
+    }
+
+    private static function duracion($min)
+    {
+        return $min >= 60 ? floor($min / 60) . ' h ' . ($min % 60) . ' min' : $min . ' min';
+    }
+}
+`,TextoPlano_default=`<?php
+
+/** Extrae el texto plano de un documento Tiptap/ProseMirror (objeto decodificado de JSON) para usarlo como extracto. */
+class TextoPlano
+{
+    public static function extracto($documento, $maxCaracteres)
+    {
+        if (!is_object($documento) && !is_array($documento)) return null;
+        $sb = '';
+        self::recorrer($documento, $sb, $maxCaracteres + 1);
+        $texto = trim(preg_replace('/\\s+/u', ' ', $sb));
+        if ($texto === '') return null;
+        return mb_strlen($texto) > $maxCaracteres ? trim(mb_substr($texto, 0, $maxCaracteres - 1)) . '…' : $texto;
+    }
+
+    private static function recorrer($nodo, &$sb, $limite)
+    {
+        if (mb_strlen($sb) >= $limite) return;
+        if (!is_object($nodo)) return;
+        if (isset($nodo->text) && is_string($nodo->text)) $sb .= $nodo->text;
+        if (isset($nodo->content) && is_array($nodo->content)) {
+            foreach ($nodo->content as $hijo) {
+                self::recorrer($hijo, $sb, $limite);
+                if (is_object($hijo) && (($hijo->type ?? null) !== 'text')) $sb .= ' ';
+            }
+        }
+    }
+}
+`,Usuarios_default=`<?php
+
+/** Usuarios y roles: consultas compartidas y endpoints de /api/usuarios y /api/preferencias. */
+class Usuarios
+{
+    /** Añade los roles (ordenados) a una lista de filas de usuarios y los convierte a UsuarioDto. */
+    public static function dtos(array $filas)
+    {
+        if (!$filas) return [];
+        $ids = array_column($filas, 'id');
+        $roles = self::rolesDe($ids);
+        $res = [];
+        foreach ($filas as $u) {
+            $res[] = [
+                'id' => (int) $u['id'],
+                'correo' => $u['correo'],
+                'nombre' => $u['nombre'],
+                'activo' => Util::bool($u['activo']),
+                'conClave' => !empty($u['password_hash']), // nunca se envía el hash, solo si existe
+                'roles' => $roles[(int) $u['id']] ?? [],
+            ];
+        }
+        return $res;
+    }
+
+    /** @return array id usuario => [códigos de rol ordenados] */
+    public static function rolesDe(array $ids)
+    {
+        $res = [];
+        if (!$ids) return $res;
+        $filas = Db::todas(
+            'SELECT ur.usuario_id, r.codigo FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.usuario_id IN (' . Db::marcas($ids) . ') ORDER BY r.codigo',
+            array_values($ids)
+        );
+        foreach ($filas as $f) $res[(int) $f['usuario_id']][] = $f['codigo'];
+        return $res;
+    }
+
+    public static function porId($id)
+    {
+        return Db::una('SELECT * FROM usuarios WHERE id = ?', [$id]);
+    }
+
+    public static function dtoPorId($id)
+    {
+        $u = self::porId($id);
+        return $u ? self::dtos([$u])[0] : null;
+    }
+
+    /** Ids de los administradores activos (reciben los avisos de solicitudes de eliminación). */
+    public static function idsPorRol($codigo)
+    {
+        return array_map('intval', array_column(Db::todas(
+            'SELECT DISTINCT u.id FROM usuarios u JOIN usuario_roles ur ON ur.usuario_id = u.id JOIN roles r ON r.id = ur.rol_id WHERE r.codigo = ? AND u.activo = 1',
+            [$codigo]
+        ), 'id'));
+    }
+
+    /** Valida que existan todos los códigos de rol y devuelve sus ids. */
+    private static function resolverRoles($codigos)
+    {
+        $codigos = array_values(array_unique((array) $codigos));
+        if (!$codigos) throw NegocioException::invalido('ROL_REQUERIDO', 'El usuario debe tener al menos un rol');
+        $filas = Db::todas('SELECT id, codigo FROM roles WHERE codigo IN (' . Db::marcas($codigos) . ')', $codigos);
+        if (count($filas) !== count($codigos)) throw NegocioException::invalido('ROL_INVALIDO', 'Alguno de los roles no existe');
+        return array_map('intval', array_column($filas, 'id'));
+    }
+
+    private static function asignarRoles($usuarioId, array $rolIds)
+    {
+        Db::ejecutar('DELETE FROM usuario_roles WHERE usuario_id = ?', [$usuarioId]);
+        foreach ($rolIds as $rid) {
+            Db::ejecutar('INSERT INTO usuario_roles (usuario_id, rol_id) VALUES (?, ?)', [$usuarioId, $rid]);
+        }
+    }
+
+    /** Solo un administrador puede dar el rol ADMIN. */
+    private static function exigirPuedeDarRoles(array $actor, $roles)
+    {
+        if (!Auth::esAdmin($actor) && in_array('ADMIN', (array) $roles, true)) {
+            throw NegocioException::prohibido('Solo un administrador puede dar el rol Administrador');
+        }
+    }
+
+    // ---------------------------------------------------------------- endpoints
+
+    public static function listar($p, $u)
+    {
+        $soloActivos = Http::consultaBool('soloActivos', true);
+        $filas = Db::todas('SELECT * FROM usuarios ' . ($soloActivos ? 'WHERE activo = 1 ' : '') . 'ORDER BY nombre ASC');
+        Http::json(self::dtos($filas));
+    }
+
+    public static function codigosRol($p, $u)
+    {
+        Http::json(array_column(Db::todas('SELECT codigo FROM roles ORDER BY codigo'), 'codigo'));
+    }
+
+    public static function crear($p, $u)
+    {
+        $b = Http::cuerpo();
+        // 'correo' es el nombre de usuario con el que entra la persona (puede ser un correo o no).
+        (new Validar($b))->texto('correo', true)->usuario('correo')->texto('nombre', true, 120)->lista('roles', true, true)->ok();
+        self::exigirPuedeDarRoles($u, $b->roles);
+        $correo = Util::usuario($b->correo);
+        if (Db::una('SELECT id FROM usuarios WHERE LOWER(correo) = ?', [$correo])) {
+            throw NegocioException::conflicto('USUARIO_DUPLICADO', 'Ya existe un usuario con ese nombre de usuario');
+        }
+        $clave = isset($b->clave) && is_string($b->clave) && $b->clave !== '' ? $b->clave : null;
+        if ($clave !== null) self::validarClave($clave); // antes de crear nada: si es inválida no queda un usuario a medias
+        $rolIds = self::resolverRoles($b->roles);
+        $id = Db::transaccion(function () use ($correo, $b, $rolIds) {
+            $id = Db::insertar('INSERT INTO usuarios (correo, nombre) VALUES (?, ?)', [$correo, trim($b->nombre)]);
+            self::asignarRoles($id, $rolIds);
+            return $id;
+        });
+        if ($clave !== null) self::guardarClave($id, $clave);
+        Http::json(self::dtoPorId($id), 201);
+    }
+
+    public static function actualizar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $usuario = self::porId($id);
+        if (!$usuario) throw NegocioException::noEncontrado('Usuario', $id);
+        $b = Http::cuerpo();
+        // El coordinador gestiona usuarios, pero nunca toca a un administrador ni da ese rol.
+        if (!Auth::esAdmin($u) && in_array('ADMIN', self::rolesDe([(int) $id])[(int) $id] ?? [], true)) {
+            throw NegocioException::prohibido('Solo un administrador puede modificar a otro administrador');
+        }
+        if (isset($b->roles)) self::exigirPuedeDarRoles($u, $b->roles);
+        $nombre = isset($b->nombre) && is_string($b->nombre) && trim($b->nombre) !== '' ? mb_substr(trim($b->nombre), 0, 120) : $usuario['nombre'];
+        $correo = $usuario['correo'];
+        if (isset($b->correo) && is_string($b->correo) && Util::usuario($b->correo) !== mb_strtolower($usuario['correo'])) {
+            (new Validar($b))->usuario('correo')->ok();
+            $correo = Util::usuario($b->correo);
+            if (Db::una('SELECT id FROM usuarios WHERE LOWER(correo) = ? AND id <> ?', [$correo, $id])) {
+                throw NegocioException::conflicto('USUARIO_DUPLICADO', 'Ya existe un usuario con ese nombre de usuario');
+            }
+        }
+        $activo = isset($b->activo) ? ($b->activo ? 1 : 0) : (int) $usuario['activo'];
+        $rolIds = isset($b->roles) ? self::resolverRoles($b->roles) : null;
+        Db::transaccion(function () use ($id, $nombre, $correo, $activo, $rolIds) {
+            Db::ejecutar('UPDATE usuarios SET nombre = ?, correo = ?, activo = ? WHERE id = ?', [$nombre, $correo, $activo, $id]);
+            if ($rolIds !== null) self::asignarRoles($id, $rolIds);
+        });
+        Http::json(self::dtoPorId($id));
+    }
+
+    /**
+     * Elimina un usuario SOLO si no dejó huella (RQs creados o asignados, comentarios, historial, adjuntos…): la base lo impide con
+     * sus claves foráneas y entonces se responde 409 sugiriendo desactivarlo, que conserva el historial y le cierra el acceso igual.
+     */
+    public static function eliminar($p, $u)
+    {
+        $id = (int) $p['id'];
+        $usuario = self::porId($id);
+        if (!$usuario) throw NegocioException::noEncontrado('Usuario', $id);
+        if ($id === (int) $u['id']) throw NegocioException::conflicto('NO_TE_ELIMINES', 'No puedes eliminar tu propio usuario');
+        if (!Auth::esAdmin($u) && in_array('ADMIN', self::rolesDe([$id])[$id] ?? [], true)) {
+            throw NegocioException::prohibido('Solo un administrador puede eliminar a otro administrador');
+        }
+        try {
+            Db::transaccion(function () use ($id) {
+                Db::ejecutar('DELETE FROM usuario_roles WHERE usuario_id = ?', [$id]);
+                try { Db::ejecutar('DELETE FROM presencia WHERE usuario_id = ?', [$id]); } catch (PDOException $e) { /* la tabla puede no existir aún */ }
+                Db::ejecutar('DELETE FROM usuarios WHERE id = ?', [$id]);
+            });
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1451) { // la base lo impide: tiene historial
+                throw NegocioException::conflicto('USUARIO_CON_HISTORIAL',
+                    'No se puede eliminar a ' . $usuario['nombre'] . ' porque ya tiene actividad (RQs, comentarios o historial). Desactívalo: no podrá entrar y se conserva el historial.');
+            }
+            throw $e;
+        }
+        Http::sinContenido();
+    }
+
+    // ---------------------------------------------------------------- contraseñas
+
+    /** Valida y guarda una contraseña personal (solo el hash bcrypt). */
+    private static function validarClave($clave)
+    {
+        if (strlen($clave) < 6) throw NegocioException::invalido('CLAVE_DEBIL', 'La contraseña debe tener al menos 6 caracteres');
+        if (strlen($clave) > 72) throw NegocioException::invalido('CLAVE_LARGA', 'La contraseña no puede superar 72 caracteres');
+    }
+
+    public static function guardarClave($usuarioId, $clave)
+    {
+        self::validarClave($clave);
+        try {
+            Db::ejecutar('UPDATE usuarios SET password_hash = ?, password_cambiada_en = NOW(6) WHERE id = ?', [password_hash($clave, PASSWORD_DEFAULT), $usuarioId]);
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1054) throw new NegocioException(503, 'MIGRACION_PENDIENTE', 'Falta ejecutar la migración V9 (contraseñas) en la base de datos.');
+            throw $e;
+        }
+    }
+
+    /** El coordinador gestiona contraseñas, pero nunca las de un administrador. */
+    private static function exigirPuedeTocarClave(array $actor, $id)
+    {
+        if (!self::porId($id)) throw NegocioException::noEncontrado('Usuario', $id);
+        if (!Auth::esAdmin($actor) && in_array('ADMIN', self::rolesDe([$id])[$id] ?? [], true)) {
+            throw NegocioException::prohibido('Solo un administrador puede cambiar la contraseña de otro administrador');
+        }
+    }
+
+    public static function establecerClave($p, $u)
+    {
+        $id = (int) $p['id'];
+        self::exigirPuedeTocarClave($u, $id);
+        $b = Http::cuerpo();
+        (new Validar($b))->texto('clave', true, 200)->ok();
+        self::guardarClave($id, (string) $b->clave);
+        Http::json(self::dtoPorId($id));
+    }
+
+    /** Quita la contraseña personal: la cuenta vuelve a entrar solo con Microsoft 365 o con el código compartido. */
+    public static function quitarClave($p, $u)
+    {
+        $id = (int) $p['id'];
+        self::exigirPuedeTocarClave($u, $id);
+        try {
+            Db::ejecutar('UPDATE usuarios SET password_hash = NULL, password_cambiada_en = NULL WHERE id = ?', [$id]);
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1054) throw new NegocioException(503, 'MIGRACION_PENDIENTE', 'Falta ejecutar la migración V9 (contraseñas) en la base de datos.');
+            throw $e;
+        }
+        Http::json(self::dtoPorId($id));
+    }
+
+    // ------------------------------------------------------------- preferencias
+
+    public static function fondo($p, $u)
+    {
+        $f = Db::valor('SELECT fondo FROM usuarios WHERE id = ?', [$u['id']]);
+        Http::json(['fondo' => $f]);
+    }
+
+    public static function cambiarFondo($p, $u)
+    {
+        $b = Http::cuerpo();
+        $fondo = Util::textoONulo($b->fondo ?? null);
+        // color:#RRGGBB | grad:clave | img:/api/imagenes/uuid — no se aceptan URLs externas arbitrarias.
+        $valido = '/^(color:#[0-9A-Fa-f]{6}|grad:[a-z0-9-]{1,30}|img:\\/api\\/imagenes\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/';
+        if ($fondo !== null && !preg_match($valido, $fondo)) throw NegocioException::invalido('FONDO_INVALIDO', 'Fondo no válido');
+        Db::ejecutar('UPDATE usuarios SET fondo = ? WHERE id = ?', [$fondo, $u['id']]);
+        Http::json(['fondo' => $fondo]);
+    }
+}
+`,Util_default=`<?php
+
+/** Utilidades pequeñas compartidas por los módulos. */
+class Util
+{
+    /** DATETIME(6) en UTC → "2026-10-20T15:10:40.168175Z" (o null). */
+    public static function iso($dt)
+    {
+        if ($dt === null || $dt === '') return null;
+        $d = DateTime::createFromFormat('Y-m-d H:i:s.u', $dt, new DateTimeZone('UTC'));
+        if ($d === false) $d = DateTime::createFromFormat('Y-m-d H:i:s', $dt, new DateTimeZone('UTC'));
+        if ($d === false) return null;
+        return $d->format('Y-m-d\\TH:i:s.u\\Z');
+    }
+
+    public static function hoy()
+    {
+        return date('Y-m-d');
+    }
+
+    /** Días entre dos fechas Y-m-d (b - a). */
+    public static function dias($a, $b)
+    {
+        return (int) round((strtotime($b . ' UTC') - strtotime($a . ' UTC')) / 86400);
+    }
+
+    /** Nombre de usuario para entrar: se recorta, los espacios repetidos se vuelven uno y no distingue mayúsculas («Ana  Pérez» = «ana pérez»). */
+    public static function usuario($v)
+    {
+        return mb_strtolower(trim(preg_replace('/\\s+/u', ' ', (string) $v)));
+    }
+
+    public static function bool($v)
+    {
+        return (bool) (int) $v;
+    }
+
+    /** Escapa % _ \\ para un LIKE ... ESCAPE '\\\\'. */
+    public static function like($texto)
+    {
+        return '%' . str_replace(['\\\\', '%', '_'], ['\\\\\\\\', '\\\\%', '\\\\_'], mb_strtolower(trim($texto))) . '%';
+    }
+
+    public static function recortar($s, $max)
+    {
+        if ($s === null) return null;
+        return mb_strlen($s) > $max ? mb_substr($s, 0, $max - 3) . '...' : $s;
+    }
+
+    /** Fecha "Y-m-d" válida o null (los campos de fecha del cuerpo llegan como texto ISO). */
+    public static function fecha($v, $campo = 'fecha')
+    {
+        if ($v === null || $v === '') return null;
+        $d = DateTime::createFromFormat('Y-m-d', (string) $v);
+        if ($d === false || $d->format('Y-m-d') !== $v) {
+            throw NegocioException::validacion([$campo => 'fecha no válida']);
+        }
+        return $v;
+    }
+
+    /** 2026-10-21 → 21/10/2026 (para mensajes). */
+    public static function fechaCorta($f)
+    {
+        if ($f === null || $f === '') return '—';
+        $p = explode('-', substr((string) $f, 0, 10));
+        return count($p) === 3 ? $p[2] . '/' . $p[1] . '/' . $p[0] : (string) $f;
+    }
+
+    /** Texto o null (cadena vacía = null). */
+    public static function textoONulo($v)
+    {
+        if ($v === null) return null;
+        $t = trim((string) $v);
+        return $t === '' ? null : $t;
+    }
+}
+`,Validar_default=`<?php
+
+/** Validación de cuerpos JSON (equivale a las anotaciones @NotBlank/@Size del backend Java). */
+class Validar
+{
+    private $errores = [];
+    private $cuerpo;
+
+    public function __construct($cuerpo)
+    {
+        $this->cuerpo = $cuerpo;
+    }
+
+    public function texto($campo, $obligatorio, $max = null)
+    {
+        $v = $this->cuerpo->$campo ?? null;
+        if ($v !== null && !is_string($v)) {
+            $this->errores[$campo] = 'debe ser texto';
+        } elseif ($obligatorio && ($v === null || trim($v) === '')) {
+            $this->errores[$campo] = 'no debe estar vacío';
+        } elseif ($max !== null && $v !== null && mb_strlen($v) > $max) {
+            $this->errores[$campo] = "el tamaño debe estar entre 0 y $max";
+        }
+        return $this;
+    }
+
+    public function patron($campo, $regex, $mensaje)
+    {
+        $v = $this->cuerpo->$campo ?? null;
+        if ($v !== null && !preg_match($regex, (string) $v)) $this->errores[$campo] = $mensaje;
+        return $this;
+    }
+
+    public function requerido($campo)
+    {
+        if (!isset($this->cuerpo->$campo)) $this->errores[$campo] = 'no debe ser nulo';
+        return $this;
+    }
+
+    public function lista($campo, $obligatoria = false, $noVacia = false)
+    {
+        $v = $this->cuerpo->$campo ?? null;
+        if ($v !== null && !is_array($v)) $this->errores[$campo] = 'debe ser una lista';
+        elseif ($obligatoria && $v === null) $this->errores[$campo] = 'no debe ser nulo';
+        elseif ($noVacia && (!is_array($v) || count($v) === 0)) $this->errores[$campo] = 'no debe estar vacío';
+        return $this;
+    }
+
+    public function correo($campo)
+    {
+        $v = $this->cuerpo->$campo ?? null;
+        if ($v !== null && !filter_var($v, FILTER_VALIDATE_EMAIL)) $this->errores[$campo] = 'debe ser una dirección de correo electrónico con formato correcto';
+        return $this;
+    }
+
+    /** Nombre de usuario para entrar: 3 a 100 caracteres (cualquier letra, número, espacio o signo). Puede ser un correo, un nombre con espacios o cualquier otro. */
+    public function usuario($campo)
+    {
+        $v = $this->cuerpo->$campo ?? null;
+        if ($v !== null && !preg_match('/^[\\p{L}\\p{N}][^\\p{C}]{2,99}$/u', Util::usuario($v))) {
+            $this->errores[$campo] = 'debe tener de 3 a 100 caracteres y empezar con una letra o un número';
+        }
+        return $this;
+    }
+
+    /** Lanza el error 400 si algún campo falló. */
+    public function ok()
+    {
+        if ($this->errores) throw NegocioException::validacion($this->errores);
+    }
+}
+`,bootstrap_default=`<?php
+// Arranque común. Compatible con PHP 7.4+ (el servidor de destino puede ser más antiguo que el de desarrollo).
+
+if (!function_exists('str_starts_with')) {
+    function str_starts_with($h, $n) { return $n === '' || strpos($h, $n) === 0; }
+}
+if (!function_exists('str_contains')) {
+    function str_contains($h, $n) { return $n === '' || strpos($h, $n) !== false; }
+}
+
+// Una clase por archivo, con el mismo nombre (sin namespaces: el proyecto es pequeño).
+spl_autoload_register(function ($clase) {
+    $archivo = __DIR__ . '/' . $clase . '.php';
+    if (is_file($archivo)) require $archivo;
+});
+
+date_default_timezone_set(Config::get('TIMEZONE', 'America/Guayaquil'));
+mb_internal_encoding('UTF-8');
+`,rutas_default=`<?php
+
+/** Tabla de rutas de la API (equivale a los @RestController del backend Java). */
+
+$ADMIN = ['ADMIN'];
+$CREA = ['ADMIN', 'ANALISTA', 'COMERCIAL']; // sube RQs y da de alta clientes/herramientas
+$GESTION = ['ADMIN', 'COORDINADOR'];      // asigna responsables y gestiona usuarios
+$SOPORTE = ['ADMIN', 'COORDINADOR', 'DESARROLLADOR']; // registran soportes (los suyos)
+$TODOS = ['ADMIN', 'ANALISTA', 'COMERCIAL', 'COORDINADOR', 'DESARROLLADOR']; // los demás permisos se comprueban por RQ (Permisos)
+
+$r = new Router();
+
+// ---- Diagnóstico del servidor (público, sin secretos)
+$r->get('/api/salud', ['Salud', 'diagnostico'], true);
+
+// ---- Autenticación
+$r->get('/api/auth/config', ['AuthApi', 'config'], true);
+$r->post('/api/auth/dev-login', ['AuthApi', 'devLogin'], true);
+$r->post('/api/auth/piloto', ['AuthApi', 'piloto'], true);
+$r->post('/api/auth/microsoft', ['AuthApi', 'microsoft'], true);
+$r->get('/api/auth/me', ['AuthApi', 'yo']);
+$r->put('/api/auth/mi-clave', ['AuthApi', 'miClave']);
+
+// ---- Catálogos, usuarios y preferencias
+$r->get('/api/clientes', ['Catalogos', 'clientes']);
+$r->post('/api/clientes', ['Catalogos', 'crearCliente'], false, $CREA);
+$r->put('/api/clientes/{id}', ['Catalogos', 'editarCliente'], false, $CREA);
+$r->get('/api/herramientas', ['Catalogos', 'herramientas']);
+$r->post('/api/herramientas', ['Catalogos', 'crearHerramienta'], false, $CREA);
+$r->put('/api/herramientas/{id}', ['Catalogos', 'editarHerramienta'], false, $CREA);
+
+$r->get('/api/usuarios', ['Usuarios', 'listar']);
+$r->get('/api/usuarios/fotos', ['Fotos', 'mapa']);
+$r->post('/api/usuarios/yo/foto', ['Fotos', 'cambiar']);
+$r->delete('/api/usuarios/yo/foto', ['Fotos', 'quitar']);
+$r->get('/api/usuarios/roles', ['Usuarios', 'codigosRol']);
+$r->post('/api/usuarios', ['Usuarios', 'crear'], false, $GESTION);
+$r->put('/api/usuarios/{id}', ['Usuarios', 'actualizar'], false, $GESTION);
+$r->delete('/api/usuarios/{id}', ['Usuarios', 'eliminar'], false, $GESTION);
+$r->put('/api/usuarios/{id}/clave', ['Usuarios', 'establecerClave'], false, $GESTION);
+$r->delete('/api/usuarios/{id}/clave', ['Usuarios', 'quitarClave'], false, $GESTION);
+$r->get('/api/preferencias/fondo', ['Usuarios', 'fondo']);
+$r->put('/api/preferencias/fondo', ['Usuarios', 'cambiarFondo']);
+
+// ---- Flujo de estados
+$r->get('/api/flujo', ['Flujo', 'endpoint']);
+
+// ---- Requerimientos
+$r->get('/api/rqs', ['Rqs', 'listar']);
+$r->get('/api/rqs/tablero', ['Rqs', 'tablero']);
+$r->get('/api/rqs/calendario', ['Rqs', 'calendario']);
+$r->get('/api/rqs/{id}', ['Rqs', 'detalle']);
+$r->get('/api/rqs/{id}/historial', ['Rqs', 'historial']);
+$r->post('/api/rqs', ['Rqs', 'crear'], false, $CREA);
+$r->put('/api/rqs/{id}', ['Rqs', 'actualizar'], false, $TODOS);
+$r->put('/api/rqs/{id}/contenido', ['Rqs', 'guardarContenido'], false, $TODOS);
+$r->put('/api/rqs/{id}/portada', ['Rqs', 'portada'], false, $TODOS);
+$r->put('/api/rqs/{id}/responsables', ['Rqs', 'responsables'], false, $GESTION); // solo el coordinador (o admin) asigna
+$r->post('/api/rqs/{id}/transicion', ['Rqs', 'transicion']);
+$r->delete('/api/rqs/{id}', ['Rqs', 'eliminar'], false, $GESTION); // administrador y coordinador eliminan sin pedir permiso
+
+// ---- Comentarios y checklist
+$r->get('/api/rqs/{rqId}/comentarios', ['RqExtras', 'comentarios']);
+$r->post('/api/rqs/{rqId}/comentarios', ['RqExtras', 'comentar']);
+$r->delete('/api/comentarios/{id}', ['RqExtras', 'borrarComentario']);
+$r->get('/api/rqs/{rqId}/checklist', ['RqExtras', 'checklist']);
+$r->post('/api/rqs/{rqId}/checklist', ['RqExtras', 'agregarItem']);
+$r->put('/api/checklist/{id}', ['RqExtras', 'actualizarItem']);
+$r->delete('/api/checklist/{id}', ['RqExtras', 'borrarItem']);
+
+// ---- Adjuntos e imágenes
+$r->get('/api/rqs/{rqId}/adjuntos', ['Adjuntos', 'listar']);
+$r->post('/api/rqs/{rqId}/adjuntos', ['Adjuntos', 'subir']);
+$r->post('/api/rqs/{rqId}/imagenes', ['Adjuntos', 'subirImagen'], false, $TODOS);
+$r->post('/api/imagenes', ['Adjuntos', 'subirImagenSuelta']);
+$r->get('/api/adjuntos/{id}/descargar', ['Adjuntos', 'descargar']);
+$r->get('/api/imagenes/{clave}', ['Adjuntos', 'imagen'], true); // público: <img> no envía Bearer; la clave es un UUID
+$r->delete('/api/adjuntos/{id}', ['Adjuntos', 'eliminar']);
+
+// ---- Presencia (quién está y dónde; ruta ligera: no toca la base)
+$r->post('/api/presencia', ['Presencia', 'actualizar'], true);
+
+// ---- Notificaciones, actividad y tiempo real (consulta periódica)
+$r->get('/api/actividad', ['Notificaciones', 'actividad']);
+$r->get('/api/notificaciones', ['Notificaciones', 'listar']);
+$r->get('/api/notificaciones/no-leidas', ['Notificaciones', 'noLeidas']);
+$r->post('/api/notificaciones/leer-todas', ['Notificaciones', 'leerTodas']);
+$r->post('/api/notificaciones/{id}/leida', ['Notificaciones', 'leida']);
+$r->get('/api/eventos/desde', ['Notificaciones', 'eventosDesde']);
+
+// ---- Indicadores y bandeja «Por atender» (solo coordinador y administrador)
+$r->get('/api/kpis', ['Kpis', 'resumen'], false, $GESTION);
+$r->get('/api/atencion', ['Atencion', 'resumen'], false, $GESTION);
+
+// ---- Fases de un RQ (ver: todos; proponer: quien atiende el RQ; asignar: coordinador/administrador)
+$r->get('/api/rqs/{rqId}/fases', ['Fases', 'listar']);
+$r->post('/api/rqs/{rqId}/fases', ['Fases', 'crear']);
+$r->put('/api/rqs/{rqId}/fases/{faseId}', ['Fases', 'actualizar']);
+$r->put('/api/rqs/{rqId}/fases/{faseId}/asignacion', ['Fases', 'asignar'], false, $GESTION);
+$r->post('/api/rqs/{rqId}/fases/{faseId}/estado', ['Fases', 'estado']);
+$r->delete('/api/rqs/{rqId}/fases/{faseId}', ['Fases', 'eliminar']);
+$r->get('/api/fases', ['Fases', 'deUsuario']);
+
+// ---- Soportes (los registra quien los atiende)
+$r->get('/api/soportes', ['Soportes', 'listar'], false, $SOPORTE);
+$r->post('/api/soportes', ['Soportes', 'crear'], false, $SOPORTE);
+$r->put('/api/soportes/{id}', ['Soportes', 'actualizar'], false, $SOPORTE);
+$r->post('/api/soportes/{id}/cerrar', ['Soportes', 'cerrar'], false, $SOPORTE);
+$r->post('/api/soportes/{id}/evidencia', ['Soportes', 'subirEvidencia'], false, $SOPORTE);
+$r->post('/api/soportes/{id}/ayuda', ['Soportes', 'pedirAyuda'], false, $SOPORTE);
+$r->delete('/api/soportes/{id}', ['Soportes', 'eliminar'], false, $SOPORTE);
+
+// ---- Documentos (páginas estilo Notion)
+$r->get('/api/paginas', ['Paginas', 'listar']);
+$r->get('/api/paginas/{id}', ['Paginas', 'detalle']);
+$r->post('/api/paginas', ['Paginas', 'crear']);
+$r->put('/api/paginas/{id}', ['Paginas', 'actualizar']);
+$r->delete('/api/paginas/{id}', ['Paginas', 'eliminar']);
+
+// ---- Eliminación con aprobación y papelera
+$r->get('/api/rqs/{id}/impacto-eliminacion', ['Eliminacion', 'impacto']);
+$r->post('/api/rqs/{id}/solicitud-eliminacion', ['Eliminacion', 'solicitar']);
+$r->get('/api/solicitudes-eliminacion', ['Eliminacion', 'listar'], false, $GESTION);
+$r->post('/api/solicitudes-eliminacion/{id}/aprobar', ['Eliminacion', 'aprobar'], false, $GESTION);
+$r->post('/api/solicitudes-eliminacion/{id}/rechazar', ['Eliminacion', 'rechazar'], false, $GESTION);
+// ---- Sincronizar con Smartsheet (CSV exportado; solo administrador)
+$r->post('/api/importaciones/smartsheet', ['ImportacionApi', 'smartsheet'], false, $ADMIN);
+$r->get('/api/papelera', ['Eliminacion', 'papelera'], false, $GESTION);
+$r->post('/api/papelera/{id}/restaurar', ['Eliminacion', 'restaurar'], false, $GESTION);
+
+return $r;
+`;const v$3=`playground-log`,d$1=(e,...t)=>{T$1.dispatchEvent(new CustomEvent(v$3,{detail:{log:e,args:t}}))},E$2=(e,...t)=>{switch(typeof e.message==`string`?Reflect.set(e,`message`,c$2(e.message)):e.message.message&&typeof e.message.message==`string`&&Reflect.set(e.message,`message`,c$2(e.message.message)),e.severity){case o.Debug:console.debug(e.message,...t);break;case o.Info:console.info(e.message,...t);break;case o.Warn:console.warn(e.message,...t);break;case o.Error:console.error(e.message,...t);break;case o.Fatal:console.error(e.message,...t);break;default:console.log(e.message,...t)}},w$1=e=>e instanceof Error?[e.message,e.stack].join(`
+`):JSON.stringify(e,null,2),g$2=[],f=e=>{g$2.push(e)},l=e=>{if(e.raw===!0)f(e.message);else{let t=M$1(typeof e.message==`object`?w$1(e.message):e.message,e.severity,e.prefix??n.JS);f(t)}},o={Fatal:{name:`fatal`,level:0},Error:{name:`error`,level:1},Warn:{name:`warn`,level:2},Log:{name:`log`,level:3},Info:{name:`info`,level:4},Debug:{name:`debug`,level:5}},n={WASM:`Wasm Crash`,PHP:`PHP`,JS:`JavaScript`};var b$3=class extends EventTarget{constructor(e=[]){super(),this.fatalErrorEvent=`playground-fatal-error`,this.severity=o.Info,this.handlers=e}getLogs(){return this.handlers.includes(l)?[...g$2]:(this.error(`Logs aren't stored because the logToMemory handler isn't registered.
+				If you're using a custom logger instance, make sure to register logToMemory handler.
+			`),[])}logMessage(e,...t){let r={...e,severity:e.severity??o.Log};for(let e of this.handlers)r.severity.level<=this.severity.level&&e(r,...t)}setSeverityFilterLevel(e){this.severity=e}log(e,...t){this.logMessage({message:e,severity:o.Log,prefix:n.JS,raw:!1},...t)}debug(e,...t){this.logMessage({message:e,severity:o.Debug,prefix:n.JS,raw:!1},...t)}info(e,...t){this.logMessage({message:e,severity:o.Info,prefix:n.JS,raw:!1},...t)}warn(e,...t){this.logMessage({message:e,severity:o.Warn,prefix:n.JS,raw:!1},...t)}error(e,...t){this.logMessage({message:e,severity:o.Error,prefix:n.JS,raw:!1},...t)}};const P$3=()=>[l,E$2,d$1],T$1=new b$3(P$3()),c$2=e=>e.replace(/\t/g,``),M$1=(e,t,r)=>{let i=/* @__PURE__ */ new Date,a=new Intl.DateTimeFormat(`en-GB`,{year:`numeric`,month:`short`,day:`2-digit`,timeZone:`UTC`}).format(i).replace(/ /g,`-`),s=new Intl.DateTimeFormat(`en-GB`,{hour:`2-digit`,minute:`2-digit`,second:`2-digit`,hour12:!1,timeZone:`UTC`,timeZoneName:`short`}).format(i),C=a+` `+s;return e=c$2(e),`[${C}] ${r} ${t.name}: ${e}`},m$2=Symbol(`SleepFinished`);function b$2(e){return new Promise(t=>{setTimeout(()=>t(m$2),e)})}var E$1=class extends Error{constructor(){super(`Acquiring lock timed out`)}},v$2=class{constructor({concurrency:e,timeout:t}){this._running=0,this.concurrency=e,this.timeout=t,this.queue=[]}get remaining(){return this.concurrency-this.running}get running(){return this._running}async acquire(){if(this._running>=this.concurrency){let e=new Promise(e=>{this.queue.push(e)});if(this.timeout!==void 0){let t=this.queue.at(-1);if(await Promise.race([e,b$2(this.timeout)])===m$2)throw this.queue.splice(this.queue.indexOf(t),1),new E$1}else await e}this._running++;let e=!1;return()=>{e||(e=!0,this._running--,this.queue.length>0&&this.queue.shift()())}}async run(e){let t=await this.acquire();try{return await e()}finally{t()}}};function g$1(...e){function t(e){return e.substring(e.length-1)===`/`}let r=e.join(`/`),i=r[0]===`/`,a=t(r);return r=c$1(r),!r&&!i&&(r=`.`),r&&a&&!t(r)&&(r+=`/`),r}function I$2(e,t){if(e.includes(`\0`)||t.includes(`\0`))return;let r=c$1(t);if(!r)return;let i=c$1(e.startsWith(`/`)?e:g$1(r,e));if(i!==r&&y$2(r,i))return i}function j$2(e,t){let r=c$1(g$1(e,t));return y$2(e,r)?r:void 0}function W$1(e){if(e===`/`)return`/`;e=c$1(e);let t=e.lastIndexOf(`/`);return t===-1?``:t===0?`/`:e.substr(0,t)}function F$2(e){if(e===`/`)return`/`;e=c$1(e);let t=e.lastIndexOf(`/`);return t===-1?e:e.substr(t+1)}function c$1(e){let t=e[0]===`/`;return e=P$2(e.split(`/`).filter(e=>!!e),!t).join(`/`),(t?`/`:``)+e.replace(/\/$/,``)}function P$2(e,t){let r=0;for(let t=e.length-1;t>=0;t--){let i=e[t];i===`.`?e.splice(t,1):i===`..`?(e.splice(t,1),r++):r&&(e.splice(t,1),r--)}if(t)for(;r;r--)e.unshift(`..`);return e}function y$2(e,t){return e===`/`||(e=c$1(e),t=c$1(t),t.startsWith(e+`/`)||t===e)}var w=class{constructor(){this.listeners={}}emit(e,t){this.listeners[e]&&this.listeners[e].forEach(function(e){e(t)})}on(e,t){this.listeners[e]||(this.listeners[e]=[]),this.listeners[e].push(t)}once(e,t){let r=(...i)=>{this.off(e,r),t(...i)};this.on(e,r)}off(e,t){this.listeners[e]&&(this.listeners[e]=this.listeners[e].filter(e=>e!==t))}};function x$1(e){let t=0,r=``,i=[],a=``;for(let s=0;s<e.length;s++){let C=e[s];C===`\\`?((e[s+1]===`"`||e[s+1]===`'`)&&s++,a+=e[s]):t===0?C===`"`||C===`'`?(t=1,r=C):C.match(/\s/)?(a.trim().length&&i.push(a.trim()),a=C):i.length&&!a?a=i.pop()+C:a+=C:t===1&&(C===r?(t=0,r=``):a+=C)}return a&&i.push(a.trim()),i}var h$1=class extends w{constructor(e){if(super(),this.buffer=[],this.writing=!1,this.ended=!1,this.length=0,!e.write)throw Error(`WritablePolyfill requires write option`);this._write=e.write,this.highWaterMark=e.highWaterMark??16384,this.decodeStrings=e.decodeStrings??!0,this.defaultEncoding=e.defaultEncoding??`utf8`,this.defer=typeof queueMicrotask==`function`?queueMicrotask:e=>setTimeout(e,0)}write(e,t=this.defaultEncoding,r=()=>{}){if(typeof t==`function`&&(r=t,t=this.defaultEncoding),this.ended){let e=/* @__PURE__ */ Error(`write after end`),t=this.defer;return t(()=>r(e)),this.emit(`error`,e),!1}if(this.decodeStrings&&typeof e==`string`){if(typeof Buffer<`u`&&typeof Buffer.from==`function`)e=Buffer.from(e,t);else if(typeof TextEncoder<`u`)e=new TextEncoder().encode(e);else throw Error(`String chunks are not supported in this environment: Buffer and TextEncoder are unavailable.`);t=`buffer`}this.length+=e.length??1;let i=this.length>=this.highWaterMark;return this.buffer.push({chunk:e,encoding:t,cb:r}),this.writing||this._clearBuffer(),!i}end(e,t,r){typeof e==`function`?(r=e,e=void 0):typeof t==`function`&&(r=t,t=void 0),e!==void 0&&this.write(e,t,()=>{}),this.ended=!0,this.writing||this._clearBuffer(),r&&this.defer(r)}cork(){}uncork(){}setDefaultEncoding(e){return this.defaultEncoding=e,this}_clearBuffer(){let e=this.buffer.shift();e?(this.writing=!0,this._write(e.chunk,e.encoding,t=>{this.writing=!1,this.length-=e.chunk.length??1,t&&this.emit(`error`,t),e.cb(t),this.buffer.length?this._clearBuffer():(this.length<this.highWaterMark&&this.emit(`drain`),this.ended&&this.emit(`finish`))})):this.ended&&this.emit(`finish`)}};function S$3(e){return function(t,r=[],i={}){let a=new T,s=new _$1(a);return setTimeout(async()=>{let C=[];if(r.length)C=[t,...r];else if(typeof t==`string`)C=x$1(t);else if(Array.isArray(t))C=t;else throw Error(`Invalid command `,t);try{let t=e(C,s,i);if(typeof t!=`object`||!t||!(`then`in t))throw Error(`The program callback passed to createSpawnHandler() did not return a promise. It indicates there's a bug in your code. The callback must return a promise. PHP cannot interact with program that synchronously exists at the end of the proc_open() call. All the streams would be closed already. Make sure to put an "await new Promise(resolve => setTimeout(resolve, 1))before calling processApi.exit(0) in your callback to let PHP catch up with the stdout data.`);if(s.exited)throw Error(`The program callback passed to createSpawnHandler() exited synchronously. It indicates there's a bug in your code. The callback must return a promise. PHP cannot interact with program that synchronously exists at the end of the proc_open() call. All the streams would be closed already. Make sure to put an "await new Promise(resolve => setTimeout(resolve, 1))before calling processApi.exit(0) in your callback to let PHP catch up with the stdout data.`);a.emit(`spawn`,!0),await t}catch(e){a.emit(`error`,e),typeof e==`object`&&e&&`message`in e&&typeof e.message==`string`&&s.stderr(e.message),s.exit(1)}}),a}}var _$1=class extends w{constructor(e){super(),this.exited=!1,this.stdinBuffer=[],this.childProcess=e,e.on(`stdin`,e=>{this.stdinBuffer?this.stdinBuffer.push(e.slice()):this.emit(`stdin`,e)})}stdinEnd(){this.childProcess.stdin.ended||this.childProcess.stdin.end()}stdout(e){this.childProcess.stdout.write(e)}stdoutEnd(){this.childProcess.stdout.ended||this.childProcess.stdout.end()}stderr(e){this.childProcess.stderr.write(e)}stderrEnd(){this.childProcess.stderr.ended||this.childProcess.stderr.end()}notifySpawn(){this.childProcess.emit(`spawn`,!0)}exit(e){this.exited||(this.exited=!0,this.stdinEnd(),this.stdoutEnd(),this.stderrEnd(),this.childProcess.emit(`exit`,e))}on(e,t){if(super.on(e,t),e===`stdin`&&this.stdinBuffer){for(let e=0;e<this.stdinBuffer.length;e++)this.emit(`stdin`,this.stdinBuffer[e]);this.stdinBuffer=null}}};let M=9743;var T=class extends w{constructor(e=M++){super(),this.pid=e;let t=this;this.stdout=new h$1({write(e,r,i){t.stdout.emit(`data`,e),i()}}),this.stderr=new h$1({write:(e,r,i)=>{t.stderr.emit(`data`,e),i()}}),this.stdin=new h$1({write:(e,r,i)=>{t.emit(`stdin`,e),i()}})}};const A$2=Symbol.for(`@php-wasm/php-event-stdin-transfer`);function D$3(e){let t=0;e.forEach(e=>t+=e.length);let r=new Uint8Array(t),i=0;return e.forEach(e=>{r.set(e,i),i+=e.length}),r}function V$1(e){return D$3(e.map(e=>new Uint8Array(e))).buffer}var require_ini=/* @__PURE__ */ __commonJSMin(((e,t)=>{let{hasOwnProperty:r}=Object.prototype,i=(e,t={})=>{typeof t==`string`&&(t={section:t}),t.align=t.align===!0,t.newline=t.newline===!0,t.sort=t.sort===!0,t.whitespace=t.whitespace===!0||t.align===!0,t.platform=t.platform||typeof process<`u`&&process.platform,t.bracketedArray=t.bracketedArray!==!1;
+/* istanbul ignore next */
+let r=t.platform===`win32`?`\r
+`:`
+`,s=t.whitespace?` = `:`=`,C=[],$=t.sort?Object.keys(e).sort():Object.keys(e),ue=0;t.align&&(ue=L($.filter(t=>e[t]===null||Array.isArray(e[t])||typeof e[t]!=`object`).map(t=>Array.isArray(e[t])?`${t}[]`:t).concat([``]).reduce((e,t)=>L(e).length>=L(t).length?e:t)).length);let de=``,fe=t.bracketedArray?`[]`:``;for(let t of $){let i=e[t];if(i&&Array.isArray(i))for(let e of i)de+=L(`${t}${fe}`).padEnd(ue,` `)+s+L(e)+r;else i&&typeof i==`object`?C.push(t):de+=L(t).padEnd(ue,` `)+s+L(i)+r}t.section&&de.length&&(de=`[`+L(t.section)+`]`+(t.newline?r+r:r)+de);for(let s of C){let C=a(s,`.`).join(`\\.`),L=(t.section?t.section+`.`:``)+C,$=i(e[s],{...t,section:L});de.length&&$.length&&(de+=r),de+=$}return de};function a(e,t){var r=0,i=0,a=0,s=[];do if(a=e.indexOf(t,r),a!==-1){if(r=a+t.length,a>0&&e[a-1]===`\\`)continue;s.push(e.slice(i,a)),i=a+t.length}while(a!==-1);return s.push(e.slice(i)),s}let s=(e,t={})=>{t.bracketedArray=t.bracketedArray!==!1;let i=Object.create(null),s=i,C=null,L=/^\[([^\]]*)\]\s*$|^([^=]+)(=(.*))?$/i,ue=e.split(/[\r\n]+/g),de={};for(let e of ue){if(!e||e.match(/^\s*[;#]/)||e.match(/^\s*$/))continue;let a=e.match(L);if(!a)continue;if(a[1]!==void 0){if(C=$(a[1]),C===`__proto__`){s=Object.create(null);continue}s=i[C]=i[C]||Object.create(null);continue}let ue=$(a[2]),fe;t.bracketedArray?fe=ue.length>2&&ue.slice(-2)===`[]`:(de[ue]=(de?.[ue]||0)+1,fe=de[ue]>1);let pe=fe?ue.slice(0,-2):ue;if(pe===`__proto__`)continue;let Oe=!a[3]||$(a[4]),Ae=Oe===`true`||Oe===`false`||Oe===`null`?JSON.parse(Oe):Oe;fe&&(r.call(s,pe)?Array.isArray(s[pe])||(s[pe]=[s[pe]]):s[pe]=[]),Array.isArray(s[pe])?s[pe].push(Ae):s[pe]=Ae}let fe=[];for(let e of Object.keys(i)){if(!r.call(i,e)||typeof i[e]!=`object`||Array.isArray(i[e]))continue;let t=a(e,`.`);s=i;let C=t.pop(),L=C.replace(/\\\./g,`.`);for(let e of t)e!==`__proto__`&&((!r.call(s,e)||typeof s[e]!=`object`)&&(s[e]=Object.create(null)),s=s[e]);(s!==i||L!==C)&&(s[L]=i[e],fe.push(e))}for(let e of fe)delete i[e];return i},C=e=>e.startsWith(`"`)&&e.endsWith(`"`)||e.startsWith(`'`)&&e.endsWith(`'`),L=e=>typeof e!=`string`||e.match(/[=\r\n]/)||e.match(/^\[/)||e.length>1&&C(e)||e!==e.trim()?JSON.stringify(e):e.split(`;`).join(`\\;`).split(`#`).join(`\\#`),$=e=>{if(e=(e||``).trim(),C(e)){e.charAt(0)===`'`&&(e=e.slice(1,-1));try{e=JSON.parse(e)}catch{}}else{let t=!1,r=``;for(let i=0,a=e.length;i<a;i++){let a=e.charAt(i);if(t)`\\;#`.indexOf(a)===-1?r+=`\\`+a:r+=a,t=!1;else if(`;#`.indexOf(a)!==-1)break;else a===`\\`?t=!0:r+=a}return t&&(r+=`\\`),r.trim()}return e};t.exports={parse:s,decode:s,stringify:i,encode:i,safe:L,unsafe:$}})),import_ini=require_ini();function U$1(...e){let t=new Uint8Array(e.reduce((e,t)=>e+t.length,0)),r=0;for(let i of e)t.set(i,r),r+=i.length;return t}function S$2(e){if(e===void 0){let e=/* @__PURE__ */ new Uint8Array;return new TransformStream({transform(t){e=U$1(e,t)},flush(t){t.enqueue(e)}})}{let t=new ArrayBuffer(e||0),r=0;return new TransformStream({transform(e){new Uint8Array(t).set(e,r),r+=e.byteLength},flush(e){e.enqueue(new Uint8Array(t))}})}}function A$1(e,t){if(t===0)return new ReadableStream({start(e){e.close()}});let r=e.getReader({mode:`byob`}),i=0;return new ReadableStream({async pull(e){let{value:a,done:s}=await r.read(new Uint8Array(t-i));s?(r.releaseLock(),e.close()):(i+=a.length,e.enqueue(a),i>=t&&(r.releaseLock(),e.close()))},cancel(){r.cancel()}})}async function c(e,t){return t!==void 0&&(e=A$1(e,t)),await e.pipeThrough(S$2(t)).getReader().read().then(({value:e})=>e)}var E=class e extends File{static fromArrayBuffer(t,r,i){return new e(new ReadableStream({start(e){e.enqueue(new Uint8Array(t)),e.close()}}),r,i)}constructor(e,t,r){super([],t,{type:r?.type}),this.readableStream=e,this.filesize=r?.filesize}slice(){throw Error(`slice() is not possible on a StreamedFile`)}stream(){return this.readableStream}async text(){return new TextDecoder().decode(await this.arrayBuffer())}async arrayBuffer(){return await c(this.stream())}};ReadableStream.prototype[Symbol.asyncIterator]||(ReadableStream.prototype[Symbol.asyncIterator]=async function*(){let e=this.getReader();try{for(;;){let{done:t,value:r}=await e.read();if(t)return;yield r}}finally{e.releaseLock()}},ReadableStream.prototype.iterate=ReadableStream.prototype[Symbol.asyncIterator]);const H=new v$2({concurrency:10});var require___vite_browser_external=/* @__PURE__ */ __commonJSMin(((e,t)=>{t.exports={}})),ve=e=>{throw TypeError(e)},he$1=(e,t,r)=>t.has(e)||ve(`Cannot `+r),u=(e,t,r)=>(he$1(e,t,`read from private field`),r?r.call(e):t.get(e)),_=(e,t,r)=>t.has(e)?ve(`Cannot add the same private member more than once`):t instanceof WeakSet?t.add(e):t.set(e,r),x=(e,t,r,i)=>(he$1(e,t,`write to private field`),i?i.call(e,r):t.set(e,r),r),v$1=(e,t,r)=>(he$1(e,t,`access private method`),r),ErrnoError=class extends Error{constructor(e,t,r){super(t,r),this.name=`ErrnoError`,this.errno=e}};const FileErrorCodes={0:`No error occurred. System call completed successfully.`,1:`Argument list too long.`,2:`Permission denied.`,3:`Address in use.`,4:`Address not available.`,5:`Address family not supported.`,6:`Resource unavailable, or operation would block.`,7:`Connection already in progress.`,8:`Bad file descriptor.`,9:`Bad message.`,10:`Device or resource busy.`,11:`Operation canceled.`,12:`No child processes.`,13:`Connection aborted.`,14:`Connection refused.`,15:`Connection reset.`,16:`Resource deadlock would occur.`,17:`Destination address required.`,18:`Mathematics argument out of domain of function.`,19:`Reserved.`,20:`File exists.`,21:`Bad address.`,22:`File too large.`,23:`Host is unreachable.`,24:`Identifier removed.`,25:`Illegal byte sequence.`,26:`Operation in progress.`,27:`Interrupted function.`,28:`Invalid argument.`,29:`I/O error.`,30:`Socket is connected.`,31:`There is a directory under that path.`,32:`Too many levels of symbolic links.`,33:`File descriptor value too large.`,34:`Too many links.`,35:`Message too large.`,36:`Reserved.`,37:`Filename too long.`,38:`Network is down.`,39:`Connection aborted by network.`,40:`Network unreachable.`,41:`Too many files open in system.`,42:`No buffer space available.`,43:`No such device.`,44:`There is no such file or directory OR the parent directory does not exist.`,45:`Executable file format error.`,46:`No locks available.`,47:`Reserved.`,48:`Not enough space.`,49:`No message of the desired type.`,50:`Protocol not available.`,51:`No space left on device.`,52:`Function not supported.`,53:`The socket is not connected.`,54:`Not a directory or a symbolic link to a directory.`,55:`Directory not empty.`,56:`State not recoverable.`,57:`Not a socket.`,58:`Not supported, or operation not supported on socket.`,59:`Inappropriate I/O control operation.`,60:`No such device or address.`,61:`Value too large to be stored in data type.`,62:`Previous owner died.`,63:`Operation not permitted.`,64:`Broken pipe.`,65:`Protocol error.`,66:`Protocol not supported.`,67:`Protocol wrong type for socket.`,68:`Result too large.`,69:`Read-only file system.`,70:`Invalid seek.`,71:`No such process.`,72:`Reserved.`,73:`Connection timed out.`,74:`Text file busy.`,75:`Cross-device link.`,76:`Extension: Capabilities insufficient.`};function getEmscriptenFsError(e){let t=typeof e==`object`?e?.errno:null;if(t in FileErrorCodes)return FileErrorCodes[t]}function rethrowFileSystemError(e=``){return function(t){return function(...r){try{return t.apply(this,r)}catch(t){let i=typeof t==`object`?t?.errno:null;if(i in FileErrorCodes){let a=FileErrorCodes[i],s=typeof r[1]==`string`?r[1]:null;throw new ErrnoError(i,`${s===null?e:e.replaceAll(`{path}`,s)}: ${a}`,{cause:t})}throw t}}}}var FSHelpers=class e{static readFileAsText(t,r){return new TextDecoder().decode(e.readFileAsBuffer(t,r))}static readFileAsBuffer(e,t){return e.readFile(t)}static writeFile(e,t,r){e.writeFile(t,r)}static unlink(e,t){e.unlink(t)}static mv(t,r,i){try{let a=t.lookupPath(r).node.mount,s=e.fileExists(t,i)?t.lookupPath(i).node.mount:t.lookupPath(W$1(i)).node.mount;a.mountpoint===s.mountpoint?t.rename(r,i):(e.copyRecursive(t,r,i),e.isDir(t,r)?e.rmdir(t,r,{recursive:!0}):t.unlink(r))}catch(e){let t=getEmscriptenFsError(e);throw t?Error(`Could not move ${r} to ${i}: ${t}`,{cause:e}):e}}static rmdir(t,r,i={recursive:!0}){if(t.lookupPath(r,{follow:!1})?.node.mount.mountpoint===r)throw new ErrnoError(10);i!=null&&i.recursive&&e.listFiles(t,r).forEach(a=>{let s=`${r}/${a}`;!e.isSymlink(t,s)&&e.isDir(t,s)?e.rmdir(t,s,i):e.unlink(t,s)}),t.getPath(t.lookupPath(r).node)===t.cwd()&&t.chdir(g$1(t.cwd(),`..`)),t.rmdir(r)}static listFiles(t,r,i={prependPath:!1}){if(!e.fileExists(t,r))return[];try{let e=t.readdir(r).filter(e=>e!==`.`&&e!==`..`);if(i.prependPath){let t=r.replace(/\/$/,``);return e.map(e=>`${t}/${e}`)}return e}catch(e){return T$1.error(e,{path:r}),[]}}static isDir(t,r){return e.fileExists(t,r)?t.isDir(t.lookupPath(r,{follow:!0}).node.mode):!1}static isFile(t,r){return e.fileExists(t,r)?t.isFile(t.lookupPath(r,{follow:!0}).node.mode):!1}static symlink(e,t,r){return e.symlink(t,r)}static isSymlink(t,r){return e.fileExists(t,r)?t.isLink(t.lookupPath(r).node.mode):!1}static readlink(e,t){return e.readlink(t)}static realpath(e,t){return e.lookupPath(t,{follow:!0}).path}static fileExists(e,t){try{return e.lookupPath(t),!0}catch{return!1}}static mkdir(e,t){e.mkdirTree(t)}static copyRecursive(t,r,i){try{let a=t.lookupPath(r).node;if(t.isDir(a.mode)){if(r===i||i.startsWith(`${r}/`))throw new ErrnoError(28);t.mkdirTree(i);let a=t.readdir(r).filter(e=>e!==`.`&&e!==`..`);for(let s of a)e.copyRecursive(t,g$1(r,s),g$1(i,s))}else t.isLink(a.mode)?t.symlink(t.readlink(r),i):t.writeFile(i,t.readFile(r))}catch(e){let t=getEmscriptenFsError(e);throw t?Error(`Could not copy ${r} to ${i}: ${t}`,{cause:e}):e}}};FSHelpers.readFileAsText=rethrowFileSystemError(`Could not read "{path}"`)(FSHelpers.readFileAsText),FSHelpers.readFileAsBuffer=rethrowFileSystemError(`Could not read "{path}"`)(FSHelpers.readFileAsBuffer),FSHelpers.writeFile=rethrowFileSystemError(`Could not write to "{path}"`)(FSHelpers.writeFile),FSHelpers.unlink=rethrowFileSystemError(`Could not unlink "{path}"`)(FSHelpers.unlink),FSHelpers.rmdir=rethrowFileSystemError(`Could not remove directory "{path}"`)(FSHelpers.rmdir),FSHelpers.listFiles=rethrowFileSystemError(`Could not list files in "{path}"`)(FSHelpers.listFiles),FSHelpers.isDir=rethrowFileSystemError(`Could not stat "{path}"`)(FSHelpers.isDir),FSHelpers.isFile=rethrowFileSystemError(`Could not stat "{path}"`)(FSHelpers.isFile),FSHelpers.realpath=rethrowFileSystemError(`Could not stat "{path}"`)(FSHelpers.realpath),FSHelpers.fileExists=rethrowFileSystemError(`Could not stat "{path}"`)(FSHelpers.fileExists),FSHelpers.mkdir=rethrowFileSystemError(`Could not create directory "{path}"`)(FSHelpers.mkdir);const _private=/* @__PURE__ */ new WeakMap;var D$2,Y,PHPWorker=class{constructor(e,t){_(this,D$2),_(this,Y),this.absoluteUrl=``,this.documentRoot=``,this.chroot=null,x(this,D$2,/* @__PURE__ */ new Map),x(this,Y,/* @__PURE__ */ new WeakSet),this.onMessageListeners=[],_private.set(this,{monitor:t}),e&&this.__internal_setRequestHandler(e)}__internal_setRequestHandler(e){this.absoluteUrl=e.absoluteUrl,this.documentRoot=e.documentRoot,this.chroot=this.documentRoot,_private.set(this,{..._private.get(this),requestHandler:e})}__internal_getPHP(){return _private.get(this).php}__internal_getRequestHandler(){return this.getRequestHandler()}async setPrimaryPHP(e){_private.set(this,{..._private.get(this),php:e})}pathToInternalUrl(e){return this.getRequestHandler().pathToInternalUrl(e)}internalUrlToPath(e){return this.getRequestHandler().internalUrlToPath(e)}async onDownloadProgress(e){var t;return _private.get(this).monitor?.addEventListener(`progress`,e)}async mv(e,t){return _private.get(this).php.mv(e,t)}async cp(e,t){return _private.get(this).php.cp(e,t)}async rmdir(e,t){return _private.get(this).php.rmdir(e,t)}async request(e){return await this.getRequestHandler().request(e)}async requestStreamed(e){return await this.getRequestHandler().requestStreamed(e)}async run(e){let t=_private.get(this),r=t.php;if(r&&(e.usePrimaryPhp||!t.requestHandler&&!r.requestHandler))return this.registerWorkerListeners(r),await r.run(e);let{php:i,reap:a}=await this.acquirePHPInstance();try{return await i.run(e)}finally{a()}}async runStream(e){let t=_private.get(this),r=t.php;if(r&&(e.usePrimaryPhp||!t.requestHandler&&!r.requestHandler))return this.registerWorkerListeners(r),await r.runStream(e);let{php:i,reap:a}=await this.acquirePHPInstance(),s;try{s=await i.runStream(e)}catch(e){throw a(),e}return s.finished.finally(a),s}async cli(e,t){let r=_private.get(this),i=r.php;if(!r.requestHandler&&!(i!=null&&i.requestHandler)&&i)return await i.cli(e,t);let{php:a,reap:s}=await this.acquirePHPInstance(),C;try{C=await a.cli(e,t)}catch(e){throw s(),e}return C.finished.finally(s),C}chdir(e){return this.chroot=e,_private.get(this).php.chdir(e)}cwd(){return _private.get(this).php.cwd()}async acquirePHPInstance(){let{php:e,reap:t}=await this.getRequestHandler().instanceManager.acquirePHPInstance();return this.chroot!==null&&e.chdir(this.chroot),this.registerWorkerListeners(e),{php:e,reap:t}}setSapiName(e){_private.get(this).php.setSapiName(e)}mkdir(e){return _private.get(this).php.mkdir(e)}mkdirTree(e){return _private.get(this).php.mkdirTree(e)}readFileAsText(e){return _private.get(this).php.readFileAsText(e)}readFileAsBuffer(e){return _private.get(this).php.readFileAsBuffer(e)}writeFile(e,t){return _private.get(this).php.writeFile(e,t)}unlink(e){return _private.get(this).php.unlink(e)}listFiles(e,t){return _private.get(this).php.listFiles(e,t)}isDir(e){return _private.get(this).php.isDir(e)}isFile(e){return _private.get(this).php.isFile(e)}fileExists(e){return _private.get(this).php.fileExists(e)}onMessage(e){return this.onMessageListeners.push(e),async()=>{this.onMessageListeners=this.onMessageListeners.filter(t=>t!==e)}}defineConstant(e,t){_private.get(this).php.defineConstant(e,t)}addEventListener(e,t){u(this,D$2).has(e)||u(this,D$2).set(e,/* @__PURE__ */ new Set),u(this,D$2).get(e).add(t)}removeEventListener(e,t){var r;(r=u(this,D$2).get(e))==null||r.delete(t)}dispatchEvent(e){let t=u(this,D$2).get(e.type);if(!t)return;let r=[...t],i=A$2 in e&&e[A$2]===!0&&`stdin`in e&&typeof ReadableStream<`u`&&e.stdin instanceof ReadableStream;if(r.length>1&&i){let t=e.stdin;for(let i=0;i<r.length-1;i++){let[a,s]=t.tee();t=s,r[i]({...e,stdin:a})}r[r.length-1]({...e,stdin:t})}else for(let t of r)t(e)}registerWorkerListeners(e){u(this,Y).has(e)||(u(this,Y).add(e),e.addEventListener(`*`,async e=>{this.dispatchEvent(e)}),e.onMessage(async e=>{for(let t of this.onMessageListeners){let r=await t(e);if(r)return r}return``}))}async[Symbol.asyncDispose](){var e;await this.getRequestHandler(!1)?.[Symbol.asyncDispose]()}getRequestHandler(e=!0){var t;let r=_private.get(this);if(r.requestHandler)return r.requestHandler;if((t=r.php)!=null&&t.requestHandler)return this.__internal_setRequestHandler(r.php.requestHandler),r.php.requestHandler;if(e)throw Error(`PHPWorker is not connected to a request handler.`)}};D$2=/* @__PURE__ */ new WeakMap,Y=/* @__PURE__ */ new WeakMap;function isExitCode(e){return e instanceof Error&&e?.name===`ExitStatus`&&`status`in e}const RuntimeId=Symbol(`RuntimeId`),loadedRuntimes=/* @__PURE__ */ new Map;let lastRuntimeId=0;async function loadPHPRuntime(e,...t){let r=Object.assign({},...t),[i,a,s]=makePromise(),C=e.init(currentJsRuntime,{onAbort(e){s(e),T$1.error(e)},ENV:{},locateFile:e=>e,...r,noInitialRun:!0,onRuntimeInitialized(){r.onRuntimeInitialized&&r.onRuntimeInitialized(C),a()}});await i;let L=r.phpWasmAsyncMode??e.phpWasmAsyncMode;L&&(C.phpWasmAsyncMode=L);let $=++lastRuntimeId;return C.FS,C.id=$,C.originalExit=C._exit,C._exit=function(e){return C.outboundNetworkProxyServer&&(C.outboundNetworkProxyServer.close(),C.outboundNetworkProxyServer.closeAllConnections()),loadedRuntimes.delete($),C.originalExit(e)},C[RuntimeId]=$,loadedRuntimes.set($,C),$}function popLoadedRuntime(e,{dangerouslyKeepTheRuntimeInTheMap:t=!1}={}){var r;let i=loadedRuntimes.get(e);if(!i)throw Error(`Runtime with id ${e} not found`);if(t){if(!((r=process==null?void 0:{})!=null&&r.TEST))throw Error(`Cannot pop runtime in non-test environment`);return i}return loadedRuntimes.delete(e),i}const currentJsRuntime=function(){var e;return typeof process<`u`&&process.release?.name===`node`?`NODE`:typeof window<`u`?`WEB`:typeof WorkerGlobalScope<`u`&&self instanceof WorkerGlobalScope?`WORKER`:`NODE`}(),makePromise=()=>{let e=[],t=new Promise((t,r)=>{e.push(t,r)});return e.unshift(t),e},responseTexts={500:`Internal Server Error`,502:`Bad Gateway`,404:`Not Found`,403:`Forbidden`,401:`Unauthorized`,400:`Bad Request`,301:`Moved Permanently`,302:`Found`,307:`Temporary Redirect`,308:`Permanent Redirect`,204:`No Content`,201:`Created`,200:`OK`};var re,se;const le$1=class e{constructor(e,t,r,i){_(this,re),_(this,se),this.cachedParsedHeaders=null,this.cachedStdoutBytes=null,this.cachedStderrText=null;let[a,s]=e.tee();x(this,re,a),x(this,se,s),this.stdout=t,this.stderr=r,this.exitCode=i}static fromPHPResponse(t){let r=new ReadableStream({start(e){e.enqueue(t.bytes),e.close()}}),i=[];for(let[e,r]of Object.entries(t.headers))for(let t of r)i.push(`${e}: ${t}`);let a=JSON.stringify({status:t.httpStatusCode,headers:i}),s=new ReadableStream({start(e){e.enqueue(new TextEncoder().encode(a)),e.close()}}),C=new ReadableStream({start(e){t.errors.length>0&&e.enqueue(new TextEncoder().encode(t.errors)),e.close()}});return new e(s,r,C,Promise.resolve(t.exitCode))}static forHttpCode(t,r=``){return e.fromPHPResponse(PHPResponse.forHttpCode(t,r))}getHeadersStream(){return u(this,re)}async ok(){try{let e=await this.httpStatusCode;return e>=200&&e<400}catch{return!1}}get finished(){return Promise.allSettled([this.exitCode.finally(()=>{})]).then(()=>{})}get headers(){return this.getParsedHeaders().then(e=>e.headers)}get httpStatusCode(){return this.getParsedHeaders().then(e=>e.httpStatusCode).then(e=>e===void 0?this.getParsedHeaders().then(e=>e.httpStatusCode,()=>200):e).catch(()=>500)}get stdoutText(){return this.stdoutBytes.then(e=>new TextDecoder().decode(e))}get stdoutBytes(){return this.cachedStdoutBytes||=streamToBytes(this.stdout),this.cachedStdoutBytes}get stderrText(){return this.cachedStderrText||=streamToText(this.stderr),this.cachedStderrText}async getParsedHeaders(){return this.cachedParsedHeaders||=parseHeadersStream(u(this,se)),await this.cachedParsedHeaders}};re=/* @__PURE__ */ new WeakMap,se=/* @__PURE__ */ new WeakMap;let StreamedPHPResponse=le$1;async function parseHeadersStream(e){let t=await streamToText(e),r;try{r=JSON.parse(t)}catch{return{headers:{},httpStatusCode:200}}let i={};for(let e of r.headers){if(!e.includes(`: `))continue;let t=e.indexOf(`: `),r=e.substring(0,t).toLowerCase(),a=e.substring(t+2);r in i||(i[r]=[]),i[r].push(a)}return{headers:i,httpStatusCode:r.status}}async function streamToText(e){let t=e.pipeThrough(new TextDecoderStream).getReader(),r=[];for(;;){let{done:e,value:i}=await t.read();if(e)return r.join(``);i&&r.push(i)}}async function streamToBytes(e){let t=e.getReader(),r=[];for(;;){let{done:e,value:i}=await t.read();if(e){let e=r.reduce((e,t)=>e+t.byteLength,0),t=new Uint8Array(e),i=0;for(let e of r)t.set(e,i),i+=e.byteLength;return t}i&&r.push(i)}}var PHPResponse=class e{constructor(e,t,r,i=``,a=0){this.httpStatusCode=e,this.headers=t,this.bytes=r,this.exitCode=a,this.errors=i}static forHttpCode(t,r=``){return new e(t,{},new TextEncoder().encode(r||responseTexts[t]||``))}static fromRawData(t){return new e(t.httpStatusCode,t.headers,t.bytes,t.errors,t.exitCode)}static async fromStreamedResponse(t){return await t.finished,new e(await t.httpStatusCode,await t.headers,await t.stdoutBytes,await t.stderrText,await t.exitCode)}ok(){return this.httpStatusCode>=200&&this.httpStatusCode<400}toRawData(){return{headers:this.headers,bytes:this.bytes,errors:this.errors,exitCode:this.exitCode,httpStatusCode:this.httpStatusCode}}get json(){return JSON.parse(this.text)}get text(){return new TextDecoder().decode(this.bytes)}},_a;const kError=Symbol(`error`),kMessage=Symbol(`message`);var ErrorEvent2=class extends (_a=Event,_a){constructor(e,t={}){super(e),this[kError]=t.error===void 0?null:t.error,this[kMessage]=t.message===void 0?``:t.message}get error(){return this[kError]}get message(){return this[kMessage]}};Object.defineProperty(ErrorEvent2.prototype,"error",{enumerable:!0}),Object.defineProperty(ErrorEvent2.prototype,"message",{enumerable:!0});const ErrorEvent=typeof globalThis.ErrorEvent==`function`?globalThis.ErrorEvent:ErrorEvent2;var UnhandledRejectionsTarget=class extends EventTarget{constructor(){super(...arguments),this.listenersCount=0}addEventListener(e,t,r){++this.listenersCount,super.addEventListener(e,t,r)}removeEventListener(e,t,r){--this.listenersCount,super.removeEventListener(e,t,r)}hasListeners(){return this.listenersCount>0}};function improveWASMErrorReporting(e){let t=new UnhandledRejectionsTarget;for(let r in e.wasmExports)if(typeof e.wasmExports[r]==`function`){let i=e.wasmExports[r];e.wasmExports[r]=function(...r){var a;try{return i(...r)}catch(r){if(!(r instanceof Error))throw r;e.lastAsyncifyStackSource&&(r.cause=e.lastAsyncifyStackSource);let i=clarifyErrorMessage(r,e.lastAsyncifyStackSource?.stack);if(t.hasListeners()){r.message=i;let e=new ErrorEvent(`error`,{error:r});throw t.dispatchEvent(e),r}throw(!isExitCode(r)||r.status!==0)&&showCriticalErrorBox(i),r}}}return t}let functionsMaybeMissingFromAsyncify=[];function getFunctionsMaybeMissingFromAsyncify(){return functionsMaybeMissingFromAsyncify}function clarifyErrorMessage(e,t){if(e.message===`unreachable`){let r=UNREACHABLE_ERROR;t||(r+=`
+
+This stack trace is lacking. For a better one initialize 
+the PHP runtime with debug: true, e.g. loadNodeRuntime('8.1', { emscriptenOptions: { debug: true } }).
+
+`);let i=new Set(extractPHPFunctionsFromStack(t||``)),a=e;do{for(let e of extractPHPFunctionsFromStack(a.stack||``))i.add(e);a=a.cause}while(a);functionsMaybeMissingFromAsyncify=Array.from(i);for(let e of i)r+=`    * ${e}
+`;return r+=`Original error message: ${e.message}
+`,r}return e.message}const UNREACHABLE_ERROR=`
+"unreachable" WASM instruction executed.
+
+The typical reason is a PHP function missing from the ASYNCIFY_ONLY
+list when building PHP.wasm.
+
+You will need to file a new issue in the WordPress Playground repository
+and paste this error message there:
+
+https://github.com/WordPress/wordpress-playground/issues/new
+
+If you're a core developer, the typical fix is to:
+
+* Isolate a minimal reproduction of the error
+* Add a reproduction of the error to php-asyncify.spec.ts in the WordPress Playground repository
+* Run 'npm run fix-asyncify'
+* Commit the changes, push to the repo, release updated NPM packages
+
+Below is a list of all the PHP functions found in the stack trace to
+help with the minimal reproduction. If they're all already listed in
+the Dockerfile, you'll need to trigger this error again with long stack
+traces enabled. In node.js, you can do it using the --stack-trace-limit=100
+CLI option: 
+
+`,redBg=`\x1B[41m`,bold=`\x1B[1m`,reset=`\x1B[0m`,eol=`\x1B[K`;let logged=!1;function showCriticalErrorBox(e){if(!logged&&(logged=!0,!(e!=null&&e.trim().startsWith(`Program terminated with exit`)))){T$1.log(`${redBg}
+${eol}
+${bold}  WASM ERROR${reset}${redBg}`);for(let t of e.split(`
+`))T$1.log(`${eol}  ${t} `);T$1.log(`${reset}`)}}function extractPHPFunctionsFromStack(e){try{let t=e.split(`
+`).slice(1).map(e=>{let t=e.trim().substring(3).split(` `);return{fn:t.length>=2?t[0]:`<unknown>`,isWasm:e.includes(`wasm:/`)}}).filter(({fn:e,isWasm:t})=>t&&!e.startsWith(`dynCall_`)&&!e.startsWith(`invoke_`)).map(({fn:e})=>e);return Array.from(new Set(t))}catch{return[]}}const STRING=`string`,NUMBER=`number`,__private__dont__use=Symbol(`__private__dont__use`);var PHPExecutionFailureError=class extends Error{constructor(e,t,r){super(e),this.response=t,this.source=r}},MountStillActiveError=class extends Error{constructor(e){super(`The filesystem could not be flushed and remains mounted.`,{cause:e}),this.name=`MountStillActiveError`}};const PHP_INI_PATH=`/internal/shared/php.ini`,AUTO_PREPEND_SCRIPT=`/internal/shared/auto_prepend_file.php`,OPCACHE_FILE_FOLDER=`/internal/shared/opcache`;var Q,z,G$1,j$1,J,W,K,ne,k$2,y$1,me$1,Ee,xe,Se$1,ke,Fe,Re$1,be$1,He,ye$1,Te,ge$1,Pe$1,PHP=class{constructor(e){_(this,y$1),_(this,Q),_(this,z,!1),_(this,G$1,null),_(this,j$1,/* @__PURE__ */ new Map([[`*`,/* @__PURE__ */ new Set]])),_(this,J,[]),_(this,W,{}),_(this,K),_(this,ne,/* @__PURE__ */ new Map),_(this,k$2,{enabled:!1,recreateRuntime:()=>0,needsRotating:!1,maxRequests:400,requestsMade:0}),this.semaphore=new v$2({concurrency:1}),e!==void 0&&this.initializeRuntime(e),this.addEventListener(`request.error`,e=>{e.source===`php-wasm`&&(u(this,k$2).needsRotating=!0)})}addEventListener(e,t){u(this,j$1).has(e)||u(this,j$1).set(e,/* @__PURE__ */ new Set),u(this,j$1).get(e).add(t)}removeEventListener(e,t){var r;(r=u(this,j$1).get(e))==null||r.delete(t)}dispatchEvent(e){let t=[...u(this,j$1).get(e.type)||[],...u(this,j$1).get(`*`)||[]];if(t.length===0)return;let r=A$2 in e&&e[A$2]===!0&&`stdin`in e&&typeof ReadableStream<`u`&&e.stdin instanceof ReadableStream;if(t.length>1&&r){let r=e.stdin;for(let i=0;i<t.length-1;i++){let[a,s]=r.tee();r=s,t[i]({...e,stdin:a})}t[t.length-1]({...e,stdin:r})}else for(let r of t)r(e)}onMessage(e){return u(this,J).push(e),async()=>{x(this,J,u(this,J).filter(t=>t!==e))}}async setSpawnHandler(handler){typeof handler==`string`&&(handler=S$3(eval(handler))),x(this,K,handler)}setCommandSpawnHandler(e,t){u(this,ne).set(e,t)}get absoluteUrl(){return this.requestHandler.absoluteUrl}get documentRoot(){return this.requestHandler.documentRoot}pathToInternalUrl(e){return this.requestHandler.pathToInternalUrl(e)}internalUrlToPath(e){return this.requestHandler.internalUrlToPath(e)}initializeRuntime(e){if(this[__private__dont__use])throw Error(`PHP runtime already initialized.`);let t=popLoadedRuntime(e);if(!t)throw Error(`Invalid PHP runtime id.`);if(this[__private__dont__use]=t,t.spawnProcess=(e,t,r)=>v$1(this,y$1,me$1).call(this,e,t,r),this[__private__dont__use].ccall(`wasm_set_phpini_path`,null,[`string`],[PHP_INI_PATH]),!this.fileExists(PHP_INI_PATH)){let e=[`opcache.enable = 1`,`opcache.enable_cli = 1`,`opcache.jit = 0`,`opcache.interned_strings_buffer = 8`,`opcache.max_accelerated_files = 1000`,`opcache.memory_consumption = 64`,`opcache.max_wasted_percentage = 5`,`opcache.file_cache = `+OPCACHE_FILE_FOLDER,`opcache.file_cache_only = 1`,`opcache.file_cache_consistency_checks = 1`];this.fileExists(OPCACHE_FILE_FOLDER)||this.mkdir(OPCACHE_FILE_FOLDER),this.writeFile(PHP_INI_PATH,[`auto_prepend_file=`+AUTO_PREPEND_SCRIPT,`memory_limit=256M`,`ignore_repeated_errors = 1`,`error_reporting = E_ALL`,`display_errors = 1`,`html_errors = 1`,`display_startup_errors = On`,`log_errors = 1`,`always_populate_raw_post_data = -1`,`upload_max_filesize = 2000M`,`post_max_size = 2000M`,`allow_url_fopen = On`,`allow_url_include = Off`,`session.save_path = /home/web_user`,`implicit_flush = 1`,`output_buffering = 0`,`max_execution_time = 0`,`max_input_time = -1`,...e].join(`
+`))}this.fileExists(AUTO_PREPEND_SCRIPT)||this.writeFile(AUTO_PREPEND_SCRIPT,`<?php
+				// Define constants set via defineConstant() calls
+				if(file_exists('/internal/shared/consts.json')) {
+					$consts = json_decode(file_get_contents('/internal/shared/consts.json'), true);
+					foreach ($consts as $const => $value) {
+						if (!defined($const) && is_scalar($value)) {
+							define($const, $value);
+						}
+					}
+				}
+				// Preload all the files from /internal/shared/preload
+				foreach (glob('/internal/shared/preload/*.php') as $file) {
+					require_once $file;
+				}
+				`),t.onMessage=async e=>{for(let t of u(this,J)){let r=await t(e);if(r)return r}return``},x(this,G$1,improveWASMErrorReporting(t)),this.dispatchEvent({type:`runtime.initialized`})}async setSapiName(e){if(this[__private__dont__use].ccall(`wasm_set_sapi_name`,NUMBER,[STRING],[e])!==0)throw Error(`Could not set SAPI name. This can only be done before the PHP WASM module is initialized.Did you already dispatch any requests?`);x(this,Q,e)}chdir(e){this[__private__dont__use].FS.chdir(e)}cwd(){return this[__private__dont__use].FS.cwd()}chmod(e,t){this[__private__dont__use].FS.chmod(e,t)}async request(e){if(T$1.debug(`PHP.request() is deprecated. Please use new PHPRequestHandler() instead.`),!this.requestHandler)throw Error(`No request handler available.`);return this.requestHandler.request(e)}async run(e){let t=await this.runStream(e),r=await PHPResponse.fromStreamedResponse(t);if(r.exitCode!==0)throw new PHPExecutionFailureError(`PHP.run() failed with exit code ${r.exitCode}. 
+
+=== Stdout ===
+ ${r.text}
+
+=== Stderr ===
+ ${r.errors}`,r,`request`);return r}async runStream(e){let t=await this.semaphore.acquire(),r,i=v$1(this,y$1,Pe$1).call(this,async()=>{if(u(this,z)||(await this[__private__dont__use].ccall(`php_wasm_init`,null,[],[],{isAsync:!0}),x(this,z,!0)),e.scriptPath&&!this.fileExists(e.scriptPath))throw Error(`The script path "${e.scriptPath}" does not exist.`);v$1(this,y$1,xe).call(this,e.relativeUri||``),v$1(this,y$1,Re$1).call(this,e.method||`GET`);let t=normalizeHeaders(e.headers||{}),i=t.host||`example.com:443`,a=v$1(this,y$1,Fe).call(this,i,e.protocol||`http`);if(v$1(this,y$1,Se$1).call(this,i),v$1(this,y$1,ke).call(this,a),v$1(this,y$1,be$1).call(this,t),e.body&&(r=v$1(this,y$1,He).call(this,e.body)),typeof e.code==`string`)this.writeFile(`/internal/eval.php`,e.code),v$1(this,y$1,ye$1).call(this,`/internal/eval.php`);else if(typeof e.scriptPath==`string`)v$1(this,y$1,ye$1).call(this,e.scriptPath||``);else throw TypeError("The request object must have either a `code` or a `scriptPath` property.");let s=v$1(this,y$1,Ee).call(this,e.$_SERVER,t,a);for(let e in s)v$1(this,y$1,Te).call(this,e,s[e]);let C=e.env||{};for(let e in C)v$1(this,y$1,ge$1).call(this,e,C[e]);return await this[__private__dont__use].ccall(`wasm_sapi_handle_request`,NUMBER,[],[],{async:!0})}),a=()=>{if(r)try{this[__private__dont__use].free(r)}catch(e){T$1.error(e)}t(),this.dispatchEvent({type:`request.end`})};return i.then(e=>(e.finished.finally(a),e),e=>{try{a()}catch{}finally{throw e}})}defineConstant(e,t){let r={};try{r=JSON.parse(this.fileExists(`/internal/shared/consts.json`)&&this.readFileAsText(`/internal/shared/consts.json`)||`{}`)}catch{}this.writeFile(`/internal/shared/consts.json`,JSON.stringify({...r,[e]:t}))}mkdir(e){let t=FSHelpers.mkdir(this[__private__dont__use].FS,e);return this.dispatchEvent({type:`filesystem.write`}),t}mkdirTree(e){return FSHelpers.mkdir(this[__private__dont__use].FS,e)}readFileAsText(e){return FSHelpers.readFileAsText(this[__private__dont__use].FS,e)}readFileAsBuffer(e){return FSHelpers.readFileAsBuffer(this[__private__dont__use].FS,e)}writeFile(e,t){let r=FSHelpers.writeFile(this[__private__dont__use].FS,e,t);return this.dispatchEvent({type:`filesystem.write`}),r}unlink(e){let t=FSHelpers.unlink(this[__private__dont__use].FS,e);return this.dispatchEvent({type:`filesystem.write`}),t}mv(e,t){let r=FSHelpers.mv(this[__private__dont__use].FS,e,t);return this.dispatchEvent({type:`filesystem.write`}),r}cp(e,t){let r=FSHelpers.copyRecursive(this[__private__dont__use].FS,e,t);return this.dispatchEvent({type:`filesystem.write`}),r}rmdir(e,t={recursive:!0}){let r=FSHelpers.rmdir(this[__private__dont__use].FS,e,t);return this.dispatchEvent({type:`filesystem.write`}),r}listFiles(e,t={prependPath:!1}){return FSHelpers.listFiles(this[__private__dont__use].FS,e,t)}isDir(e){return FSHelpers.isDir(this[__private__dont__use].FS,e)}isFile(e){return FSHelpers.isFile(this[__private__dont__use].FS,e)}symlink(e,t){return FSHelpers.symlink(this[__private__dont__use].FS,e,t)}isSymlink(e){return FSHelpers.isSymlink(this[__private__dont__use].FS,e)}readlink(e){return FSHelpers.readlink(this[__private__dont__use].FS,e)}realpath(e){return FSHelpers.realpath(this[__private__dont__use].FS,e)}fileExists(e){return FSHelpers.fileExists(this[__private__dont__use].FS,e)}enableRuntimeRotation(e){x(this,k$2,{...u(this,k$2),enabled:!0,recreateRuntime:e.recreateRuntime,maxRequests:e.maxRequests??400})}async rotateRuntime(){if(!u(this,k$2).enabled)throw Error(`Runtime rotation is not enabled. Call enableRuntimeRotation() first.`);await this.hotSwapPHPRuntime(await u(this,k$2).recreateRuntime()),u(this,k$2).requestsMade=0,u(this,k$2).needsRotating=!1}async hotSwapPHPRuntime(e){let t=this[__private__dont__use].FS,r=this.listFiles(`/`).map(e=>`/${e}`),i=t.cwd();t.chdir(`/`);let a=Object.entries(u(this,W)).map(([e,r])=>({mountHandler:r.mountHandler,mountPointSnapshot:snapshotMountPoint(t,e),vfsPath:e})),s=Object.values(u(this,W)).reverse();for(let e of s)await e.unmount();try{this.exit()}catch{}this.initializeRuntime(e),u(this,Q)&&this.setSapiName(u(this,Q));let C=this[__private__dont__use].FS;for(let e of r)e&&e!==`/request`&&copyMEMFSNodes(t,C,e);for(let{mountHandler:e,mountPointSnapshot:t,vfsPath:r}of a)try{await this.mount(r,e)}catch(i){if(isMissingMountSourceError(i)){restoreMountPointSnapshot(C,r,t);continue}if(!isMissingMountTargetPathError(i))throw i;this.mkdir(r),await this.mount(r,e)}try{C.chdir(i)}catch(e){throw Error(`Failed to restore CWD to ${i} after PHP runtime rotation.`,{cause:e})}}async mount(e,t){let r=await t(this,this[__private__dont__use].FS,e),i={mountHandler:t,unmount:async()=>{try{await r()}catch(t){throw t instanceof MountStillActiveError||delete u(this,W)[e],t}delete u(this,W)[e]}};return u(this,W)[e]=i,async()=>{let r=u(this,W)[e];r?.mountHandler===t&&await r.unmount()}}async cli(e,t={}){if(F$2(e[0]??``)!==`php`)return this.subProcess(e,t);u(this,z)&&(u(this,k$2).needsRotating=!0);let r=await this.semaphore.acquire();return await v$1(this,y$1,Pe$1).call(this,()=>{let r=t.env||{};for(let[e,t]of Object.entries(r))v$1(this,y$1,ge$1).call(this,e,t);e=[e[0],`-c`,PHP_INI_PATH,...e.slice(1)];for(let t of e)this[__private__dont__use].ccall(`wasm_add_cli_arg`,null,[STRING],[t]);return this[__private__dont__use].ccall(`run_cli`,null,[],[],{async:!0})}).then(e=>(e.exitCode.finally(r),e)).finally(()=>{u(this,k$2).needsRotating=!0})}async subProcess(e,t={}){let r=v$1(this,y$1,me$1).call(this,e[0],e.slice(1),{env:t.env,cwd:t.cwd??this.cwd()}),i=await createInvertedReadableStream();r.on(`error`,e=>{safeStreamError$1(i.controller,e)});let a=e=>{try{i.controller.enqueue(e)}catch{r.stderr.off(`data`,a)}};r.stderr.on(`data`,a);let s=await createInvertedReadableStream(),C=e=>{try{s.controller.enqueue(e)}catch{r.stdout.off(`data`,C)}};return r.stdout.on(`data`,C),r.on(`exit`,()=>{setTimeout(()=>{try{i.controller.close()}catch{}try{s.controller.close()}catch{}},0)}),new StreamedPHPResponse(new ReadableStream({start(e){e.close()}}),s.stream,i.stream,new Promise(e=>{r.on(`exit`,t=>{e(t)})}))}setSkipShebang(e){this[__private__dont__use].ccall(`wasm_set_skip_shebang`,null,[NUMBER],[+!!e])}exit(e=0){this.dispatchEvent({type:`runtime.beforeExit`});try{this[__private__dont__use]._exit(e)}catch{}x(this,z,!1),x(this,G$1,null),this[__private__dont__use]&&(delete this[__private__dont__use].onMessage,delete this[__private__dont__use])}[Symbol.dispose](){this.exit(0)}};Q=/* @__PURE__ */ new WeakMap,z=/* @__PURE__ */ new WeakMap,G$1=/* @__PURE__ */ new WeakMap,j$1=/* @__PURE__ */ new WeakMap,J=/* @__PURE__ */ new WeakMap,W=/* @__PURE__ */ new WeakMap,K=/* @__PURE__ */ new WeakMap,ne=/* @__PURE__ */ new WeakMap,k$2=/* @__PURE__ */ new WeakMap,y$1=/* @__PURE__ */ new WeakSet,me$1=function(e,t=[],r={}){let i=Array.isArray(e)?e:t.length?[e,...t]:x$1(e),a=i[0]&&u(this,ne).get(F$2(i[0]));if(a)return a(i[0],i.slice(1),r);if(u(this,K))return u(this,K).call(this,e,t,r);let s=/* @__PURE__ */ Error(`popen(), proc_open() are unsupported on this PHP instance. Call php.setSpawnHandler()
+			and provide a callback to handle spawning processes, or disable popen(), proc_open() via php.ini.`);throw s.code=`SPAWN_UNSUPPORTED`,s},Ee=function(e,t,r){let i={...e||{}};i.HTTPS=i.HTTPS||r===443?`on`:`off`;for(let e in t){let r=`HTTP_`;[`content-type`,`content-length`].includes(e.toLowerCase())&&(r=``),i[`${r}${e.toUpperCase().replace(/-/g,`_`)}`]=t[e]}return i},xe=function(e){this[__private__dont__use].ccall(`wasm_set_request_uri`,null,[STRING],[e]);let t=``;e.includes(`?`)&&(t=e.substring(e.indexOf(`?`)+1)),this[__private__dont__use].ccall(`wasm_set_query_string`,null,[STRING],[t])},Se$1=function(e){this[__private__dont__use].ccall(`wasm_set_request_host`,null,[STRING],[e])},ke=function(e){this[__private__dont__use].ccall(`wasm_set_request_port`,null,[NUMBER],[e])},Fe=function(e,t){let r;try{r=parseInt(new URL(e).port,10)}catch{}return(!r||isNaN(r)||r===80)&&(r=t===`https`?443:80),r},Re$1=function(e){this[__private__dont__use].ccall(`wasm_set_request_method`,null,[STRING],[e])},be$1=function(e){e.cookie&&this[__private__dont__use].ccall(`wasm_set_cookies`,null,[STRING],[e.cookie]),e[`content-type`]&&this[__private__dont__use].ccall(`wasm_set_content_type`,null,[STRING],[e[`content-type`]]),e[`content-length`]&&this[__private__dont__use].ccall(`wasm_set_content_length`,null,[NUMBER],[parseInt(e[`content-length`],10)])},He=function(e){let t,r;typeof e==`string`?(T$1.warn(`Passing a string as the request body is deprecated. Please use a Uint8Array instead. See https://github.com/WordPress/wordpress-playground/issues/997 for more details`),r=this[__private__dont__use].lengthBytesUTF8(e),t=r+1):(r=e.byteLength,t=e.byteLength);let i=this[__private__dont__use].malloc(t);if(!i)throw Error(`Could not allocate memory for the request body.`);return typeof e==`string`?this[__private__dont__use].stringToUTF8(e,i,t+1):this[__private__dont__use].HEAPU8.set(e,i),this[__private__dont__use].ccall(`wasm_set_request_body`,null,[NUMBER],[i]),this[__private__dont__use].ccall(`wasm_set_content_length`,null,[NUMBER],[r]),i},ye$1=function(e){this[__private__dont__use].ccall(`wasm_set_path_translated`,null,[STRING],[e])},Te=function(e,t){this[__private__dont__use].ccall(`wasm_add_SERVER_entry`,null,[STRING,STRING],[e,t])},ge$1=function(e,t){this[__private__dont__use].ccall(`wasm_add_ENV_entry`,null,[STRING,STRING],[e,t])},Pe$1=async function(e){u(this,k$2).enabled&&u(this,k$2).needsRotating&&await this.rotateRuntime(),++u(this,k$2).requestsMade,u(this,k$2).requestsMade>=u(this,k$2).maxRequests&&(u(this,k$2).needsRotating=!0);let t=this[__private__dont__use],r=await createInvertedReadableStream();t.onHeaders=e=>{L||i||r.controller.enqueue(e.slice())};let i=!1,a=()=>{i||(i=!0,r.controller.close())},s=await createInvertedReadableStream();t.onStdout=e=>{a(),!L&&s.controller.enqueue(e.slice())};let C=await createInvertedReadableStream();t.onStderr=e=>{L||C.controller.enqueue(e.slice())};let L=!1,$,ue=(async()=>{var t;try{return await Promise.race([e(),new Promise((e,t)=>{var r;$=e=>{isExitCode(e.error)||t(e.error)},(r=u(this,G$1))==null||r.addEventListener(`error`,$,{once:!0})})])}catch(e){if(isExitCode(e))return e.status;safeStreamError$1(s.controller,e),safeStreamError$1(C.controller,e),safeStreamError$1(r.controller,e),L=!0;for(let e in this)typeof this[e]==`function`&&(this[e]=()=>{throw Error(`PHP runtime has crashed – see the earlier error for details.`)});throw this.functionsMaybeMissingFromAsyncify=getFunctionsMaybeMissingFromAsyncify(),e}finally{L||=(safeStreamClose$1(s.controller),safeStreamClose$1(C.controller),a(),!0),(t=u(this,G$1))==null||t.removeEventListener(`error`,$)}})().then(e=>(e!==0&&this.dispatchEvent({type:`request.error`,error:/* @__PURE__ */ Error(`PHP.run() failed with exit code ${e}.`),source:`php-wasm`}),e),e=>{let t=e.source??`php-wasm`;throw this.dispatchEvent({type:`request.error`,error:e,source:t}),e});return new StreamedPHPResponse(r.stream,s.stream,C.stream,ue)};function normalizeHeaders(e){let t={};for(let r in e)t[r.toLowerCase()]=e[r];return t}function copyMEMFSNodes(e,t,r){if(getNodeType(e,r)!==`memfs`||![`memfs`,`missing`].includes(getNodeType(t,r)))return;let i=e.lookupPath(r,{follow:!1});if(e.isLink(i.node.mode)){let i=e.readlink(r);t.symlink(i,r);return}if(!e.isDir(i.node.mode)){t.writeFile(r,e.readFile(r));return}t.mkdirTree(r);let a=e.readdir(r).filter(e=>e!==`.`&&e!==`..`);for(let i of a)copyMEMFSNodes(e,t,g$1(r,i))}function snapshotMountPoint(e,t){try{let r=e.lookupPath(t,{follow:!1});return e.isLink(r.node.mode)?{kind:`symlink`,target:e.readlink(t)}:e.isDir(r.node.mode)?{kind:`directory`}:{kind:`file`}}catch{return}}function restoreMountPointSnapshot(e,t,r){if(r&&getNodeType(e,t)===`missing`){if(r.kind===`directory`){e.mkdirTree(t);return}e.mkdirTree(W$1(t)),r.kind===`symlink`?e.symlink(r.target,t):e.writeFile(t,/* @__PURE__ */ new Uint8Array)}}function isMissingMountSourceError(e){return e.phpWasmMountSourceMissing===!0}function isMissingMountTargetPathError(e){return e.errno===44}async function createInvertedReadableStream(e={}){let t,r=new Promise(e=>{t=e});return{stream:new ReadableStream({...e,start(r){if(t(r),e.start)return e.start(r)}}),controller:await r}}function safeStreamError$1(e,t){try{e.error(t)}catch{}}function safeStreamClose$1(e){try{e.close()}catch{}}const getNodeType=(e,t)=>{try{return`contents`in e.lookupPath(t,{follow:!0}).node?`memfs`:`not-memfs`}catch{return`missing`}};async function getPhpIniEntries(e,t,r=PHP_INI_PATH){let i=(0,import_ini.parse)(await e.readFileAsText(r));if(t===void 0)return i;let a={};for(let e of t)a[e]=i[e];return a}async function setPhpIniEntries(e,t,r=PHP_INI_PATH){let i=(0,import_ini.parse)(await e.readFileAsText(r));for(let[e,r]of Object.entries(t))r==null?delete i[e]:i[e]=r;await e.writeFile(r,(0,import_ini.stringify)(i))}async function withPHPIniValues(e,t,r){let i=await e.readFileAsText(PHP_INI_PATH);try{return await setPhpIniEntries(e,t),await r()}finally{await e.writeFile(PHP_INI_PATH,i)}}async function printDebugDetails(e,t){t&&printResponseDebugDetails(await PHPResponse.fromStreamedResponse(t)),await prettyPrintFullStackTrace(e)}async function prettyPrintFullStackTrace(e){let t=e,r=!0;for(;t;)r||process.stderr.write(`
+Caused by:
+
+`),process.stderr.write(t.originalErrorClassName??t.name),process.stderr.write(`: `+t.message+`
+`),process.stderr.write((t.stack+``).split(`
+`).slice(1).join(`
+`)),process.stderr.write(`
+`),t.response&&printResponseDebugDetails(t.response),t.phpLogs&&(process.stderr.write(`
+
+==== PHP error log ====
+
+`),process.stderr.write(t.phpLogs)),t=t.cause,r=!1;process.stderr.write(`
+`)}function describeError(e,t=/* @__PURE__ */ new WeakSet,r=0,i={}){return r>10?`[Max error cause depth exceeded]`:e instanceof Error?e.message?e.message:describeErrorObject(e,t,r,{...i,suppressGenericErrorName:!0}):e&&typeof e==`object`?describeErrorObject(e,t,r,i):String(e)}function describeErrorObject(e,t,r,i={}){if(t.has(e))return`[Circular error cause]`;t.add(e);let a=[];if(e.name&&!(i.suppressGenericErrorName&&e.name===`Error`)&&a.push(String(e.name)),e.message&&a.push(String(e.message)),e.errno!==void 0&&a.push(`errno: ${e.errno}`),e.code!==void 0&&a.push(`code: ${e.code}`),e.cause&&a.push(`caused by: ${describeError(e.cause,t,r+1,i)}`),a.length>0)return a.join(` — `);if(typeof e.stack==`string`)return e.stack;try{return JSON.stringify(e)}catch{return String(e)}}function printResponseDebugDetails(e){process.stderr.write(`
+    exitCode=${e.exitCode} httpStatusCode=${e.httpStatusCode} `);let t=e.headers&&Object.keys(e.headers).length>0;t||process.stderr.write(`responseHeaders=(empty) `),e.text||process.stderr.write(`stdout=(empty) `),e.errors||process.stderr.write(`stderr=(empty) `),process.stderr.write(`
+`),t&&process.stderr.write(`
+==== PHP response headers ====
+
+${JSON.stringify(e.headers,null,2)}
+
+`),e.text&&(process.stderr.write(`
+==== PHP stdout ====
+
+`),process.stderr.write(e.text)),e.errors&&(process.stderr.write(`
+==== PHP stderr ====
+
+`),process.stderr.write(e.errors)),process.stderr.write(`
+`)}var HttpCookieStore=class{constructor(){this.cookies={}}rememberCookiesFromResponseHeaders(e){if(e!=null&&e[`set-cookie`])for(let t of e[`set-cookie`])try{if(!t.includes(`=`))continue;let e=t.indexOf(`=`),r=t.substring(0,e),i=t.substring(e+1).split(`;`)[0];this.cookies[r]=i}catch(e){T$1.error(e)}}getCookieRequestHeader(){let e=[];for(let t in this.cookies)e.push(`${t}=${this.cookies[t]}`);return e.join(`; `)}};function streamReadFileFromPHP(e,t){return new ReadableStream({async pull(r){let i=await e.readFileAsBuffer(t);r.enqueue(i),r.close()}})}async function*iteratePhpFiles(e,t,{relativePaths:r=!0,pathPrefix:i,exceptPaths:a=[]}={}){t=c$1(t);let s=[t];for(;s.length;){let C=s.pop();if(!C)return;let L=await e.listFiles(C);for(let $ of L){let L=`${C}/${$}`;a.includes(L.substring(t.length+1))||(await e.isDir(L)?s.push(L):yield new E(streamReadFileFromPHP(e,L),r?g$1(i||``,L.substring(t.length+1)):L))}}}function writeFilesStreamToPhp(e,t){return new WritableStream({async write(r){let i=g$1(t,r.name);r.type===`directory`?await e.mkdir(i):(await e.mkdir(W$1(i)),await e.writeFile(i,new Uint8Array(await r.arrayBuffer())))}})}var SinglePHPInstanceManager=class{constructor(e){if(this.isAcquired=!1,!e.php&&!e.phpFactory)throw Error(`SinglePHPInstanceManager requires either php or phpFactory`);this.php=e.php,this.phpFactory=e.phpFactory}async getPrimaryPhp(){return this.php?this.php:(this.phpPromise||=this.phpFactory().then(e=>(this.php=e,this.phpPromise=void 0,e)),this.phpPromise)}async acquirePHPInstance(){if(this.isAcquired)throw Error(`The PHP instance already acquired. SinglePHPInstanceManager cannot spawn another PHP instance since, by definition, it only manages a single PHP instance.`);let e=await this.getPrimaryPhp();return this.isAcquired=!0,{php:e,reap:()=>{this.isAcquired=!1}}}async[Symbol.asyncDispose](){this.php&&this.php.exit()}},MaxPhpInstancesError=class extends Error{constructor(e){super(`Requested more concurrent PHP instances than the limit (${e}).`),this.name=this.constructor.name}},PHPProcessManager=class{constructor(e){this.instances=[],this.idleInstances=[],this.maxPhpInstances=e?.maxPhpInstances??2,this.phpFactory=e?.phpFactory,this.semaphore=new v$2({concurrency:this.maxPhpInstances,timeout:e?.timeout||3e4})}async getPrimaryPhp(){if(this.instances.length>0)return this.instances[0];this.primaryPhpPromise||=this.spawnInstance(!0);try{return await this.primaryPhpPromise}finally{this.primaryPhpPromise=void 0}}async acquirePHPInstance(){let e;try{e=await this.semaphore.acquire()}catch(e){throw e instanceof E$1?new MaxPhpInstancesError(this.maxPhpInstances):e}let t=await this.getOrSpawnInstance();return{php:t,reap:()=>{this.idleInstances.push(t),e()}}}async getOrSpawnInstance(){return this.instances.length===0&&await this.getPrimaryPhp(),this.idleInstances.length===0&&await this.spawnInstance(!1),this.idleInstances.pop()}async spawnInstance(e){if(!this.phpFactory)throw Error(`phpFactory must be set before spawning instances.`);let t=await this.phpFactory({isPrimary:e});return this.instances.push(t),this.idleInstances.push(t),t}async[Symbol.asyncDispose](){for(let e of this.instances)e.exit();this.instances=[],this.idleInstances=[]}};const PHPNextVersion=`next`,SupportedPHPVersions=[`8.5`,`8.4`,`8.3`,`8.2`,`8.1`,`8.0`,`7.4`],LatestSupportedPHPVersion=SupportedPHPVersions[0],SupportedPHPVersionsList=SupportedPHPVersions,LegacyPHPVersions=[`5.2`];function isPHPNextVersion(e){return e===PHPNextVersion}function isLegacyPHPVersion(e){return LegacyPHPVersions.includes(e??``)}const AllPHPVersions=[PHPNextVersion,...SupportedPHPVersions,...LegacyPHPVersions],LEGACY_PHP_INI_PATH=`/internal/shared/php.ini`,LEGACY_PHP_INI_CONTENT=[`auto_prepend_file=/internal/shared/auto_prepend_file.php`,`memory_limit=256M`,`ignore_repeated_errors = 1`,`error_reporting = E_ALL`,`display_errors = 1`,`html_errors = 1`,`display_startup_errors = On`,`log_errors = 1`,`always_populate_raw_post_data = -1`,`upload_max_filesize = 2000M`,`post_max_size = 2000M`,`allow_url_fopen = On`,`allow_url_include = Off`,`session.save_path = /home/web_user`,`implicit_flush = 1`,`output_buffering = 0`,`max_execution_time = 0`,`max_input_time = -1`,`disable_functions = ini_get_all`,`opcache.enable = 0`,`opcache.enable_cli = 0`].join(`
+`);function createLegacyPhpIniPreRunStep(){return e=>{e.FS.mkdirTree(`/internal/shared`),e.FS.writeFile(LEGACY_PHP_INI_PATH,LEGACY_PHP_INI_CONTENT)}}const DEFAULT_BASE_URL=`http://example.com`;function toRelativeUrl(e){return e.origin===`null`?e.toString():e.toString().substring(e.origin.length)}function removePathPrefix(e,t){return!t||!e.startsWith(t)?e:e.substring(t.length)}function ensurePathPrefix(e,t){return!t||e.startsWith(t)?e:t+e}async function encodeAsMultipart(e){let t=`----${Math.random().toString(36).slice(2)}`,r=`multipart/form-data; boundary=${t}`,i=new TextEncoder,a=[];for(let[r,i]of Object.entries(e))a.push(`--${t}\r
+`),a.push(`Content-Disposition: form-data; name="${r}"`),i instanceof File&&a.push(`; filename="${i.name}"`),a.push(`\r
+`),i instanceof File&&(a.push(`Content-Type: application/octet-stream`),a.push(`\r
+`)),a.push(`\r
+`),i instanceof File?a.push(await fileToUint8Array(i)):a.push(i),a.push(`\r
+`);a.push(`--${t}--\r
+`);let s=a.reduce((e,t)=>e+t.length,0),C=new Uint8Array(s),L=0;for(let e of a)C.set(typeof e==`string`?i.encode(e):e,L),L+=e.length;return{bytes:C,contentType:r}}function fileToUint8Array(e){return e.arrayBuffer().then(e=>new Uint8Array(e))}const _default=`application/octet-stream`,asx=`video/x-ms-asf`,atom=`application/atom+xml`,avi=`video/x-msvideo`,avif=`image/avif`,bin=`application/octet-stream`,bmp=`image/x-ms-bmp`,cco=`application/x-cocoa`,cjs=`application/javascript`,css=`text/css`,data=`application/octet-stream`,deb=`application/octet-stream`,der=`application/x-x509-ca-cert`,dmg=`application/octet-stream`,doc$1=`application/msword`,docx=`application/vnd.openxmlformats-officedocument.wordprocessingml.document`,eot=`application/vnd.ms-fontobject`,flv=`video/x-flv`,gif=`image/gif`,gz=`application/gzip`,hqx=`application/mac-binhex40`,htc=`text/x-component`,html=`text/html`,ico=`image/x-icon`,iso=`application/octet-stream`,jad=`text/vnd.sun.j2me.app-descriptor`,jar=`application/java-archive`,jardiff=`application/x-java-archive-diff`,jng=`image/x-jng`,jnlp=`application/x-java-jnlp-file`,jpg=`image/jpeg`,jpeg=`image/jpeg`,js=`application/javascript`,json=`application/json`,kml=`application/vnd.google-earth.kml+xml`,kmz=`application/vnd.google-earth.kmz`,m3u8=`application/vnd.apple.mpegurl`,m4a=`audio/x-m4a`,m4v=`video/x-m4v`,md=`text/plain`,mid=`audio/midi`,mjs=`application/javascript`,mml=`text/mathml`,mng=`video/x-mng`,mov=`video/quicktime`,mp3=`audio/mpeg`,mp4=`video/mp4`,mpeg=`video/mpeg`,msi=`application/octet-stream`,odg=`application/vnd.oasis.opendocument.graphics`,odp=`application/vnd.oasis.opendocument.presentation`,ods=`application/vnd.oasis.opendocument.spreadsheet`,odt=`application/vnd.oasis.opendocument.text`,ogg=`audio/ogg`,otf=`font/otf`,pdf=`application/pdf`,pl=`application/x-perl`,png=`image/png`,ppt=`application/vnd.ms-powerpoint`,pptx=`application/vnd.openxmlformats-officedocument.presentationml.presentation`,prc=`application/x-pilot`,ps=`application/postscript`,ra=`audio/x-realaudio`,rar=`application/x-rar-compressed`,rpm=`application/x-redhat-package-manager`,rss=`application/rss+xml`,rtf=`application/rtf`,run=`application/x-makeself`,sea=`application/x-sea`,sit=`application/x-stuffit`,svg=`image/svg+xml`,swf=`application/x-shockwave-flash`,tcl=`application/x-tcl`,tar=`application/x-tar`,tif=`image/tiff`,ts=`video/mp2t`,ttf=`font/ttf`,txt=`text/plain`,wasm=`application/wasm`,wbmp=`image/vnd.wap.wbmp`,webm=`video/webm`,webp=`image/webp`,wml=`text/vnd.wap.wml`,wmlc=`application/vnd.wap.wmlc`,wmv=`video/x-ms-wmv`,woff=`font/woff`,woff2=`font/woff2`,xhtml=`application/xhtml+xml`,xls=`application/vnd.ms-excel`,xlsx=`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,xml=`text/xml`,xpi=`application/x-xpinstall`,xspf=`application/xspf+xml`,zip=`application/zip`,mimeTypes={_default,"3gpp":`video/3gpp`,"7z":`application/x-7z-compressed`,asx,atom,avi,avif,bin,bmp,cco,cjs,css,data,deb,der,dmg,doc:doc$1,docx,eot,flv,gif,gz,hqx,htc,html,ico,iso,jad,jar,jardiff,jng,jnlp,jpg,jpeg,js,json,kml,kmz,m3u8,m4a,m4v,md,mid,mjs,mml,mng,mov,mp3,mp4,mpeg,msi,odg,odp,ods,odt,ogg,otf,pdf,pl,png,ppt,pptx,prc,ps,ra,rar,rpm,rss,rtf,run,sea,sit,svg,swf,tcl,tar,tif,ts,ttf,txt,wasm,wbmp,webm,webp,wml,wmlc,wmv,woff,woff2,xhtml,xls,xlsx,xml,xpi,xspf,zip};var A,Z$1,ie$1,X$1,ee$1,I$1,te$1,V,oe$1,b$1,Me,we,Le$1,Ie$1,Ce$1,PHPRequestHandler=class{constructor(e){_(this,b$1),_(this,A),_(this,Z$1),_(this,ie$1),_(this,X$1),_(this,ee$1),_(this,I$1),_(this,te$1),_(this,V),_(this,oe$1);let{documentRoot:t=`/www/`,absoluteUrl:r=typeof location==`object`?location.href:DEFAULT_BASE_URL,rewriteRules:i=[],pathAliases:a=[],getFileNotFoundAction:s=()=>({type:`404`})}=e,C=e=>{e.isDir(t)||e.mkdir(t),e.chdir(t),e.requestHandler=this};if(e.php)C(e.php),this.instanceManager=new SinglePHPInstanceManager({php:e.php});else if(e.phpFactory)this.instanceManager=new PHPProcessManager({phpFactory:async t=>{let r=await e.phpFactory({...t,requestHandler:this});return C(r),r},maxPhpInstances:e.maxPhpInstances});else throw Error(`Either php or phpFactory must be provided in the configuration.`);x(this,V,e.cookieStore===void 0?new HttpCookieStore:e.cookieStore),x(this,A,t);let L=new URL(r);x(this,ie$1,L.hostname),x(this,X$1,L.port?Number(L.port):L.protocol===`https:`?443:80),x(this,Z$1,(L.protocol||``).replace(`:`,``));let $=u(this,X$1)!==443&&u(this,X$1)!==80;x(this,ee$1,[u(this,ie$1),$?`:${u(this,X$1)}`:``].join(``)),x(this,I$1,L.pathname.replace(/\/+$/,``)),x(this,te$1,[`${u(this,Z$1)}://`,u(this,ee$1),u(this,I$1)].join(``)),this.rewriteRules=i,x(this,oe$1,a),this.getFileNotFoundAction=s}async getPrimaryPhp(){return await this.instanceManager.getPrimaryPhp()}pathToInternalUrl(e){return e.startsWith(`/`)||(e=`/${e}`),`${this.absoluteUrl}${e}`}internalUrlToPath(e){let t=new URL(e,`https://playground.internal`);return t.pathname.startsWith(u(this,I$1))&&(t.pathname=t.pathname.slice(u(this,I$1).length)),toRelativeUrl(t)}get absoluteUrl(){return u(this,te$1)}get documentRoot(){return u(this,A)}async request(e){let t=await this.requestStreamed(e),r=await PHPResponse.fromStreamedResponse(t);return r.ok()&&r.exitCode!==0?new PHPResponse(500,r.headers,r.bytes,r.errors,r.exitCode):r}async requestStreamed(e){let t=looksLikeAbsoluteUrl(e.url),r=new URL(e.url.split(`#`)[0],t?void 0:DEFAULT_BASE_URL),i=v$1(this,b$1,Me).call(this,r),a=await this.getPrimaryPhp(),s=removePathPrefix(decodeURIComponent(i.pathname),u(this,I$1)),C=v$1(this,b$1,we).call(this,s);if(C===void 0)return StreamedPHPResponse.forHttpCode(404);if(a.isDir(C)){if(!s.endsWith(`/`))return StreamedPHPResponse.fromPHPResponse(new PHPResponse(301,{location:[`${i.pathname}/`]},/* @__PURE__ */ new Uint8Array));for(let e of[`index.php`,`index.html`]){let t=g$1(C,e);if(a.isFile(t)){C=t,i.pathname=g$1(i.pathname,e);break}}}if(!a.isFile(C)){let e=s;for(;e.startsWith(`/`)&&e!==W$1(e);){e=W$1(e);let t=v$1(this,b$1,we).call(this,e);if(t!==void 0&&a.isFile(t)&&isPHPFilePath(t)){C=t;break}}}if(!a.isFile(C)){let e=this.getFileNotFoundAction(i.pathname);switch(e.type){case`response`:return StreamedPHPResponse.fromPHPResponse(e.response);case`internal-redirect`:{let t=j$2(u(this,A),e.uri);if(t===void 0)return StreamedPHPResponse.forHttpCode(404);C=t;break}case`404`:return StreamedPHPResponse.forHttpCode(404);default:throw Error(`Unsupported file-not-found action type: '${e.type}'`)}}if(a.isFile(C)){if(isPHPFilePath(C))return await v$1(this,b$1,Ie$1).call(this,e,r,i,C);let t=F$2(C).toLowerCase();if(a.listFiles(W$1(C)).some(e=>e.toLowerCase()===t))return StreamedPHPResponse.fromPHPResponse(v$1(this,b$1,Le$1).call(this,a,C))}return StreamedPHPResponse.forHttpCode(404)}prepare_$_SERVER_superglobal(e,t,r){let i={REMOTE_ADDR:`127.0.0.1`,DOCUMENT_ROOT:u(this,A),HTTPS:u(this,te$1).startsWith(`https://`)?`on`:``};return i.REQUEST_URI=e.pathname+e.search,r.startsWith(u(this,A))&&(i.SCRIPT_NAME=r.substring(u(this,A).length),i.PHP_SELF=t.pathname,i.REQUEST_URI.startsWith(i.SCRIPT_NAME)&&(i.PATH_INFO=i.REQUEST_URI.substring(i.SCRIPT_NAME.length),i.PATH_INFO.includes(`?`)&&(i.PATH_INFO=i.PATH_INFO.substring(0,i.PATH_INFO.indexOf(`?`))))),i.QUERY_STRING=t.search.substring(1),i}async[Symbol.asyncDispose](){await this.instanceManager[Symbol.asyncDispose]()}};A=/* @__PURE__ */ new WeakMap,Z$1=/* @__PURE__ */ new WeakMap,ie$1=/* @__PURE__ */ new WeakMap,X$1=/* @__PURE__ */ new WeakMap,ee$1=/* @__PURE__ */ new WeakMap,I$1=/* @__PURE__ */ new WeakMap,te$1=/* @__PURE__ */ new WeakMap,V=/* @__PURE__ */ new WeakMap,oe$1=/* @__PURE__ */ new WeakMap,b$1=/* @__PURE__ */ new WeakSet,Me=function(e){let t=applyRewriteRules(removePathPrefix(decodeURIComponent(e.pathname),u(this,I$1)),this.rewriteRules),r=new URL(g$1(u(this,I$1),t).replace(/^[^?#]*/,e=>e.replaceAll(`%`,`%25`)),e.toString());for(let[t,i]of e.searchParams.entries())r.searchParams.append(t,i);return r},we=function(e){for(let t of u(this,oe$1))if(e===t.urlPrefix||e.startsWith(t.urlPrefix+`/`)){let r=e.slice(t.urlPrefix.length);return j$2(t.fsPath,r)}return j$2(u(this,A),e)},Le$1=function(e,t){let r=e.readFileAsBuffer(t);return new PHPResponse(200,{"content-length":[`${r.byteLength}`],"content-type":[inferMimeType(t)],"accept-ranges":[`bytes`],"cache-control":[`public, max-age=0`]},r)},Ie$1=async function(e,t,r,i){let a;try{a=await this.instanceManager.acquirePHPInstance()}catch(e){return e instanceof MaxPhpInstancesError?StreamedPHPResponse.forHttpCode(502):StreamedPHPResponse.forHttpCode(500)}let s;try{s=await v$1(this,b$1,Ce$1).call(this,a.php,e,t,r,i)}catch(e){throw a.reap(),e}return s.finished.finally(()=>{a?.reap()}),s},Ce$1=async function(e,t,r,i,a){let s=`GET`,C={host:u(this,ee$1),...normalizeHeaders(t.headers||{})};u(this,V)&&(C.cookie=u(this,V).getCookieRequestHeader());let L=t.body;if(typeof L==`object`&&!(L instanceof Uint8Array)){s=`POST`;let{bytes:e,contentType:t}=await encodeAsMultipart(L);L=e,C[`content-type`]=t}let $=await e.runStream({relativeUri:ensurePathPrefix(toRelativeUrl(new URL(i.toString())),u(this,I$1)),protocol:u(this,Z$1),method:t.method||s,$_SERVER:this.prepare_$_SERVER_superglobal(r,i,a),body:L,scriptPath:a,headers:C});if(u(this,V)){let e=await $.headers;u(this,V).rememberCookiesFromResponseHeaders(e)}return $};function inferMimeType(e){let t=e.split(`.`).pop();return mimeTypes[t]||mimeTypes._default}function applyRewriteRules(e,t){for(let r of t)if(new RegExp(r.match).test(e)){e=e.replace(r.match,r.replacement);break}return e}function isPHPFilePath(e){return e.toLowerCase().endsWith(`.php`)}function looksLikeAbsoluteUrl(e){try{return new URL(e),!0}catch{return!1}}function rotatePHPRuntime({php:e,recreateRuntime:t,maxRequests:r=400}){return e.enableRuntimeRotation({recreateRuntime:t,maxRequests:r})}async function writeFiles(e,t,r,{rmRoot:i=!1}={}){let a=resolveFileTree(t,r);i&&await e.isDir(t)&&await e.rmdir(t,{recursive:!0});for(let[t,r]of a)await e.fileExists(W$1(t))||await e.mkdir(W$1(t)),await e.writeFile(t,r)}function resolveFileTree(e,t){return Object.entries(t).flatMap(([t,r])=>{let i=I$2(t,e);if(!i)throw Error(`Invalid file tree path ${JSON.stringify(t)}: it must resolve inside ${JSON.stringify(e)}.`);return r instanceof Uint8Array||typeof r==`string`?[[i,r]]:resolveFileTree(i,r)})}const schema12={properties:{name:{type:`string`},version:{type:`string`},mode:{type:`string`,const:`php-extension`},loadWithIniDirective:{$ref:`#/definitions/PHPExtensionLoadDirective`,description:"The first directive of the generated startup `.ini` file. Defaults to `extension`; use `zend_extension` for Zend extensions like Xdebug. Use `false` to stage the `.so` without registering it in php.ini."},iniEntries:{type:`object`,additionalProperties:{type:`string`},description:"Additional `key=value` lines for the generated startup `.ini` file."},env:{type:`object`,additionalProperties:{type:`string`},description:`Environment variables added before the extension is loaded.`},extensionDir:{type:`string`,description:"VFS directory where PHP.wasm writes the extension `.so` file and its per-extension ini file. Defaults to `PHP_EXTENSIONS_DIR`."},artifacts:{type:`array`,items:{type:`object`,properties:{phpVersion:{type:`string`,description:"PHP major/minor version, e.g. `8.4`."},sourcePath:{type:`string`,description:`Relative to the manifest URL/base URL, or an absolute URL.`},extraFiles:{$ref:`#/definitions/PHPExtensionManifestExtraFiles`,description:`URL-backed files needed only by this artifact.`}},required:[`phpVersion`,`sourcePath`],additionalProperties:!1}},extraFiles:{$ref:`#/definitions/PHPExtensionManifestExtraFiles`,description:`URL-backed files shared by every artifact in this manifest.`}}},schema15={properties:{nodes:{items:{properties:{type:{enum:[`file`,`directory`]}}}}}},func2=Object.prototype.hasOwnProperty,schema14={enum:[`extension`,`zend_extension`]};function validate12(e,{instancePath:t=``,parentData:r,parentDataProperty:i,rootData:a=e}={}){let s=null,C=0,L=C,$=!1,ue=C;if(typeof e!=`string`){let e={instancePath:t,schemaPath:`#/definitions/PHPExtensionIniDirective/type`,keyword:`type`,params:{type:`string`},message:`must be string`};s===null?s=[e]:s.push(e),C++}if(e!==`extension`&&e!==`zend_extension`){let e={instancePath:t,schemaPath:`#/definitions/PHPExtensionIniDirective/enum`,keyword:`enum`,params:{allowedValues:schema14.enum},message:`must be equal to one of the allowed values`};s===null?s=[e]:s.push(e),C++}var de=ue===C;if($||=de,!$){let r=C;if(typeof e!=`boolean`){let e={instancePath:t,schemaPath:`#/anyOf/1/type`,keyword:`type`,params:{type:`boolean`},message:`must be boolean`};s===null?s=[e]:s.push(e),C++}if(e!==!1){let e={instancePath:t,schemaPath:`#/anyOf/1/const`,keyword:`const`,params:{allowedValue:!1},message:`must be equal to constant`};s===null?s=[e]:s.push(e),C++}var de=r===C;$||=de}if($)C=L,s!==null&&(L?s.length=L:s=null);else{let e={instancePath:t,schemaPath:`#/anyOf`,keyword:`anyOf`,params:{},message:`must match a schema in anyOf`};return s===null?s=[e]:s.push(e),C++,validate12.errors=s,!1}return validate12.errors=s,C===0}function validate11(e,{instancePath:t=``,parentData:r,parentDataProperty:i,rootData:a=e}={}){let s=null,C=0;if(C===0){if(e&&typeof e==`object`&&!Array.isArray(e)){let r;if(e.name===void 0&&(r=`name`)||e.artifacts===void 0&&(r=`artifacts`))return validate11.errors=[{instancePath:t,schemaPath:`#/required`,keyword:`required`,params:{missingProperty:r},message:`must have required property '`+r+`'`}],!1;{let r=C;for(let r in e)if(!func2.call(schema12.properties,r))return validate11.errors=[{instancePath:t,schemaPath:`#/additionalProperties`,keyword:`additionalProperties`,params:{additionalProperty:r},message:`must NOT have additional properties`}],!1;if(r===C){if(e.name!==void 0){let r=C;if(typeof e.name!=`string`)return validate11.errors=[{instancePath:t+`/name`,schemaPath:`#/properties/name/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var L=r===C}else var L=!0;if(L){if(e.version!==void 0){let r=C;if(typeof e.version!=`string`)return validate11.errors=[{instancePath:t+`/version`,schemaPath:`#/properties/version/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var L=r===C}else var L=!0;if(L){if(e.mode!==void 0){let r=e.mode,i=C;if(typeof r!=`string`)return validate11.errors=[{instancePath:t+`/mode`,schemaPath:`#/properties/mode/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;if(r!==`php-extension`)return validate11.errors=[{instancePath:t+`/mode`,schemaPath:`#/properties/mode/const`,keyword:`const`,params:{allowedValue:`php-extension`},message:`must be equal to constant`}],!1;var L=i===C}else var L=!0;if(L){if(e.loadWithIniDirective!==void 0){let r=C;validate12(e.loadWithIniDirective,{instancePath:t+`/loadWithIniDirective`,parentData:e,parentDataProperty:`loadWithIniDirective`,rootData:a})||(s=s===null?validate12.errors:s.concat(validate12.errors),C=s.length);var L=r===C}else var L=!0;if(L){if(e.iniEntries!==void 0){let r=e.iniEntries,i=C;if(C===i){if(r&&typeof r==`object`&&!Array.isArray(r))for(let e in r){let i=C;if(typeof r[e]!=`string`)return validate11.errors=[{instancePath:t+`/iniEntries/`+e.replace(/~/g,`~0`).replace(/\//g,`~1`),schemaPath:`#/properties/iniEntries/additionalProperties/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;if(i!==C)break}else return validate11.errors=[{instancePath:t+`/iniEntries`,schemaPath:`#/properties/iniEntries/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}var L=i===C}else var L=!0;if(L){if(e.env!==void 0){let r=e.env,i=C;if(C===i){if(r&&typeof r==`object`&&!Array.isArray(r))for(let e in r){let i=C;if(typeof r[e]!=`string`)return validate11.errors=[{instancePath:t+`/env/`+e.replace(/~/g,`~0`).replace(/\//g,`~1`),schemaPath:`#/properties/env/additionalProperties/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;if(i!==C)break}else return validate11.errors=[{instancePath:t+`/env`,schemaPath:`#/properties/env/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}var L=i===C}else var L=!0;if(L){if(e.extensionDir!==void 0){let r=C;if(typeof e.extensionDir!=`string`)return validate11.errors=[{instancePath:t+`/extensionDir`,schemaPath:`#/properties/extensionDir/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var L=r===C}else var L=!0;if(L){if(e.artifacts!==void 0){let r=e.artifacts,i=C;if(C===i){if(Array.isArray(r)){var $=!0;let e=r.length;for(let i=0;i<e;i++){let e=r[i],a=C;if(C===a){if(e&&typeof e==`object`&&!Array.isArray(e)){let r;if(e.phpVersion===void 0&&(r=`phpVersion`)||e.sourcePath===void 0&&(r=`sourcePath`))return validate11.errors=[{instancePath:t+`/artifacts/`+i,schemaPath:`#/properties/artifacts/items/required`,keyword:`required`,params:{missingProperty:r},message:`must have required property '`+r+`'`}],!1;{let r=C;for(let r in e)if(r!==`phpVersion`&&r!==`sourcePath`&&r!==`extraFiles`)return validate11.errors=[{instancePath:t+`/artifacts/`+i,schemaPath:`#/properties/artifacts/items/additionalProperties`,keyword:`additionalProperties`,params:{additionalProperty:r},message:`must NOT have additional properties`}],!1;if(r===C){if(e.phpVersion!==void 0){let r=C;if(typeof e.phpVersion!=`string`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/phpVersion`,schemaPath:`#/properties/artifacts/items/properties/phpVersion/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var ue=r===C}else var ue=!0;if(ue){if(e.sourcePath!==void 0){let r=C;if(typeof e.sourcePath!=`string`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/sourcePath`,schemaPath:`#/properties/artifacts/items/properties/sourcePath/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var ue=r===C}else var ue=!0;if(ue){if(e.extraFiles!==void 0){let r=e.extraFiles,a=C;if(C===C){if(r&&typeof r==`object`&&!Array.isArray(r)){let e=C;for(let e in r)if(e!==`vfsRoot`&&e!==`nodes`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/additionalProperties`,keyword:`additionalProperties`,params:{additionalProperty:e},message:`must NOT have additional properties`}],!1;if(e===C){if(r.vfsRoot!==void 0){let e=C;if(typeof r.vfsRoot!=`string`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/vfsRoot`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/vfsRoot/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var de=e===C}else var de=!0;if(de){if(r.nodes!==void 0){let e=r.nodes,a=C;if(C===a){if(Array.isArray(e)){var fe=!0;let r=e.length;for(let a=0;a<r;a++){let r=e[a],s=C;if(C===s){if(r&&typeof r==`object`&&!Array.isArray(r)){let e;if(r.vfsPath===void 0&&(e=`vfsPath`))return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/required`,keyword:`required`,params:{missingProperty:e},message:`must have required property '`+e+`'`}],!1;{let e=C;for(let e in r)if(e!==`vfsPath`&&e!==`type`&&e!==`sourcePath`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/additionalProperties`,keyword:`additionalProperties`,params:{additionalProperty:e},message:`must NOT have additional properties`}],!1;if(e===C){if(r.vfsPath!==void 0){let e=C;if(typeof r.vfsPath!=`string`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a+`/vfsPath`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/vfsPath/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var pe=e===C}else var pe=!0;if(pe){if(r.type!==void 0){let e=r.type,s=C;if(typeof e!=`string`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a+`/type`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/type/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;if(e!==`file`&&e!==`directory`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a+`/type`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/type/enum`,keyword:`enum`,params:{allowedValues:schema15.properties.nodes.items.properties.type.enum},message:`must be equal to one of the allowed values`}],!1;var pe=s===C}else var pe=!0;if(pe){if(r.sourcePath!==void 0){let e=C;if(typeof r.sourcePath!=`string`)return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a+`/sourcePath`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/sourcePath/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var pe=e===C}else var pe=!0}}}}}else return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes/`+a,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}if(s!==C)break}}else return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles/nodes`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/type`,keyword:`type`,params:{type:`array`},message:`must be array`}],!1}var de=a===C}else var de=!0}}}else return validate11.errors=[{instancePath:t+`/artifacts/`+i+`/extraFiles`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}var ue=a===C}else var ue=!0}}}}}else return validate11.errors=[{instancePath:t+`/artifacts/`+i,schemaPath:`#/properties/artifacts/items/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}if(a!==C)break}}else return validate11.errors=[{instancePath:t+`/artifacts`,schemaPath:`#/properties/artifacts/type`,keyword:`type`,params:{type:`array`},message:`must be array`}],!1}var L=i===C}else var L=!0;if(L){if(e.extraFiles!==void 0){let r=e.extraFiles,i=C;if(C===C){if(r&&typeof r==`object`&&!Array.isArray(r)){let e=C;for(let e in r)if(e!==`vfsRoot`&&e!==`nodes`)return validate11.errors=[{instancePath:t+`/extraFiles`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/additionalProperties`,keyword:`additionalProperties`,params:{additionalProperty:e},message:`must NOT have additional properties`}],!1;if(e===C){if(r.vfsRoot!==void 0){let e=C;if(typeof r.vfsRoot!=`string`)return validate11.errors=[{instancePath:t+`/extraFiles/vfsRoot`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/vfsRoot/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var Oe=e===C}else var Oe=!0;if(Oe){if(r.nodes!==void 0){let e=r.nodes,i=C;if(C===i){if(Array.isArray(e)){var Ae=!0;let r=e.length;for(let i=0;i<r;i++){let r=e[i],a=C;if(C===a){if(r&&typeof r==`object`&&!Array.isArray(r)){let e;if(r.vfsPath===void 0&&(e=`vfsPath`))return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/required`,keyword:`required`,params:{missingProperty:e},message:`must have required property '`+e+`'`}],!1;{let e=C;for(let e in r)if(e!==`vfsPath`&&e!==`type`&&e!==`sourcePath`)return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/additionalProperties`,keyword:`additionalProperties`,params:{additionalProperty:e},message:`must NOT have additional properties`}],!1;if(e===C){if(r.vfsPath!==void 0){let e=C;if(typeof r.vfsPath!=`string`)return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i+`/vfsPath`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/vfsPath/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var je=e===C}else var je=!0;if(je){if(r.type!==void 0){let e=r.type,a=C;if(typeof e!=`string`)return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i+`/type`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/type/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;if(e!==`file`&&e!==`directory`)return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i+`/type`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/type/enum`,keyword:`enum`,params:{allowedValues:schema15.properties.nodes.items.properties.type.enum},message:`must be equal to one of the allowed values`}],!1;var je=a===C}else var je=!0;if(je){if(r.sourcePath!==void 0){let e=C;if(typeof r.sourcePath!=`string`)return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i+`/sourcePath`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/properties/sourcePath/type`,keyword:`type`,params:{type:`string`},message:`must be string`}],!1;var je=e===C}else var je=!0}}}}}else return validate11.errors=[{instancePath:t+`/extraFiles/nodes/`+i,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/items/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}if(a!==C)break}}else return validate11.errors=[{instancePath:t+`/extraFiles/nodes`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/properties/nodes/type`,keyword:`type`,params:{type:`array`},message:`must be array`}],!1}var Oe=i===C}else var Oe=!0}}}else return validate11.errors=[{instancePath:t+`/extraFiles`,schemaPath:`#/definitions/PHPExtensionManifestExtraFiles/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}var L=i===C}else var L=!0}}}}}}}}}}}else return validate11.errors=[{instancePath:t,schemaPath:`#/type`,keyword:`type`,params:{type:`object`},message:`must be object`}],!1}return validate11.errors=s,C===0}function validate10(e,{instancePath:t=``,parentData:r,parentDataProperty:i,rootData:a=e}={}){let s=null,C=0;return validate11(e,{instancePath:t,parentData:r,parentDataProperty:i,rootData:a})||(s=s===null?validate11.errors:s.concat(validate11.errors),C=s.length),validate10.errors=s,C===0}const PHP_EXTENSIONS_DIR=`/internal/shared/extensions`,MAX_EXTENSION_SIDECAR_FILE_REQUESTS=5;async function resolvePHPExtension(e){let t=e.fetch??globalThis.fetch,r=e.source,i=e.name,a,s={},C=[],L,$,ue,de;if(r.format===`so`){if(i||=r.name,!i)throw Error(`name is required when loading an extension from direct bytes.`);a=toUint8Array(r.bytes)}else if(r.format===`url`){let e;try{e=new URL(String(r.url))}catch{throw Error(`source.url must be an absolute URL when loading a PHP extension from a direct URL. Received: ${String(r.url)}`)}if(i||=r.name,!i&&e.pathname.endsWith(`.so`)&&(i=F$2(e.pathname).slice(0,-3)),!i)throw Error(`name is required when loading an extension from a direct URL.`);a=await fetchBytes(t,e)}else{let fe,pe;if(`manifest`in r?(fe=r.manifest,r.baseUrl&&(pe=new URL(String(r.baseUrl)))):(pe=new URL(String(r.manifestUrl)),fe=await(await t(pe)).json()),!validate10(fe))throw Error(`Invalid PHP extension manifest: ${JSON.stringify(validate10.errors)}`);let Oe=fe;if(!pe)throw Error(`Manifest artifacts require a manifest URL or baseUrl so relative files can be resolved.`);let Ae=Oe.artifacts.find(t=>t.phpVersion===e.phpVersion);if(!Ae)throw Error(`No extension artifact found for PHP ${e.phpVersion}.`);i??=Oe.name,L=Oe.loadWithIniDirective,$=Oe.iniEntries,ue=Oe.env,de=Oe.extensionDir;let je=new v$2({concurrency:MAX_EXTENSION_SIDECAR_FILE_REQUESTS}),Ne=[];for(let e of[Oe.extraFiles,Ae.extraFiles])for(let r of e?.nodes??[]){let i=g$1(e.vfsRoot??``,r.vfsPath);if(r.type===`directory`){C.push(i);continue}if(!r.sourcePath)continue;let a=new URL(r.sourcePath,pe);Ne.push(je.run(()=>fetchBytes(t,a)).then(e=>{s[i]=e}))}let[ze]=await Promise.all([fetchBytes(t,new URL(Ae.sourcePath,pe)),...Ne]);a=ze}let fe=c$1(e.extensionDir??de??`/internal/shared/extensions`);e.extraFiles&&(Object.assign(s,e.extraFiles.files),C.push(...e.extraFiles.directories??[]));let pe=e.loadWithIniDirective??L??`extension`,Oe={...$,...e.iniEntries},Ae=g$1(fe,`${i}.so`),je=createPHPExtensionIniFile({directive:pe,extensionDir:fe,name:i,soPath:Ae,iniEntries:Oe}),Ne={...ue,...e.env};return{soPath:Ae,soBytes:a,...je,extraFiles:{files:s,directories:C},env:Object.keys(Ne).length?Ne:void 0,extensionDir:fe}}function withResolvedPHPExtensions(e,t){var r;if(!t.length)return e;let i={...e.ENV};for(let e of t){if(Object.assign(i,e.env),!e.iniPath)continue;let t=i.PHP_INI_SCAN_DIR?.split(`:`)??[];t.includes(e.extensionDir)||(t.push(e.extensionDir),i.PHP_INI_SCAN_DIR=t.join(`:`))}let a=e.preRun??[];return{...e,ENV:i,preRun:[...a,e=>{for(let r of t)installPHPExtensionFilesSync(e.FS,r)}]}}function installPHPExtensionFilesSync(e,t){let r;if(`soPath`in t)r=t;else{let e=t.extensionDir??`/internal/shared/extensions`,i=t.loadWithIniDirective??`extension`,a=g$1(e,`${t.name}.so`),s=createPHPExtensionIniFile({directive:i,extensionDir:e,name:t.name,soPath:a,iniEntries:t.iniEntries});r={soPath:a,soBytes:toUint8Array(t.soBytes),...s,extraFiles:t.extraFiles,env:t.env,extensionDir:e}}if(mkdirIfMissing(e,r.extensionDir),e.writeFile(r.soPath,r.soBytes),r.iniPath&&r.iniContent!==void 0&&e.writeFile(r.iniPath,r.iniContent),r.extraFiles){let{directories:t=[],files:i}=r.extraFiles;for(let r of t)mkdirIfMissing(e,r);for(let[t,r]of Object.entries(i))mkdirIfMissing(e,W$1(t)),e.writeFile(t,r)}return r}function createPHPExtensionIniFile(e){if(e.directive===!1)return{};let t=[`${e.directive}=${e.soPath}`,...Object.entries(e.iniEntries??{}).map(([e,t])=>`${e}=${t}`)];return{iniPath:g$1(e.extensionDir,`${e.name}.ini`),iniContent:t.join(`
+`)}}function mkdirIfMissing(e,t){FSHelpers.fileExists(e,t)||e.mkdirTree(t)}async function fetchBytes(e,t){let r=await e(t);if(!r.ok)throw Error(`Failed to fetch ${String(t)}: ${r.status}`);return new Uint8Array(await r.arrayBuffer())}function toUint8Array(e){return e instanceof Uint8Array?e:new Uint8Array(e)}function isLegacyPhpInstance(e){var t;let r=e[Object.getOwnPropertySymbols(e)[0]]?.phpVersion?.major;return typeof r==`number`&&r<7}function ensureProxyFSHasMmapSupport(e){let t=e[Object.getOwnPropertySymbols(e)[0]],r=t.PROXYFS,i=t.FS;r.stream_ops.mmap||(r.stream_ops.mmap=function(e,r,a,s,C){if(!i.isFile(e.node.mode))throw new i.ErrnoError(19);if(a!==0)throw new i.ErrnoError(22);let L=t.malloc(r);if(!L)throw new i.ErrnoError(48);let $=t.HEAPU8.subarray(L,L+r),ue=0;for(;ue<r;){let t=e.stream_ops.read(e,$,ue,r-ue,ue);if(t<=0)break;ue+=t}if(ue!==r)throw t.free(L),new i.ErrnoError(5);return{ptr:L,allocated:!0}},r.stream_ops.msync=function(e,t,r,i,a){return a&2||e.stream_ops.write(e,t,r,i,r,!1),0})}async function proxyFileSystem(e,t,r){let i=isLegacyPhpInstance(t),a=Object.getOwnPropertySymbols(e)[0];for(let s of r)e.fileExists(s)||e.mkdir(s),t.mkdir(s),await t.mount(s,t=>{i||ensureProxyFSHasMmapSupport(t);let r=Object.getOwnPropertySymbols(t)[0];return t[r].FS.mount(t[r].PROXYFS,{root:s,fs:e[a].FS},s),()=>{try{t[r].FS.unmount(s)}catch{}}});t.addEventListener(`request.end`,()=>{e.dispatchEvent({type:`proxyfs.request.end`})})}function isPathToSharedFS(e,t){var r;return e[Object.getOwnPropertySymbols(e)[0]].FS.lookupPath(t,{noent_okay:!0})?.node?.isSharedFS??!1}function sandboxedSpawnHandlerFactory(e){return S$3(async function(t,r,i){r.notifySpawn(),t?.[0]===`/bin/sh`&&t?.[1]===`-c`&&typeof t[2]==`string`&&(t=x$1(t[2])),t[0]===`exec`&&t.shift(),(t[0].endsWith(`.php`)||t[0].endsWith(`.phar`))&&t.unshift(`php`);let a=t[0].split(`/`).pop();if(t[0]===`/usr/bin/env`&&t[1]===`stty`&&t[2]===`size`)r.stdout(`18 140`),r.exit(0);else if(a===`tput`&&t[1]===`cols`)r.stdout(`140`),r.exit(0);else if(a===`less`){r.on(`stdin`,e=>{r.stdout(e)}),await new Promise(e=>{r.childProcess.stdin.on(`finish`,()=>{e(!0)})}),r.exit(0);return}if(![`php`,`ls`,`pwd`].includes(a??``)){r.exit(127);return}if(!e){T$1.warn(`Tried to spawn a PHP subprocess, but the sandboxed spawn handler was created without a getPHPInstance function.`),r.exit(127);return}let{php:s,reap:C}=await e();try{i.cwd&&await s.chdir(i.cwd);let e=await s.cwd();switch(a){case`php`:{let e=await s.cli(t,{env:{...i.env,SCRIPT_PATH:t[1],SHELL_PIPE:`0`}});e.stdout.pipeTo(new WritableStream({write(e){r.stdout(e)}})),e.stderr.pipeTo(new WritableStream({write(e){r.stderr(e)}})),r.exit(await e.exitCode);break}case`ls`:{let i=await s.listFiles(t[1]??e);for(let e of i)r.stdout(e+`
+`);await new Promise(e=>setTimeout(e,10)),r.exit(0);break}case`pwd`:r.stdout(e+`
+`),await new Promise(e=>setTimeout(e,10)),r.exit(0)}}catch(e){let t=e instanceof Error?e.message+`
+`+e.stack:typeof e==`object`&&e?JSON.stringify(e,Object.getOwnPropertyNames(e)):String(e);throw r.stderr(`[spawn error] ${t}`),r.exit(1),e}finally{C()}})}function exposeSync(e,t,r,i=[`*`]){return expose(e,t,i,r.afterResponseSent)}function createSyncProxy(e,t=[],r){return new Proxy(()=>{},{get(i,a){return a===`then`&&!t.length?{then:(t,i)=>i(createSyncProxy(e,[],r))}:createSyncProxy(e,[...t,a],r)},set(i,a,s){let[C,L]=toWireValue(s);return r.send(e,{type:MessageType.SET,path:[...t,a].map(String),value:C},L),!0},apply(i,a,s){if(t.at(-1)===`bind`)return createSyncProxy(e,t.slice(0,-1),r);let[C,L]=processArguments(s);return fromWireValue(r.send(e,{type:MessageType.APPLY,path:t.map(String),argumentList:C},L))},construct(i,a){let[s,C]=processArguments(a);return fromWireValue(r.send(e,{type:MessageType.CONSTRUCT,path:t.map(String),argumentList:s},C))}})}function wrapSync(e,t){return createSyncProxy(e,[],t)}var NodeSABSyncReceiveMessageTransport=class e{static async create(){if(!e.receiveMessageOnPort)try{e.receiveMessageOnPort=require___vite_browser_external().receiveMessageOnPort}catch{e.receiveMessageOnPort=await Promise.resolve().then(()=>/* @__PURE__ */ __toESM(require___vite_browser_external(),1)).then(e=>e.receiveMessageOnPort)}return new e}constructor(){}afterResponseSent(e){let{notifyBuffer:t}=e.data;if(t){let e=new Int32Array(t);e[0]=1,Atomics.notify(e,0)}}send(t,r,i){var a;let s=new SharedArrayBuffer(4),C=new Int32Array(s);C[0]=0;let L=generateUUID();if(t.postMessage({...r,id:L,notifyBuffer:s},i),Atomics.wait(C,0,0,5e3)===`timed-out`)throw Error(`Timeout waiting for response`);for(;;){let r=e.receiveMessageOnPort(t);if(r.message?.id===L)return r.message;if(!r)throw Error(`No response received`)}}};
+/**
+* Original, unmodified Comlink library from Google:
+*
+* @license
+* Copyright 2019 Google LLC
+* SPDX-License-Identifier: Apache-2.0
+*/
+const proxyMarker=Symbol(`Comlink.proxy`),createEndpoint=Symbol(`Comlink.endpoint`),releaseProxy=Symbol(`Comlink.releaseProxy`),finalizer=Symbol(`Comlink.finalizer`),throwMarker=Symbol(`Comlink.thrown`),WireValueType={RAW:`RAW`,HANDLER:`HANDLER`},MessageType={GET:`GET`,SET:`SET`,APPLY:`APPLY`,CONSTRUCT:`CONSTRUCT`,ENDPOINT:`ENDPOINT`,RELEASE:`RELEASE`},isObject=e=>typeof e==`object`&&!!e||typeof e==`function`,proxyTransferHandler={canHandle:e=>isObject(e)&&e[proxyMarker],serialize(e){
+/**
+* @license
+* Copyright 2019 Google LLC
+* SPDX-License-Identifier: Apache-2.0
+*/
+let{port1:t,port2:r}=new MessageChannel;return expose(e,t),[r,[r]]},deserialize(e){return e.start(),wrap(e)}},throwTransferHandler$1={canHandle:e=>isObject(e)&&throwMarker in e,serialize({value:e}){let t;return t=e instanceof Error?{isError:!0,value:{message:e.message,name:e.name,stack:e.stack}}:{isError:!1,value:e},[t,[]]},deserialize(e){throw e.isError?Object.assign(Error(e.value.message),e.value):e.value}},transferHandlers=/* @__PURE__ */ new Map([[`proxy`,proxyTransferHandler],[`throw`,throwTransferHandler$1]]);function isAllowedOrigin(e,t){for(let r of e)if(t===r||r===`*`||r instanceof RegExp&&r.test(t))return!0;return!1}function expose(e,t=globalThis,r=[`*`],i){t.addEventListener(`message`,function a(s){if(!s||!s.data)return;if(!isAllowedOrigin(r,s.origin)){console.warn(`Invalid origin '${s.origin}' for comlink proxy`);return}let{id:C,type:L,path:$}={path:[],...s.data},ue=(s.data.argumentList||[]).map(fromWireValue),de;try{let t=$.slice(0,-1).reduce((e,t)=>e[t],e),r=$.reduce((e,t)=>e[t],e);switch(L){case MessageType.GET:de=r;break;case MessageType.SET:t[$.slice(-1)[0]]=fromWireValue(s.data.value),de=!0;break;case MessageType.APPLY:de=r.apply(t,ue);break;case MessageType.CONSTRUCT:de=proxy(new r(...ue));break;case MessageType.ENDPOINT:{let{port1:t,port2:r}=new MessageChannel;expose(e,r),de=transfer(t,[t])}break;case MessageType.RELEASE:de=void 0;break;default:return}}catch(e){de={value:e,[throwMarker]:0}}Promise.resolve(de).catch(e=>({value:e,[throwMarker]:0})).then(r=>{let[i,s]=toWireValue(r);t.postMessage({...i,id:C},s),L===MessageType.RELEASE&&(t.removeEventListener(`message`,a),closeEndPoint(t),finalizer in e&&typeof e[finalizer]==`function`&&e[finalizer]())}).catch(()=>{let[e,r]=toWireValue({value:/* @__PURE__ */ TypeError(`Unserializable return value`),[throwMarker]:0});t.postMessage({...e,id:C},r)}).finally(()=>{i?.(s)})}),t.start&&t.start()}function isMessagePort(e){return e.constructor.name===`MessagePort`}function closeEndPoint(e){isMessagePort(e)&&e.close()}function wrap(e,t){let r=/* @__PURE__ */ new Map;return e.addEventListener(`message`,function(e){let{data:t}=e;if(!t||!t.id)return;let i=r.get(t.id);if(i)try{i(t)}finally{r.delete(t.id)}}),createProxy(e,r,[],t)}function throwIfProxyReleased(e){if(e)throw Error(`Proxy has been released and is not useable`)}function releaseEndpoint(e){return requestResponseMessage(e,/* @__PURE__ */ new Map,{type:MessageType.RELEASE}).then(()=>{closeEndPoint(e)})}const proxyCounter=/* @__PURE__ */ new WeakMap,proxyFinalizers=`FinalizationRegistry`in globalThis&&new FinalizationRegistry(e=>{let t=(proxyCounter.get(e)||0)-1;proxyCounter.set(e,t),t===0&&releaseEndpoint(e)});function registerProxy(e,t){let r=(proxyCounter.get(t)||0)+1;proxyCounter.set(t,r),proxyFinalizers&&proxyFinalizers.register(e,t,e)}function unregisterProxy(e){proxyFinalizers&&proxyFinalizers.unregister(e)}function createProxy(e,t,r=[],i=function(){}){let a=!1,s=new Proxy(i,{get(i,C){if(throwIfProxyReleased(a),C===releaseProxy)return()=>{unregisterProxy(s),releaseEndpoint(e),t.clear(),a=!0};if(C===`then`){if(r.length===0)return{then:()=>s};let i=requestResponseMessage(e,t,{type:MessageType.GET,path:r.map(e=>e.toString())}).then(fromWireValue);return i.then.bind(i)}return createProxy(e,t,[...r,C])},set(i,s,C){throwIfProxyReleased(a);let[L,$]=toWireValue(C);return requestResponseMessage(e,t,{type:MessageType.SET,path:[...r,s].map(e=>e.toString()),value:L},$).then(fromWireValue)},apply(i,s,C){throwIfProxyReleased(a);let L=r[r.length-1];if(L===createEndpoint)return requestResponseMessage(e,t,{type:MessageType.ENDPOINT}).then(fromWireValue);if(L===`bind`)return createProxy(e,t,r.slice(0,-1));let[$,ue]=processArguments(C);return requestResponseMessage(e,t,{type:MessageType.APPLY,path:r.map(e=>e.toString()),argumentList:$},ue).then(fromWireValue)},construct(i,s){throwIfProxyReleased(a);let[C,L]=processArguments(s);return requestResponseMessage(e,t,{type:MessageType.CONSTRUCT,path:r.map(e=>e.toString()),argumentList:C},L).then(fromWireValue)}});return registerProxy(s,e),s}function myFlat(e){return Array.prototype.concat.apply([],e)}function processArguments(e){let t=e.map(toWireValue);return[t.map(e=>e[0]),myFlat(t.map(e=>e[1]))]}const transferCache=/* @__PURE__ */ new WeakMap;function transfer(e,t){return transferCache.set(e,t),e}function proxy(e){return Object.assign(e,{[proxyMarker]:!0})}function windowEndpoint(e,t=globalThis,r=`*`){let i=/* @__PURE__ */ new WeakMap;return{postMessage:(t,i)=>e.postMessage(t,r,i),addEventListener:(r,a,s)=>{let C=i.get(a);C||(C=r=>{r.source===e&&(typeof a==`function`?a.call(t,r):a.handleEvent(r))},i.set(a,C)),t.addEventListener(r,C,s)},removeEventListener:(e,r,a)=>{let s=i.get(r);s&&t.removeEventListener(e,s,a)}}}function toWireValue(e){for(let[t,r]of transferHandlers)if(r.canHandle(e)){let[i,a]=r.serialize(e);return[{type:WireValueType.HANDLER,name:t,value:i},a]}return[{type:WireValueType.RAW,value:e},transferCache.get(e)||[]]}function fromWireValue(e){switch(e.type){case WireValueType.HANDLER:return transferHandlers.get(e.name).deserialize(e.value);case WireValueType.RAW:return e.value}}function requestResponseMessage(e,t,r,i){return new Promise(a=>{let s=generateUUID();t.set(s,a),e.start&&e.start(),e.postMessage({id:s,...r},i)})}function generateUUID(){return[,,,,].fill(0).map(()=>Math.floor(Math.random()*(2**53-1)).toString(16)).join(`-`)}function nodeEndpoint(e){let t=/* @__PURE__ */ new WeakMap;return{postMessage:e.postMessage.bind(e),addEventListener:(r,i)=>{let a=e=>{`handleEvent`in i?i.handleEvent({data:e}):i({data:e})};e.on(`message`,a),t.set(i,a)},removeEventListener:(r,i)=>{let a=t.get(i);a&&(e.off(`message`,a),t.delete(i))},start:e.start&&e.start.bind(e)}}const proxyByListener=/* @__PURE__ */ new WeakMap;function nodeProcessEndpoint(e){let t=e||process;if(typeof t.send!=`function`)throw Error(`IPC channel is not available. Did you forget to fork the process?`);let r=t;return{postMessage(e,t){var i;if(t&&t.length>0)throw Error(`Transferable objects are not supported for nodeProcessEndpoint`);(i=r.send)==null||i.call(r,e)},addEventListener(e,t){let i=typeof t==`function`?e=>t({data:e}):e=>t.handleEvent({data:e});proxyByListener.set(t,i),r.addListener(e,i)},removeEventListener(e,t){let i=proxyByListener.get(t);i&&(proxyByListener.delete(t),r.removeListener(e,i))},start(){}}}const list=[Error,EvalError,RangeError,ReferenceError,SyntaxError,TypeError,URIError,AggregateError,globalThis.DOMException,globalThis.AssertionError,globalThis.SystemError].filter(Boolean).map(e=>[e.name,e]),errorConstructors=new Map(list);var NonError=class e extends Error{constructor(t){super(e._prepareSuperMessage(t)),this.name=`NonError`}static _prepareSuperMessage(e){try{return JSON.stringify(e)}catch{return String(e)}}};const errorProperties=[{property:`name`,enumerable:!1},{property:`message`,enumerable:!1},{property:`stack`,enumerable:!1},{property:`code`,enumerable:!0},{property:`cause`,enumerable:!1},{property:`errors`,enumerable:!1}],toJsonWasCalled=/* @__PURE__ */ new WeakSet,toJSON=e=>{toJsonWasCalled.add(e);let t=e.toJSON();return toJsonWasCalled.delete(e),t},newError=e=>{let t=errorConstructors.get(e)??Error;return t===AggregateError?new t([]):new t},destroyCircular=({from:e,seen:t,to:r,forceEnumerable:i,maxDepth:a,depth:s,useToJSON:C,serialize:L})=>{if(r||=Array.isArray(e)?[]:!L&&isErrorLike(e)?newError(e.name):{},t.push(e),s>=a)return r;if(C&&typeof e.toJSON==`function`&&!toJsonWasCalled.has(e))return toJSON(e);let $=e=>destroyCircular({from:e,seen:[...t],forceEnumerable:i,maxDepth:a,depth:s,useToJSON:C,serialize:L});for(let[i,a]of Object.entries(e))if(a&&a instanceof Uint8Array&&a.constructor.name===`Buffer`)r[i]=`[object Buffer]`;else if(typeof a==`object`&&a&&typeof a.pipe==`function`)r[i]=`[object Stream]`;else if(typeof a!=`function`){if(!a||typeof a!=`object`){try{r[i]=a}catch{}continue}if(!t.includes(e[i])){s++,r[i]=$(e[i]);continue}r[i]=`[Circular]`}if(L||r instanceof Error)for(let{property:t,enumerable:a}of errorProperties)e[t]!==void 0&&e[t]!==null&&Object.defineProperty(r,t,{value:isErrorLike(e[t])||Array.isArray(e[t])?$(e[t]):e[t],enumerable:i?!0:a,configurable:!0,writable:!0});return r};function serializeError(e,t={}){let{maxDepth:r=1/0,useToJSON:i=!0}=t;return typeof e==`object`&&e?destroyCircular({from:e,seen:[],forceEnumerable:!0,maxDepth:r,depth:0,useToJSON:i,serialize:!0}):typeof e==`function`?`[Function: ${e.name||`anonymous`}]`:e}function deserializeError(e,t={}){let{maxDepth:r=1/0}=t;return e instanceof Error?e:isMinimumViableSerializedError(e)?destroyCircular({from:e,seen:[],to:newError(e.name),maxDepth:r,depth:0,serialize:!1}):new NonError(e)}function isErrorLike(e){return!!e&&typeof e==`object`&&typeof e.name==`string`&&typeof e.message==`string`&&typeof e.stack==`string`}function isMinimumViableSerializedError(e){return!!e&&typeof e==`object`&&typeof e.message==`string`&&!Array.isArray(e)}const releaseApiProxy=releaseProxy;async function consumeAPISync(e){return setupTransferHandlers(),wrapSync(e,await NodeSABSyncReceiveMessageTransport.create())}function consumeAPI(e,t=void 0){setupTransferHandlers();let r;if(typeof process<`u`&&typeof process.versions<`u`&&typeof process.versions.node<`u`){if(`postMessage`in e)r=nodeEndpoint(e);else if(`send`in e&&`addListener`in e)r=nodeProcessEndpoint(e);else throw Error(`consumeAPI: remote does not look like a Worker, MessagePort, or Process`)}else r=e instanceof Worker||e instanceof MessagePort?e:deferredEndpoint(connectWindowApiThroughMessagePort(wrap(windowEndpoint(e,t))));let i=wrap(r),a=proxyClone(i);return new Proxy(a,{get:(e,t)=>t===`isConnected`?async()=>{for(;;)try{await runWithTimeout(i.isConnected(),200);break}catch{}}:i[t]})}async function connectWindowApiThroughMessagePort(e){for(;;)try{return await runWithTimeout(e.isConnected(),200),await e[createEndpoint]()}catch{}}function deferredEndpoint(e){let t,r=!1,i=[],a=[];return e.then(e=>{t=e;for(let{type:e,listener:r,options:a}of i)t.addEventListener(e,r,a);r&&t.start();for(let{message:e,transfer:r}of a)r?t.postMessage(e,r):t.postMessage(e);a.length=0}),{postMessage(e,r){t?r?t.postMessage(e,r):t.postMessage(e):a.push({message:e,transfer:r})},addEventListener(e,r,a){t?t.addEventListener(e,r,a):i.push({type:e,listener:r,options:a})},removeEventListener(e,r,a){if(t){t.removeEventListener(e,r,a);return}let s=i.findIndex(t=>t.type===e&&t.listener===r&&t.options===a);s!==-1&&i.splice(s,1)},start(){t?t.start():r=!0}}}async function runWithTimeout(e,t){return new Promise((r,i)=>{let a=setTimeout(i,t);e.then(e=>{clearTimeout(a),r(e)},e=>{clearTimeout(a),i(e)})})}function exposeAPI(e,t,r){let{setReady:i,setFailed:a,exposedApi:s}=prepareForExpose(e,t),C;if(r){if(`addEventListener`in r)C=r;else if(`postMessage`in r)C=nodeEndpoint(r);else if(`send`in r&&`addListener`in r)C=nodeProcessEndpoint(r);else throw Error(`exposeAPI: targetWorker does not look like a Worker, MessagePort, or Process`)}else C=typeof window<`u`?windowEndpoint(self.parent):void 0;return expose(s,C),[i,a,s]}async function exposeSyncAPI(e,t){let{setReady:r,setFailed:i,exposedApi:a}=prepareForExpose(e),s=await NodeSABSyncReceiveMessageTransport.create();return exposeSync(a,nodeEndpoint(t),s),[r,i,a]}function prepareForExpose(e,t){setupTransferHandlers();let r=Promise.resolve(),i,a,s=new Promise((e,t)=>{i=e,a=t}),C=proxyClone(e),L=new Proxy(C,{get:(e,i)=>i===`isConnected`?()=>r:i===`isReady`?()=>s:i in e?e[i]:t?.[i]});return{setReady:i,setFailed:a,exposedApi:L}}let isTransferHandlersSetup=!1;function setupTransferHandlers(){if(isTransferHandlersSetup)return;isTransferHandlersSetup=!0,transferHandlers.set(`EVENT`,{canHandle:e=>e instanceof CustomEvent,serialize:e=>[{detail:e.detail},[]],deserialize:e=>e}),transferHandlers.set(`FUNCTION`,{canHandle:e=>typeof e==`function`,serialize(e){let{port1:t,port2:r}=new MessageChannel;return expose(e,t),[r,[r]]},deserialize(e){return e.start(),wrap(e)}}),transferHandlers.set(`MESSAGE_PORT`,{canHandle:e=>e instanceof MessagePort,serialize(e){return[e,[e]]},deserialize(e){return e}});let e={canHandle:e=>typeof ReadableStream<`u`&&e instanceof ReadableStream,serialize(e){if(supportsTransferableStreams())return[{stream:e},[e]];let t=streamToPort(e);return[{port:t},[t]]},deserialize(e){return e.stream||portToStream(e.port)}};transferHandlers.set(`READABLE_STREAM`,e),transferHandlers.set(`EVENT_WITH_READABLE_STDIN`,{canHandle:t=>typeof t==`object`&&!!t&&A$2 in t&&t[A$2]===!0&&`type`in t&&typeof t.type==`string`&&`stdin`in t&&e.canHandle(t.stdin),serialize(t){let[r,i]=e.serialize(t.stdin);return[{...t,stdin:r},i]},deserialize(t){return{...t,stdin:e.deserialize(t.stdin),[A$2]:!0}}}),transferHandlers.set(`PHPResponse`,{canHandle:e=>typeof e==`object`&&!!e&&`headers`in e&&`bytes`in e&&`errors`in e&&`exitCode`in e&&`httpStatusCode`in e,serialize(e){let t=e.toRawData(),r=[];return t.bytes.buffer.byteLength>0&&r.push(t.bytes.buffer),[t,r]},deserialize(e){return PHPResponse.fromRawData(e)}});let t=transferHandlers.get(`throw`),r=t?.serialize;t.serialize=({value:e})=>{let t=r({value:e});return e.response&&(t[0].value.response=e.response),e.source&&(t[0].value.source=e.source),t},transferHandlers.set(`StreamedPHPResponse`,{canHandle:e=>e instanceof StreamedPHPResponse,serialize(e){let t=supportsTransferableStreams(),r=promiseToPort(e.exitCode),i=e.getHeadersStream();if(t)return[{__type:`StreamedPHPResponse`,headers:i,stdout:e.stdout,stderr:e.stderr,exitCodePort:r},[i,e.stdout,e.stderr,r]];let a=streamToPort(i),s=streamToPort(e.stdout),C=streamToPort(e.stderr);return[{__type:`StreamedPHPResponse`,headersPort:a,stdoutPort:s,stderrPort:C,exitCodePort:r},[a,s,C,r]]},deserialize(e){if(e.headers&&e.stdout&&e.stderr){let t=portToPromise(e.exitCodePort);return new StreamedPHPResponse(e.headers,e.stdout,e.stderr,t)}let t=portToStream(e.headersPort),r=portToStream(e.stdoutPort),i=portToStream(e.stderrPort),a=portToPromise(e.exitCodePort);return new StreamedPHPResponse(t,r,i,a)}})}let _cachedSupportsTransferableStreams;function supportsTransferableStreams(){if(typeof ReadableStream>`u`&&(_cachedSupportsTransferableStreams=!1),_cachedSupportsTransferableStreams===void 0)try{let{port1:e}=new MessageChannel,t=new ReadableStream;e.postMessage(t,[t]);try{e.close()}catch{}_cachedSupportsTransferableStreams=!0}catch{_cachedSupportsTransferableStreams=!1}return _cachedSupportsTransferableStreams}function streamToPort(e){let{port1:t,port2:r}=new MessageChannel,i=e.getReader(),a=e=>{var t;e.data?.t===`cancel`&&i.cancel().catch(()=>{})};return t.addEventListener(`message`,a),t.start(),(async()=>{try{for(;;){let{done:e,value:r}=await i.read();if(e){try{t.postMessage({t:`close`})}catch{}try{t.close()}catch{}break}if(r){let e=r.slice(),i=e.buffer;try{t.postMessage({t:`chunk`,b:i},[i])}catch{t.postMessage({t:`chunk`,b:e.buffer.slice(0)})}}}}catch(e){try{t.postMessage({t:`error`,m:e?.message||String(e)})}catch{}}finally{t.removeEventListener(`message`,a);try{t.close()}catch{}}})(),r}function portToStream(e){return new ReadableStream({start(t){let r=e=>{let r=e.data;if(r)switch(r.t){case`chunk`:try{t.enqueue(new Uint8Array(r.b))}catch{i()}break;case`close`:safeStreamClose(t),i();break;case`error`:safeStreamError(t,Error(r.m||`Stream error`)),i()}},i=()=>{var t;try{(t=e.removeEventListener)==null||t.call(e,`message`,r)}catch{}try{e.onmessage=null}catch{}try{e.close()}catch{}};e.addEventListener?e.addEventListener(`message`,r):e.on?e.on(`message`,e=>r({data:e})):e.onmessage=r,typeof e.start==`function`&&e.start()},cancel(){try{e.postMessage({t:`cancel`})}catch{}try{e.close()}catch{}}})}function promiseToPort(e){let{port1:t,port2:r}=new MessageChannel;return e.then(e=>{try{t.postMessage({t:`resolve`,v:e})}catch{}}).catch(e=>{try{t.postMessage({t:`reject`,m:e?.message||String(e)})}catch{}}).finally(()=>{try{t.close()}catch{}}),r}function portToPromise(e){return new Promise((t,r)=>{let i=e=>{let i=e.data;i&&(i.t===`resolve`?(a(),t(i.v)):i.t===`reject`&&(a(),r(Error(i.m||``))))},a=()=>{var t;try{(t=e.removeEventListener)==null||t.call(e,`message`,i)}catch{}try{e.onmessage=null}catch{}try{e.close()}catch{}};e.addEventListener?e.addEventListener(`message`,i):e.on?e.on(`message`,e=>i({data:e})):e.onmessage=i,typeof e.start==`function`&&e.start()})}const throwTransferHandler=transferHandlers.get(`throw`),throwTransferHandlerCustom={canHandle:throwTransferHandler.canHandle,serialize:({value:e})=>{let t;return e instanceof Error?(t={isError:!0,value:serializeError(e)},t.value.originalErrorClassName=e.constructor.name):t={isError:!1,value:e},[t,[]]},deserialize:e=>{if(e.isError){let t=deserializeError(e.value),r=/* @__PURE__ */ Error(`Comlink method call failed`),i=t;for(;i.cause;)i=i.cause;throw i.cause=r,t}throw e.value}};transferHandlers.set(`throw`,throwTransferHandlerCustom);function proxyClone(e){return new Proxy(e,{get(e,t){switch(typeof e[t]){case`function`:return(...r)=>e[t](...r);case`object`:return e[t]===null?e[t]:proxyClone(e[t]);case`undefined`:case`number`:case`string`:return e[t];default:return proxy(e[t])}}})}function safeStreamError(e,t){try{e.error(t)}catch{}}function safeStreamClose(e){try{e.close()}catch{}}const MAX_ADDRESSABLE_FILE_OFFSET=BigInt(2**53-1);var IntervalNode=class{constructor(e){this.left=null,this.right=null,this.range=e,this.max=e.end}},FileLockIntervalTree=class{constructor(){this.root=null}isEmpty(){return this.root===null}insert(e){this.root=this.insertNode(this.root,e)}findOverlapping(e){let t=[];return this.findOverlappingRanges(this.root,e,t),t}remove(e){this.root=this.removeNode(this.root,e)}findLocksForProcess(e){let t=[];return this.findLocksForProcessInNode(this.root,e,t),t}findStrictestExistingLockType(){let e=`unlocked`,t=r=>{if(r){if(r.range.type===`exclusive`){e=`exclusive`;return}r.range.type===`shared`&&(e=`shared`),t(r.left),t(r.right)}};return t(this.root),e}insertNode(e,t){return e?(t.start<e.range.start?e.left=this.insertNode(e.left,t):e.right=this.insertNode(e.right,t),e.max=this.bigintMax(e.max,t.end),e):new IntervalNode(t)}bigintMax(...e){return e.reduce((e,t)=>t>e?t:e,e[0])}findOverlappingRanges(e,t,r){e&&(this.doRangesOverlap(e.range,t)&&r.push(e.range),e.left&&e.left.max>=t.start&&this.findOverlappingRanges(e.left,t,r),e.right&&e.range.start<=t.end&&this.findOverlappingRanges(e.right,t,r))}doRangesOverlap(e,t){return e.start<t.end&&t.start<e.end}removeNode(e,t){if(!e)return null;if(this.areRangesEqual(e.range,t)){if(!e.left)return e.right;if(!e.right)return e.left;let t=this.findMin(e.right);e.range=t.range,e.right=this.removeNode(e.right,t.range)}else t.start<e.range.start?e.left=this.removeNode(e.left,t):e.right=this.removeNode(e.right,t);return e.max=e.range.end,e.left&&(e.max=this.bigintMax(e.max,e.left.max)),e.right&&(e.max=this.bigintMax(e.max,e.right.max)),e}findMin(e){let t=e;for(;t.left;)t=t.left;return t}areRangesEqual(e,t){return e.start===t.start&&e.end===t.end&&e.pid===t.pid&&e.fd===t.fd}findLocksForProcessInNode(e,t,r){e&&(e.range.pid===t&&r.push(e.range),this.findLocksForProcessInNode(e.left,t,r),this.findLocksForProcessInNode(e.right,t,r))}},FileLockManagerInMemory=class{constructor(){this.locks=/* @__PURE__ */ new Map}lockWholeFile(e,t){if(this.locks.get(e)===void 0){if(t.type===`unlock`)return!0;this.locks.set(e,new FileLock)}let r=this.locks.get(e).lockWholeFile(t);return this.forgetPathIfUnlocked(e),r}lockFileByteRange(e,t){if(!this.locks.has(e)){if(t.type===`unlocked`)return!0;this.locks.set(e,new FileLock)}return this.locks.get(e).lockFileByteRange(t)}findFirstConflictingByteRangeLock(e,t){let r=this.locks.get(e);if(r!==void 0)return r.findFirstConflictingByteRangeLock(t)}releaseLocksForProcess(e){for(let[t,r]of this.locks.entries())r.releaseLocksForProcess(e),this.forgetPathIfUnlocked(t)}releaseLocksOnFdClose(e,t,r){let i=this.locks.get(r);i&&(i.releaseLocksOnFdClose(e,t),this.forgetPathIfUnlocked(r))}forgetPathIfUnlocked(e){let t=this.locks.get(e);t&&t.isUnlocked()&&this.locks.delete(e)}},FileLock=class{constructor(){this.rangeLocks=new FileLockIntervalTree,this.wholeFileLock={type:`unlocked`}}lockWholeFile(e){if(e.type===`unlock`)return this.wholeFileLock.type===`unlocked`||(this.wholeFileLock.type===`exclusive`&&this.wholeFileLock.pid===e.pid&&this.wholeFileLock.fd===e.fd?this.wholeFileLock={type:`unlocked`}:this.wholeFileLock.type===`shared`&&this.wholeFileLock.pidFds.has(e.pid)&&this.wholeFileLock.pidFds.get(e.pid).has(e.fd)&&(this.wholeFileLock.pidFds.get(e.pid).delete(e.fd),this.wholeFileLock.pidFds.get(e.pid).size===0&&this.wholeFileLock.pidFds.delete(e.pid),this.wholeFileLock.pidFds.size===0&&(this.wholeFileLock={type:`unlocked`}))),!0;if(this.isThereAConflictWithRequestedWholeFileLock(e))return!1;if(e.type===`exclusive`)return this.wholeFileLock={type:`exclusive`,pid:e.pid,fd:e.fd},!0;if(e.type===`shared`){this.wholeFileLock.type!==`shared`&&(this.wholeFileLock={type:`shared`,pidFds:/* @__PURE__ */ new Map});let t=this.wholeFileLock;return t.pidFds.has(e.pid)||t.pidFds.set(e.pid,/* @__PURE__ */ new Set),t.pidFds.get(e.pid).add(e.fd),!0}throw Error(`Unexpected wholeFileLock() op: '${e.type}'`)}lockFileByteRange(e){if(e.start===e.end&&(e={...e,end:MAX_ADDRESSABLE_FILE_OFFSET}),e.type===`unlocked`){let t=this.rangeLocks.findOverlapping(e).filter(t=>t.pid===e.pid);for(let r of t)this.rangeLocks.remove(r),r.start<e.start&&this.rangeLocks.insert({...r,end:e.start}),r.end>e.end&&this.rangeLocks.insert({...r,start:e.end});return!0}if(this.isThereAConflictWithRequestedRangeLock(e))return!1;let t=this.rangeLocks.findOverlapping(e).filter(t=>t.pid===e.pid),r=e.start,i=e.end;for(let e of t)this.rangeLocks.remove(e),e.start<r&&(r=e.start),e.end>i&&(i=e.end);let a={...e,start:r,end:i};return this.rangeLocks.insert(a),!0}findFirstConflictingByteRangeLock(e){e.start===e.end&&(e={...e,end:MAX_ADDRESSABLE_FILE_OFFSET});let t=this.rangeLocks.findOverlapping(e).find(t=>t.pid!==e.pid&&(e.type===`exclusive`||t.type===`exclusive`));if(t)return t;if(this.wholeFileLock.type!==`unlocked`&&(this.wholeFileLock.type===`exclusive`||e.type===`exclusive`))return{type:this.wholeFileLock.type,start:0n,end:0n,pid:-1}}releaseLocksForProcess(e){for(let t of this.rangeLocks.findLocksForProcess(e))this.lockFileByteRange({...t,type:`unlocked`});if(this.wholeFileLock.type===`exclusive`&&this.wholeFileLock.pid===e)this.lockWholeFile({pid:e,fd:this.wholeFileLock.fd,type:`unlock`});else if(this.wholeFileLock.type===`shared`&&this.wholeFileLock.pidFds.has(e))for(let t of this.wholeFileLock.pidFds.get(e))this.lockWholeFile({pid:e,fd:t,type:`unlock`})}releaseLocksOnFdClose(e,t){for(let t of this.rangeLocks.findLocksForProcess(e))this.lockFileByteRange({...t,type:`unlocked`});this.lockWholeFile({pid:e,fd:t,type:`unlock`})}isUnlocked(){return this.wholeFileLock.type===`unlocked`&&this.rangeLocks.isEmpty()}isThereAConflictWithRequestedRangeLock(e){return this.findFirstConflictingByteRangeLock(e)!==void 0}isThereAConflictWithRequestedWholeFileLock(e){return e.type===`exclusive`?!!(this.wholeFileLock.type===`exclusive`&&(this.wholeFileLock.fd!==e.fd||this.wholeFileLock.pid!==e.pid)||this.wholeFileLock.type===`shared`&&Array.from(this.wholeFileLock.pidFds).some(([t,r])=>t!==e.pid||Array.from(r).some(t=>t!==e.fd))||this.rangeLocks.findOverlapping({start:0n,end:MAX_ADDRESSABLE_FILE_OFFSET}).length>0):e.type===`shared`?this.wholeFileLock.type===`exclusive`&&(this.wholeFileLock.pid!==e.pid||this.wholeFileLock.fd!==e.fd)||this.rangeLocks.findOverlapping({start:0n,end:MAX_ADDRESSABLE_FILE_OFFSET}).filter(e=>e.type===`exclusive`).length>0:!1}},FileLockManagerComposite=class{constructor({nativeLockManager:e,wasmLockManager:t}){this.nativeLockManager=e,this.wasmLockManager=t}lockWholeFile(e,t){if(t.type!==`unlock`){let r,i;try{if(r=this.nativeLockManager.lockWholeFile(e,t),!r)return!1;i=this.wasmLockManager.lockWholeFile(e,t)}catch(e){T$1.error(`Unexpected error in lockWholeFile()`,e)}finally{r&&!i&&this.nativeLockManager.lockWholeFile(e,{...t,type:`unlock`})}return!!r&&!!i}try{this.wasmLockManager.lockWholeFile(e,t)}catch(e){T$1.error(`Unexpected error unlocking whole file with in-memory lock manager`,e)}try{this.nativeLockManager.lockWholeFile(e,t)}catch(e){T$1.error(`Unexpected error unlocking whole file with native lock manager`,e)}return!0}lockFileByteRange(e,t,r){if(t.type!==`unlocked`){let i,a;try{if(i=this.nativeLockManager.lockFileByteRange(e,t,r),!i)return!1;a=this.wasmLockManager.lockFileByteRange(e,t,r)}catch(e){T$1.error(`Unexpected error in lockFileByteRange()`,e)}finally{i&&!a&&this.nativeLockManager.lockFileByteRange(e,{...t,type:`unlocked`},!1)}return!!i&&!!a}try{this.wasmLockManager.lockFileByteRange(e,t,r)}catch(e){T$1.error(`Unexpected error unlocking byte range with in-memory lock manager`,e)}try{this.nativeLockManager.lockFileByteRange(e,t,r)}catch(e){T$1.error(`Unexpected error unlocking byte range with native lock manager`,e)}return!0}findFirstConflictingByteRangeLock(e,t){try{return this.nativeLockManager.findFirstConflictingByteRangeLock(e,t)||this.wasmLockManager.findFirstConflictingByteRangeLock(e,t)}catch(e){T$1.error(`Unexpected error in findFirstConflictingByteRangeLock()`,e);return}}releaseLocksForProcess(e){try{this.wasmLockManager.releaseLocksForProcess(e)}catch(e){T$1.error(`Unexpected error in wasmLockManager.releaseLocksForProcess()`,e)}try{this.nativeLockManager.releaseLocksForProcess(e)}catch(e){T$1.error(`Unexpected error in nativeLockManager.releaseLocksForProcess()`,e)}}releaseLocksOnFdClose(e,t,r){try{this.wasmLockManager.releaseLocksOnFdClose(e,t,r)}catch(e){T$1.error(`Unexpected error in wasmLockManager.releaseLocksOnFdClose()`,e)}try{this.nativeLockManager.releaseLocksOnFdClose(e,t,r)}catch(e){T$1.error(`Unexpected error in nativeLockManager.releaseLocksOnFdClose()`,e)}}};function createObjectPoolProxy(e){if(e.length===0)throw Error(`At least one instance is required`);let t=[...e],r=[];function i(){let e=t.shift();return e===void 0?new Promise(e=>{r.push(e)}):Promise.resolve(e)}function a(e){let i=r.shift();i?i(e):t.push(e)}function s(e){return i().then(t=>{let r=e=>{let r=e?.finished;return r&&typeof r.then==`function`?Promise.resolve(r).then(()=>a(t),()=>a(t)):a(t),e},i;try{i=e(t)}catch(e){throw a(t),e}return i!=null&&typeof i.then==`function`?i.then(e=>r(e),e=>{throw a(t),e}):r(i)})}return new Proxy({},{get(e,t){if(t in e)return e[t];if(t!==`then`)return new Proxy(function(){},{apply(e,r,i){return s(e=>e[t](...i))},get(e,r){if(r===`then`)return(e,r)=>s(e=>e[t]).then(e,r)}})}})}const maxValueForSigned32BitInteger=2**31-1;var ProcessIdAllocator=class{constructor(e=1,t=maxValueForSigned32BitInteger){this.claimed=/* @__PURE__ */ new Set,this.initialId=e,this.maxId=t,this.nextId=e}claim(){let e=this.maxId-this.initialId+1;for(let t=0;t<e;t++)if(this.claimed.has(this.nextId))this.nextId++,this.nextId>this.maxId&&(this.nextId=this.initialId);else return this.claimed.add(this.nextId),this.nextId;throw Error(`Unable to find free process ID after ${e} tries.`)}release(e){return this.claimed.has(e)?(this.claimed.delete(e),!0):!1}};async function m$1(e,t){let r;return r=[`GET`,`HEAD`].includes(e.method)?void 0:`body`in t?t.body:!e.bodyUsed&&e.body?e.body:await e.arrayBuffer(),new Request(t.url||e.url,{signal:e.signal,body:r,method:e.method,headers:e.headers,referrer:e.referrer,referrerPolicy:e.referrerPolicy,mode:e.mode===`navigate`?`same-origin`:e.mode,credentials:e.credentials,cache:e.cache,redirect:e.redirect,integrity:e.integrity,...r instanceof ReadableStream&&{duplex:`half`},...t})}let h;async function P$1(){if(h!==void 0)return h;try{let e=new ReadableStream({start(e){e.close()}});await fetch(`data:,`,{method:`POST`,body:e,duplex:`half`}),h=!0}catch{h=!1}return h}var v=class extends Error{constructor(e,t,r){super(`Could not fetch ${e} – your network appears to be blocking this request (HTTP ${t}). This often happens on school, university, or corporate networks. Try switching to a different network or using a VPN.`),this.name=`FirewallInterferenceError`,this.url=e,this.status=t,this.statusText=r}};const O=`X-Playground-Cors-Proxy`,S$1=/* @__PURE__ */ new Map([[`api.anthropic.com`,{"anthropic-dangerous-direct-browser-access":`true`}],[`api.openai.com`,{}],[`generativelanguage.googleapis.com`,{}]]);async function F$1(e,t,r,i){var a;let s=typeof e==`string`?new Request(e,t):e,C=i?new URL(i):null,L=C?new URL(s.url,C):new URL(s.url);if(D$1(L))return L.protocol===`http:`&&s.body&&(s=await m$1(s,{body:await B$1(s),keepalive:s.keepalive})),await fetch(s);if(k$1(L))return s=await q(s,L),await fetch(s);if(L.protocol===`http:`){L.protocol=`https:`;let e=L.toString();s=await m$1(s,{url:e}),L=new URL(e)}if(!r||C&&L.protocol===C.protocol&&L.hostname===C.hostname&&L.port===C.port&&L.pathname.startsWith(C.pathname))return await fetch(s);let $=s.clone();try{return await fetch(s)}catch{let e=new Headers(s.headers),t=e.get(`x-cors-proxy-allowed-request-headers`)?.split(`,`)||[],i=t.includes(`authorization`)||t.includes(`cookie`),a=e.get(`content-type`);a&&a.toLowerCase().includes(`multipart/form-data`)&&(e.set(`x-cors-proxy-content-type`,a),e.set(`content-type`,`application/octet-stream`));let C=null,L=s.method.toUpperCase();L!==`GET`&&L!==`HEAD`&&(C=await P$1()?$.body:await $.arrayBuffer()),C instanceof ReadableStream&&new URL(r,import.meta.url).protocol===`http:`&&(C=await new Response(C).arrayBuffer());let ue=await m$1(s,{url:`${r}${s.url}`,headers:e,body:C,...i&&{credentials:`include`}}),de=await fetch(ue);if(!de.headers.has(O))throw new v(s.url,de.status,de.statusText);return de}}async function B$1(e){let{signal:t}=e,r=()=>t.reason??new DOMException(`The request was aborted.`,`AbortError`);if(t.aborted)throw r();let i=e.body.getReader(),a=()=>{i.cancel(t.reason).catch(()=>{})};t.addEventListener(`abort`,a,{once:!0});let s=[],C=0;try{for(;;){let{value:e,done:t}=await i.read();if(t)break;s.push(e.slice()),C+=e.byteLength}}finally{t.removeEventListener(`abort`,a)}if(t.aborted)throw r();let L=new Uint8Array(C),$=0;for(let e of s)L.set(e,$),$+=e.byteLength;return L.buffer}function D$1(e){return e.hostname===`localhost`||e.hostname.endsWith(`.localhost`)||e.hostname===`127.0.0.1`||e.hostname===`[::1]`||e.hostname===`::1`}function k$1(e){return e.protocol===`https:`&&S$1.has(e.hostname)}async function q(e,t){let r=S$1.get(t.hostname);if(!r)return e;let i=new Headers(e.headers);for(let[e,t]of Object.entries(r))i.has(e)||i.set(e,t);return await m$1(e,{headers:i})}function R(e=fetch){let t={};return async function(r,i){if(!t[r]){t[r]={responsePromise:e(r,i),async nextResponse(){let e=await t[r].responsePromise,[i,a]=t[r].unlockedBodyStream.tee();return t[r].unlockedBodyStream=i,new Response(a,{status:e.status,statusText:e.statusText,headers:e.headers})}};let a=await t[r].responsePromise;t[r].unlockedBodyStream=a.body}return t[r].nextResponse()}}var vacio_exports=/* @__PURE__ */ __exportAll({default:()=>``,getIntlExtensionPath:()=>getIntlExtensionPath,getPHPLoaderModule:()=>getPHPLoaderModule,jspi:()=>jspi});async function getPHPLoaderModule(){throw Error(`Versión de PHP no incluida en la demo`)}async function getIntlExtensionPath(){throw Error(`La extensión intl no está incluida en la demo`)}async function jspi(){return!1}var vacio_default=``;const N=new v$2({concurrency:15});async function tt(){let e=rt(),t;for(let r of e)try{return await import(
+/* @vite-ignore */
+r)}catch(e){t=e}throw Error("PHP next assets are missing. Run `npm run sync:php-next` before using PHP next locally.",{cause:t})}function rt(){var e,t;let r=globalThis.location?.origin||``,i=(globalThis.location?.pathname||`/`).startsWith(`/website-server/`)?`/website-server/`:`/`;return Array.from(/* @__PURE__ */ new Set([`${r}${i}php-next/index.js`,`${r}/website-server/php-next/index.js`,`${r}/php-next/index.js`]))}async function nt(e=LatestSupportedPHPVersion,t=`asyncify`){switch(e){case`next`:return(await tt()).getPHPLoaderModule(t);case`8.5`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule();case`8.4`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule();case`8.3`:return(await import(`./web-8-3-BvpXMRMz.js`)).getPHPLoaderModule();case`8.2`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule();case`8.1`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule();case`8.0`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule();case`7.4`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule();case`5.2`:return(await Promise.resolve().then(()=>vacio_exports)).getPHPLoaderModule()}throw Error(`Unsupported PHP version ${e}`)}function I(e){return Object.fromEntries(Object.entries(e).map(([e,t])=>[t,e]))}function U(e){return new Uint8Array([e>>8&255,e&255])}function P(e){return new Uint8Array([e>>16&255,e>>8&255,e&255])}function ie(e){let t=/* @__PURE__ */ new ArrayBuffer(8);return new DataView(t).setBigUint64(0,BigInt(e),!1),new Uint8Array(t)}var b=class{constructor(e){this.offset=0,this.buffer=e,this.view=new DataView(e)}readUint8(){let e=this.view.getUint8(this.offset);return this.offset+=1,e}readUint16(){let e=this.view.getUint16(this.offset);return this.offset+=2,e}readUint32(){let e=this.view.getUint32(this.offset);return this.offset+=4,e}readUint8Array(e){let t=this.buffer.slice(this.offset,this.offset+e);return this.offset+=e,new Uint8Array(t)}isFinished(){return this.offset>=this.buffer.byteLength}},G=class{constructor(e){this.offset=0,this.buffer=new ArrayBuffer(e),this.uint8Array=new Uint8Array(this.buffer),this.view=new DataView(this.buffer)}writeUint8(e){this.view.setUint8(this.offset,e),this.offset+=1}writeUint16(e){this.view.setUint16(this.offset,e),this.offset+=2}writeUint32(e){this.view.setUint32(this.offset,e),this.offset+=4}writeUint8Array(e){this.uint8Array.set(e,this.offset),this.offset+=e.length}};const k={server_name:0,max_fragment_length:1,client_certificate_url:2,trusted_ca_keys:3,truncated_hmac:4,status_request:5,user_mapping:6,client_authz:7,server_authz:8,cert_type:9,supported_groups:10,ec_point_formats:11,srp:12,signature_algorithms:13,use_srtp:14,heartbeat:15,application_layer_protocol_negotiation:16,status_request_v2:17,signed_certificate_timestamp:18,client_certificate_type:19,server_certificate_type:20,padding:21,encrypt_then_mac:22,extended_master_secret:23,token_binding:24,cached_info:25,tls_its:26,compress_certificate:27,record_size_limit:28,pwd_protect:29,pwo_clear:30,password_salt:31,ticket_pinning:32,tls_cert_with_extern_psk:33,delegated_credential:34,session_ticket:35,TLMSP:36,TLMSP_proxying:37,TLMSP_delegate:38,supported_ekt_ciphers:39,pre_shared_key:41,early_data:42,supported_versions:43,cookie:44,psk_key_exchange_modes:45,reserved:46,certificate_authorities:47,oid_filters:48,post_handshake_auth:49,signature_algorithms_cert:50,key_share:51,transparency_info:52,connection_id:54,renegotiation_info:65281},st=I(k),ye={host_name:0},it=I(ye);var me=class{static decodeFromClient(e){let t=new DataView(e.buffer),r=0,i=t.getUint16(r);r+=2;let a=[];for(;r<i+2;){let i=e[r];r+=1;let s=t.getUint16(r);r+=2;let C=e.slice(r,r+s);switch(r+=s,i){case ye.host_name:a.push({name_type:it[i],name:{host_name:new TextDecoder().decode(C)}});break;default:throw Error(`Unsupported name type ${i}`)}}return{server_name_list:a}}static encodeForClient(e){if(e!=null&&e.server_name_list.length)throw Error(`Encoding non-empty lists for ClientHello is not supported yet. Only empty lists meant for ServerHello are supported today.`);let t=new G(4);return t.writeUint16(k.server_name),t.writeUint16(0),t.uint8Array}};const Le={uncompressed:0,ansiX962_compressed_prime:1,ansiX962_compressed_char2:2},ae=I(Le);var ge=class{static decodeFromClient(e){let t=new b(e.buffer),r=t.readUint8(),i=[];for(let e=0;e<r;e++){let e=t.readUint8();e in ae&&i.push(ae[e])}return i}static encodeForClient(e){let t=new G(6);return t.writeUint16(k.ec_point_formats),t.writeUint16(2),t.writeUint8(1),t.writeUint8(Le[e]),t.uint8Array}};const Ie={decodeFromClient(e){let t=e[0]??0;return{renegotiatedConnection:e.slice(1,1+t)}},encodeForClient(){let e=k.renegotiation_info,t=new Uint8Array([0]);return new Uint8Array([e>>8&255,e&255,0,t.length,...t])}},Ke={TLS1_CK_PSK_WITH_RC4_128_SHA:138,TLS1_CK_PSK_WITH_3DES_EDE_CBC_SHA:139,TLS1_CK_PSK_WITH_AES_128_CBC_SHA:140,TLS1_CK_PSK_WITH_AES_256_CBC_SHA:141,TLS1_CK_DHE_PSK_WITH_RC4_128_SHA:142,TLS1_CK_DHE_PSK_WITH_3DES_EDE_CBC_SHA:143,TLS1_CK_DHE_PSK_WITH_AES_128_CBC_SHA:144,TLS1_CK_DHE_PSK_WITH_AES_256_CBC_SHA:145,TLS1_CK_RSA_PSK_WITH_RC4_128_SHA:146,TLS1_CK_RSA_PSK_WITH_3DES_EDE_CBC_SHA:147,TLS1_CK_RSA_PSK_WITH_AES_128_CBC_SHA:148,TLS1_CK_RSA_PSK_WITH_AES_256_CBC_SHA:149,TLS1_CK_PSK_WITH_AES_128_GCM_SHA256:168,TLS1_CK_PSK_WITH_AES_256_GCM_SHA384:169,TLS1_CK_DHE_PSK_WITH_AES_128_GCM_SHA256:170,TLS1_CK_DHE_PSK_WITH_AES_256_GCM_SHA384:171,TLS1_CK_RSA_PSK_WITH_AES_128_GCM_SHA256:172,TLS1_CK_RSA_PSK_WITH_AES_256_GCM_SHA384:173,TLS1_CK_PSK_WITH_AES_128_CBC_SHA256:174,TLS1_CK_PSK_WITH_AES_256_CBC_SHA384:175,TLS1_CK_PSK_WITH_NULL_SHA256:176,TLS1_CK_PSK_WITH_NULL_SHA384:177,TLS1_CK_DHE_PSK_WITH_AES_128_CBC_SHA256:178,TLS1_CK_DHE_PSK_WITH_AES_256_CBC_SHA384:179,TLS1_CK_DHE_PSK_WITH_NULL_SHA256:180,TLS1_CK_DHE_PSK_WITH_NULL_SHA384:181,TLS1_CK_RSA_PSK_WITH_AES_128_CBC_SHA256:182,TLS1_CK_RSA_PSK_WITH_AES_256_CBC_SHA384:183,TLS1_CK_RSA_PSK_WITH_NULL_SHA256:184,TLS1_CK_RSA_PSK_WITH_NULL_SHA384:185,TLS1_CK_PSK_WITH_NULL_SHA:44,TLS1_CK_DHE_PSK_WITH_NULL_SHA:45,TLS1_CK_RSA_PSK_WITH_NULL_SHA:46,TLS1_CK_RSA_WITH_AES_128_SHA:47,TLS1_CK_DH_DSS_WITH_AES_128_SHA:48,TLS1_CK_DH_RSA_WITH_AES_128_SHA:49,TLS1_CK_DHE_DSS_WITH_AES_128_SHA:50,TLS1_CK_DHE_RSA_WITH_AES_128_SHA:51,TLS1_CK_ADH_WITH_AES_128_SHA:52,TLS1_CK_RSA_WITH_AES_256_SHA:53,TLS1_CK_DH_DSS_WITH_AES_256_SHA:54,TLS1_CK_DH_RSA_WITH_AES_256_SHA:55,TLS1_CK_DHE_DSS_WITH_AES_256_SHA:56,TLS1_CK_DHE_RSA_WITH_AES_256_SHA:57,TLS1_CK_ADH_WITH_AES_256_SHA:58,TLS1_CK_RSA_WITH_NULL_SHA256:59,TLS1_CK_RSA_WITH_AES_128_SHA256:60,TLS1_CK_RSA_WITH_AES_256_SHA256:61,TLS1_CK_DH_DSS_WITH_AES_128_SHA256:62,TLS1_CK_DH_RSA_WITH_AES_128_SHA256:63,TLS1_CK_DHE_DSS_WITH_AES_128_SHA256:64,TLS1_CK_RSA_WITH_CAMELLIA_128_CBC_SHA:65,TLS1_CK_DH_DSS_WITH_CAMELLIA_128_CBC_SHA:66,TLS1_CK_DH_RSA_WITH_CAMELLIA_128_CBC_SHA:67,TLS1_CK_DHE_DSS_WITH_CAMELLIA_128_CBC_SHA:68,TLS1_CK_DHE_RSA_WITH_CAMELLIA_128_CBC_SHA:69,TLS1_CK_ADH_WITH_CAMELLIA_128_CBC_SHA:70,TLS1_CK_DHE_RSA_WITH_AES_128_SHA256:103,TLS1_CK_DH_DSS_WITH_AES_256_SHA256:104,TLS1_CK_DH_RSA_WITH_AES_256_SHA256:105,TLS1_CK_DHE_DSS_WITH_AES_256_SHA256:106,TLS1_CK_DHE_RSA_WITH_AES_256_SHA256:107,TLS1_CK_ADH_WITH_AES_128_SHA256:108,TLS1_CK_ADH_WITH_AES_256_SHA256:109,TLS1_CK_RSA_WITH_CAMELLIA_256_CBC_SHA:132,TLS1_CK_DH_DSS_WITH_CAMELLIA_256_CBC_SHA:133,TLS1_CK_DH_RSA_WITH_CAMELLIA_256_CBC_SHA:134,TLS1_CK_DHE_DSS_WITH_CAMELLIA_256_CBC_SHA:135,TLS1_CK_DHE_RSA_WITH_CAMELLIA_256_CBC_SHA:136,TLS1_CK_ADH_WITH_CAMELLIA_256_CBC_SHA:137,TLS1_CK_RSA_WITH_SEED_SHA:150,TLS1_CK_DH_DSS_WITH_SEED_SHA:151,TLS1_CK_DH_RSA_WITH_SEED_SHA:152,TLS1_CK_DHE_DSS_WITH_SEED_SHA:153,TLS1_CK_DHE_RSA_WITH_SEED_SHA:154,TLS1_CK_ADH_WITH_SEED_SHA:155,TLS1_CK_RSA_WITH_AES_128_GCM_SHA256:156,TLS1_CK_RSA_WITH_AES_256_GCM_SHA384:157,TLS1_CK_DHE_RSA_WITH_AES_128_GCM_SHA256:158,TLS1_CK_DHE_RSA_WITH_AES_256_GCM_SHA384:159,TLS1_CK_DH_RSA_WITH_AES_128_GCM_SHA256:160,TLS1_CK_DH_RSA_WITH_AES_256_GCM_SHA384:161,TLS1_CK_DHE_DSS_WITH_AES_128_GCM_SHA256:162,TLS1_CK_DHE_DSS_WITH_AES_256_GCM_SHA384:163,TLS1_CK_DH_DSS_WITH_AES_128_GCM_SHA256:164,TLS1_CK_DH_DSS_WITH_AES_256_GCM_SHA384:165,TLS1_CK_ADH_WITH_AES_128_GCM_SHA256:166,TLS1_CK_ADH_WITH_AES_256_GCM_SHA384:167,TLS1_CK_RSA_WITH_AES_128_CCM:49308,TLS1_CK_RSA_WITH_AES_256_CCM:49309,TLS1_CK_DHE_RSA_WITH_AES_128_CCM:49310,TLS1_CK_DHE_RSA_WITH_AES_256_CCM:49311,TLS1_CK_RSA_WITH_AES_128_CCM_8:49312,TLS1_CK_RSA_WITH_AES_256_CCM_8:49313,TLS1_CK_DHE_RSA_WITH_AES_128_CCM_8:49314,TLS1_CK_DHE_RSA_WITH_AES_256_CCM_8:49315,TLS1_CK_PSK_WITH_AES_128_CCM:49316,TLS1_CK_PSK_WITH_AES_256_CCM:49317,TLS1_CK_DHE_PSK_WITH_AES_128_CCM:49318,TLS1_CK_DHE_PSK_WITH_AES_256_CCM:49319,TLS1_CK_PSK_WITH_AES_128_CCM_8:49320,TLS1_CK_PSK_WITH_AES_256_CCM_8:49321,TLS1_CK_DHE_PSK_WITH_AES_128_CCM_8:49322,TLS1_CK_DHE_PSK_WITH_AES_256_CCM_8:49323,TLS1_CK_ECDHE_ECDSA_WITH_AES_128_CCM:49324,TLS1_CK_ECDHE_ECDSA_WITH_AES_256_CCM:49325,TLS1_CK_ECDHE_ECDSA_WITH_AES_128_CCM_8:49326,TLS1_CK_ECDHE_ECDSA_WITH_AES_256_CCM_8:49327,TLS1_CK_RSA_WITH_CAMELLIA_128_CBC_SHA256:186,TLS1_CK_DH_DSS_WITH_CAMELLIA_128_CBC_SHA256:187,TLS1_CK_DH_RSA_WITH_CAMELLIA_128_CBC_SHA256:188,TLS1_CK_DHE_DSS_WITH_CAMELLIA_128_CBC_SHA256:189,TLS1_CK_DHE_RSA_WITH_CAMELLIA_128_CBC_SHA256:190,TLS1_CK_ADH_WITH_CAMELLIA_128_CBC_SHA256:191,TLS1_CK_RSA_WITH_CAMELLIA_256_CBC_SHA256:192,TLS1_CK_DH_DSS_WITH_CAMELLIA_256_CBC_SHA256:193,TLS1_CK_DH_RSA_WITH_CAMELLIA_256_CBC_SHA256:194,TLS1_CK_DHE_DSS_WITH_CAMELLIA_256_CBC_SHA256:195,TLS1_CK_DHE_RSA_WITH_CAMELLIA_256_CBC_SHA256:196,TLS1_CK_ADH_WITH_CAMELLIA_256_CBC_SHA256:197,TLS1_CK_ECDH_ECDSA_WITH_NULL_SHA:49153,TLS1_CK_ECDH_ECDSA_WITH_RC4_128_SHA:49154,TLS1_CK_ECDH_ECDSA_WITH_DES_192_CBC3_SHA:49155,TLS1_CK_ECDH_ECDSA_WITH_AES_128_CBC_SHA:49156,TLS1_CK_ECDH_ECDSA_WITH_AES_256_CBC_SHA:49157,TLS1_CK_ECDHE_ECDSA_WITH_NULL_SHA:49158,TLS1_CK_ECDHE_ECDSA_WITH_RC4_128_SHA:49159,TLS1_CK_ECDHE_ECDSA_WITH_DES_192_CBC3_SHA:49160,TLS1_CK_ECDHE_ECDSA_WITH_AES_128_CBC_SHA:49161,TLS1_CK_ECDHE_ECDSA_WITH_AES_256_CBC_SHA:49162,TLS1_CK_ECDH_RSA_WITH_NULL_SHA:49163,TLS1_CK_ECDH_RSA_WITH_RC4_128_SHA:49164,TLS1_CK_ECDH_RSA_WITH_DES_192_CBC3_SHA:49165,TLS1_CK_ECDH_RSA_WITH_AES_128_CBC_SHA:49166,TLS1_CK_ECDH_RSA_WITH_AES_256_CBC_SHA:49167,TLS1_CK_ECDHE_RSA_WITH_NULL_SHA:49168,TLS1_CK_ECDHE_RSA_WITH_RC4_128_SHA:49169,TLS1_CK_ECDHE_RSA_WITH_DES_192_CBC3_SHA:49170,TLS1_CK_ECDHE_RSA_WITH_AES_128_CBC_SHA:49171,TLS1_CK_ECDHE_RSA_WITH_AES_256_CBC_SHA:49172,TLS1_CK_ECDH_anon_WITH_NULL_SHA:49173,TLS1_CK_ECDH_anon_WITH_RC4_128_SHA:49174,TLS1_CK_ECDH_anon_WITH_DES_192_CBC3_SHA:49175,TLS1_CK_ECDH_anon_WITH_AES_128_CBC_SHA:49176,TLS1_CK_ECDH_anon_WITH_AES_256_CBC_SHA:49177,TLS1_CK_SRP_SHA_WITH_3DES_EDE_CBC_SHA:49178,TLS1_CK_SRP_SHA_RSA_WITH_3DES_EDE_CBC_SHA:49179,TLS1_CK_SRP_SHA_DSS_WITH_3DES_EDE_CBC_SHA:49180,TLS1_CK_SRP_SHA_WITH_AES_128_CBC_SHA:49181,TLS1_CK_SRP_SHA_RSA_WITH_AES_128_CBC_SHA:49182,TLS1_CK_SRP_SHA_DSS_WITH_AES_128_CBC_SHA:49183,TLS1_CK_SRP_SHA_WITH_AES_256_CBC_SHA:49184,TLS1_CK_SRP_SHA_RSA_WITH_AES_256_CBC_SHA:49185,TLS1_CK_SRP_SHA_DSS_WITH_AES_256_CBC_SHA:49186,TLS1_CK_ECDHE_ECDSA_WITH_AES_128_SHA256:49187,TLS1_CK_ECDHE_ECDSA_WITH_AES_256_SHA384:49188,TLS1_CK_ECDH_ECDSA_WITH_AES_128_SHA256:49189,TLS1_CK_ECDH_ECDSA_WITH_AES_256_SHA384:49190,TLS1_CK_ECDHE_RSA_WITH_AES_128_SHA256:49191,TLS1_CK_ECDHE_RSA_WITH_AES_256_SHA384:49192,TLS1_CK_ECDH_RSA_WITH_AES_128_SHA256:49193,TLS1_CK_ECDH_RSA_WITH_AES_256_SHA384:49194,TLS1_CK_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256:49195,TLS1_CK_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:49196,TLS1_CK_ECDH_ECDSA_WITH_AES_128_GCM_SHA256:49197,TLS1_CK_ECDH_ECDSA_WITH_AES_256_GCM_SHA384:49198,TLS1_CK_ECDHE_RSA_WITH_AES_128_GCM_SHA256:49199,TLS1_CK_ECDHE_RSA_WITH_AES_256_GCM_SHA384:49200,TLS1_CK_ECDH_RSA_WITH_AES_128_GCM_SHA256:49201,TLS1_CK_ECDH_RSA_WITH_AES_256_GCM_SHA384:49202,TLS1_CK_ECDHE_PSK_WITH_RC4_128_SHA:49203,TLS1_CK_ECDHE_PSK_WITH_3DES_EDE_CBC_SHA:49204,TLS1_CK_ECDHE_PSK_WITH_AES_128_CBC_SHA:49205,TLS1_CK_ECDHE_PSK_WITH_AES_256_CBC_SHA:49206,TLS1_CK_ECDHE_PSK_WITH_AES_128_CBC_SHA256:49207,TLS1_CK_ECDHE_PSK_WITH_AES_256_CBC_SHA384:49208,TLS1_CK_ECDHE_PSK_WITH_NULL_SHA:49209,TLS1_CK_ECDHE_PSK_WITH_NULL_SHA256:49210,TLS1_CK_ECDHE_PSK_WITH_NULL_SHA384:49211,TLS1_CK_ECDHE_ECDSA_WITH_CAMELLIA_128_CBC_SHA256:49266,TLS1_CK_ECDHE_ECDSA_WITH_CAMELLIA_256_CBC_SHA384:49267,TLS1_CK_ECDH_ECDSA_WITH_CAMELLIA_128_CBC_SHA256:49268,TLS1_CK_ECDH_ECDSA_WITH_CAMELLIA_256_CBC_SHA384:49269,TLS1_CK_ECDHE_RSA_WITH_CAMELLIA_128_CBC_SHA256:49270,TLS1_CK_ECDHE_RSA_WITH_CAMELLIA_256_CBC_SHA384:49271,TLS1_CK_ECDH_RSA_WITH_CAMELLIA_128_CBC_SHA256:49272,TLS1_CK_ECDH_RSA_WITH_CAMELLIA_256_CBC_SHA384:49273,TLS1_CK_PSK_WITH_CAMELLIA_128_CBC_SHA256:49300,TLS1_CK_PSK_WITH_CAMELLIA_256_CBC_SHA384:49301,TLS1_CK_DHE_PSK_WITH_CAMELLIA_128_CBC_SHA256:49302,TLS1_CK_DHE_PSK_WITH_CAMELLIA_256_CBC_SHA384:49303,TLS1_CK_RSA_PSK_WITH_CAMELLIA_128_CBC_SHA256:49304,TLS1_CK_RSA_PSK_WITH_CAMELLIA_256_CBC_SHA384:49305,TLS1_CK_ECDHE_PSK_WITH_CAMELLIA_128_CBC_SHA256:49306,TLS1_CK_ECDHE_PSK_WITH_CAMELLIA_256_CBC_SHA384:49307,TLS1_CK_ECDHE_RSA_WITH_CHACHA20_POLY1305:52392,TLS1_CK_ECDHE_ECDSA_WITH_CHACHA20_POLY1305:52393,TLS1_CK_DHE_RSA_WITH_CHACHA20_POLY1305:52394,TLS1_CK_PSK_WITH_CHACHA20_POLY1305:52395,TLS1_CK_ECDHE_PSK_WITH_CHACHA20_POLY1305:52396,TLS1_CK_DHE_PSK_WITH_CHACHA20_POLY1305:52397,TLS1_CK_RSA_PSK_WITH_CHACHA20_POLY1305:52398},oe=I(Ke),De={secp256r1:23,secp384r1:24,secp521r1:25,x25519:29,x448:30},_e=I(De);var at=class{static decodeFromClient(e){let t=new b(e.buffer);t.readUint16();let r=[];for(;!t.isFinished();){let e=t.readUint16();e in _e&&r.push(_e[e])}return r}static encodeForClient(e){let t=new G(6);return t.writeUint16(k.supported_groups),t.writeUint16(2),t.writeUint16(De[e]),t.uint8Array}};const ee={anonymous:0,rsa:1,dsa:2,ecdsa:3},ce=I(ee),te={none:0,md5:1,sha1:2,sha224:3,sha256:4,sha384:5,sha512:6},Se=I(te);var ot=class{static decodeFromClient(e){let t=new b(e.buffer);t.readUint16();let r=[];for(;!t.isFinished();){let e=t.readUint8(),i=t.readUint8();if(ce[i]){if(!Se[e]){T$1.warn(`Unknown hash algorithm: ${e}`);continue}r.push({algorithm:ce[i],hash:Se[e]})}}return r}static encodeforClient(e,t){let r=new G(6);return r.writeUint16(k.signature_algorithms),r.writeUint16(2),r.writeUint8(te[e]),r.writeUint8(ee[t]),r.uint8Array}};const le={server_name:me,signature_algorithms:ot,supported_groups:at,ec_point_formats:ge,renegotiation_info:Ie};function _t(e){let t=new b(e.buffer),r=[];for(;!t.isFinished();){let i=t.offset,a=t.readUint16(),s=st[a],C=t.readUint16(),L=t.readUint8Array(C);if(!(s in le))continue;let $=le[s];r.push({type:s,data:$.decodeFromClient(L),raw:e.slice(i,i+4+C)})}return r}async function X(e,t,r,i){let a=V$1([t,r]),s=await crypto.subtle.importKey(`raw`,e,{name:`HMAC`,hash:{name:`SHA-256`}},!1,[`sign`]),C=a,L=[];for(;V$1(L).byteLength<i;){C=await he(s,C);let e=await he(s,V$1([C,a]));L.push(e)}return V$1(L).slice(0,i)}async function he(e,t){return await crypto.subtle.sign({name:`HMAC`,hash:`SHA-256`},e,t)}const ct={Null:0},We={Warning:1,Fatal:2},Pe=I(We),be={CloseNotify:0,UnexpectedMessage:10,BadRecordMac:20,DecryptionFailed:21,RecordOverflow:22,DecompressionFailure:30,HandshakeFailure:40,NoCertificate:41,BadCertificate:42,UnsupportedCertificate:43,CertificateRevoked:44,CertificateExpired:45,CertificateUnknown:46,IllegalParameter:47,UnknownCa:48,AccessDenied:49,DecodeError:50,DecryptError:51,ExportRestriction:60,ProtocolVersion:70,InsufficientSecurity:71,InternalError:80,UserCanceled:90,NoRenegotiation:100,UnsupportedExtension:110},Re=I(be),d={ChangeCipherSpec:20,Alert:21,Handshake:22,ApplicationData:23},y={HelloRequest:0,ClientHello:1,ServerHello:2,Certificate:11,ServerKeyExchange:12,ServerHelloDone:14,ClientKeyExchange:16,Finished:20},St={NamedCurve:3},lt={secp256r1:23};var Z=class extends Error{};const j=new Uint8Array([3,3]),ht=crypto.subtle.generateKey({name:`ECDH`,namedCurve:`P-256`},!0,[`deriveKey`,`deriveBits`]);var ut=class{constructor(){this.receivedRecordSequenceNumber=0,this.sentRecordSequenceNumber=0,this.closed=!1,this.receivedBytesBuffer=/* @__PURE__ */ new Uint8Array,this.receivedTLSRecords=[],this.partialTLSMessages={},this.handshakeMessages=[],this.MAX_CHUNK_SIZE=16384,this.clientEnd={upstream:new TransformStream,downstream:new TransformStream},this.clientDownstreamWriter=this.clientEnd.downstream.writable.getWriter(),this.clientUpstreamReader=this.clientEnd.upstream.readable.getReader(),this.serverEnd={upstream:new TransformStream,downstream:Ct(this.MAX_CHUNK_SIZE)},this.serverUpstreamWriter=this.serverEnd.upstream.writable.getWriter();let e=this;this.serverEnd.downstream.readable.pipeTo(new WritableStream({async write(t){await e.writeTLSRecord(d.ApplicationData,t)},async abort(t){e.clientDownstreamWriter.releaseLock(),e.clientEnd.downstream.writable.abort(t),e.close()},close(){e.close()}})).catch(()=>{})}async close(){if(!this.closed){this.closed=!0;try{await this.clientDownstreamWriter.close()}catch{}try{await this.clientUpstreamReader.cancel()}catch{}try{await this.serverUpstreamWriter.close()}catch{}try{await this.clientEnd.upstream.readable.cancel()}catch{}try{await this.clientEnd.downstream.writable.close()}catch{}}}async TLSHandshake(e,t){let r=await this.readNextHandshakeMessage(y.ClientHello);if(!r.body.cipher_suites.length)throw Error(`Client did not propose any supported cipher suites.`);let i=crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));await this.writeTLSRecord(d.Handshake,B.serverHello(r.body,i,ct.Null)),await this.writeTLSRecord(d.Handshake,B.certificate(t));let a=await ht,s=r.body.random,C=await B.ECDHEServerKeyExchange(s,i,a,e);await this.writeTLSRecord(d.Handshake,C),await this.writeTLSRecord(d.Handshake,B.serverHelloDone());let L=await this.readNextHandshakeMessage(y.ClientKeyExchange);await this.readNextMessage(d.ChangeCipherSpec),this.sessionKeys=await this.deriveSessionKeys({clientRandom:s,serverRandom:i,serverPrivateKey:a.privateKey,clientPublicKey:await crypto.subtle.importKey(`raw`,L.body.exchange_keys,{name:`ECDH`,namedCurve:`P-256`},!1,[])}),await this.readNextHandshakeMessage(y.Finished),await this.writeTLSRecord(d.ChangeCipherSpec,B.changeCipherSpec()),await this.writeTLSRecord(d.Handshake,await B.createFinishedMessage(this.handshakeMessages,this.sessionKeys.masterSecret)),this.handshakeMessages=[],this.pollForClientMessages()}async deriveSessionKeys({clientRandom:e,serverRandom:t,serverPrivateKey:r,clientPublicKey:i}){let a=await crypto.subtle.deriveBits({name:`ECDH`,public:i},r,256),s=new Uint8Array(await X(a,new TextEncoder().encode(`master secret`),D$3([e,t]),48)),C=new b(await X(s,new TextEncoder().encode(`key expansion`),D$3([t,e]),40)),L=C.readUint8Array(16),$=C.readUint8Array(16),ue=C.readUint8Array(4),de=C.readUint8Array(4);return{masterSecret:s,clientWriteKey:await crypto.subtle.importKey(`raw`,L,{name:`AES-GCM`},!1,[`encrypt`,`decrypt`]),serverWriteKey:await crypto.subtle.importKey(`raw`,$,{name:`AES-GCM`},!1,[`encrypt`,`decrypt`]),clientIV:ue,serverIV:de}}async readNextHandshakeMessage(e){let t=await this.readNextMessage(d.Handshake);if(t.msg_type!==e)throw Error(`Expected ${e} message`);return t}async readNextMessage(e){let t,r=!1;do t=await this.readNextTLSRecord(e),r=await this.accumulateUntilMessageIsComplete(t);while(r===!1);let i=m.TLSMessage(t.type,r);return t.type===d.Handshake&&this.handshakeMessages.push(t.fragment),i}async readNextTLSRecord(e){for(;;){for(let t=0;t<this.receivedTLSRecords.length;t++){let r=this.receivedTLSRecords[t];if(r.type===e)return this.receivedTLSRecords.splice(t,1),r}let t=await this.pollBytes(5),r=t[3]<<8|t[4],i=t[0],a=await this.pollBytes(r),s={type:i,version:{major:t[1],minor:t[2]},length:r,fragment:this.sessionKeys&&i!==d.ChangeCipherSpec?await this.decryptData(i,a):a};if(s.type===d.Alert){let e=s.fragment[0],t=s.fragment[1],r=Pe[e],i=Re[t];throw e===We.Warning&&t===be.CloseNotify?new Z(`TLS connection closed by peer (CloseNotify)`):/* @__PURE__ */ Error(`TLS alert received: ${r} ${i}`)}this.receivedTLSRecords.push(s)}}async pollBytes(e){for(;this.receivedBytesBuffer.length<e;){let{value:t,done:r}=await this.clientUpstreamReader.read();if(r)throw await this.close(),new Z(`TLS connection closed`);if(this.receivedBytesBuffer=D$3([this.receivedBytesBuffer,t]),this.receivedBytesBuffer.length>=e)break;await new Promise(e=>setTimeout(e,100))}let t=this.receivedBytesBuffer.slice(0,e);return this.receivedBytesBuffer=this.receivedBytesBuffer.slice(e),t}async pollForClientMessages(){try{for(;;){let e=await this.readNextMessage(d.ApplicationData);this.serverUpstreamWriter.write(e.body)}}catch(e){if(e instanceof Z)return;throw e}}async decryptData(e,t){let r=this.sessionKeys.clientIV,i=t.slice(0,8),a=new Uint8Array([...r,...i]),s=await crypto.subtle.decrypt({name:`AES-GCM`,iv:a,additionalData:new Uint8Array([...ie(this.receivedRecordSequenceNumber),e,...j,...U(t.length-8-16)]),tagLength:128},this.sessionKeys.clientWriteKey,t.slice(8));return++this.receivedRecordSequenceNumber,new Uint8Array(s)}async accumulateUntilMessageIsComplete(e){this.partialTLSMessages[e.type]=D$3([this.partialTLSMessages[e.type]||/* @__PURE__ */ new Uint8Array,e.fragment]);let t=this.partialTLSMessages[e.type];switch(e.type){case d.Handshake:{if(t.length<4)return!1;let e=t[1]<<8|t[2];if(t.length<3+e)return!1;break}case d.Alert:if(t.length<2)return!1;break;case d.ChangeCipherSpec:case d.ApplicationData:break;default:throw Error(`TLS: Unsupported record type ${e.type}`)}return delete this.partialTLSMessages[e.type],t}async writeTLSRecord(e,t){e===d.Handshake&&this.handshakeMessages.push(t),this.sessionKeys&&e!==d.ChangeCipherSpec&&(t=await this.encryptData(e,t));let r=j,i=t.length,a=/* @__PURE__ */ new Uint8Array(5);a[0]=e,a[1]=r[0],a[2]=r[1],a[3]=i>>8&255,a[4]=i&255;let s=D$3([a,t]);this.clientDownstreamWriter.write(s)}async encryptData(e,t){let r=this.sessionKeys.serverIV,i=crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(8)),a=new Uint8Array([...r,...i]),s=new Uint8Array([...ie(this.sentRecordSequenceNumber),e,...j,...U(t.length)]),C=await crypto.subtle.encrypt({name:`AES-GCM`,iv:a,additionalData:s,tagLength:128},this.sessionKeys.serverWriteKey,t);return++this.sentRecordSequenceNumber,D$3([i,new Uint8Array(C)])}},m=class e{static TLSMessage(t,r){switch(t){case d.Handshake:return e.clientHandshake(r);case d.Alert:return e.alert(r);case d.ChangeCipherSpec:return e.changeCipherSpec();case d.ApplicationData:return e.applicationData(r);default:throw Error(`TLS: Unsupported TLS record type ${t}`)}}static parseCipherSuites(e){let t=new b(e);t.readUint16();let r=[];for(;!t.isFinished();){let e=t.readUint16();e in oe&&r.push(oe[e])}return r}static applicationData(e){return{type:d.ApplicationData,body:e}}static changeCipherSpec(){return{type:d.ChangeCipherSpec,body:/* @__PURE__ */ new Uint8Array}}static alert(e){return{type:d.Alert,level:Pe[e[0]],description:Re[e[1]]}}static clientHandshake(t){let r=t[0],i=t[1]<<16|t[2]<<8|t[3],a=t.slice(4),s;switch(r){case y.HelloRequest:s=e.clientHelloRequestPayload();break;case y.ClientHello:s=e.clientHelloPayload(a);break;case y.ClientKeyExchange:s=e.clientKeyExchangePayload(a);break;case y.Finished:s=e.clientFinishedPayload(a);break;default:throw Error(`Invalid handshake type ${r}`)}return{type:d.Handshake,msg_type:r,length:i,body:s}}static clientHelloRequestPayload(){return{}}static clientHelloPayload(t){let r=new b(t.buffer),i={client_version:r.readUint8Array(2),random:r.readUint8Array(32)},a=r.readUint8();i.session_id=r.readUint8Array(a);let s=r.readUint16();i.cipher_suites=e.parseCipherSuites(r.readUint8Array(s).buffer);let C=r.readUint8();i.compression_methods=r.readUint8Array(C);let L=r.readUint16();return i.extensions=_t(r.readUint8Array(L)),i}static clientKeyExchangePayload(e){return{exchange_keys:e.slice(1,e.length)}}static clientFinishedPayload(e){return{verify_data:e}}};function Ct(e){return new TransformStream({transform(t,r){for(;t.length>0;)r.enqueue(t.slice(0,e)),t=t.slice(e)}})}var B=class{static certificate(e){let t=[];for(let r of e)t.push(P(r.byteLength)),t.push(new Uint8Array(r));let r=D$3(t),i=new Uint8Array([...P(r.byteLength),...r]);return new Uint8Array([y.Certificate,...P(i.length),...i])}static async ECDHEServerKeyExchange(e,t,r,i){let a=new Uint8Array(await crypto.subtle.exportKey(`raw`,r.publicKey)),s=new Uint8Array([St.NamedCurve,...U(lt.secp256r1),a.byteLength,...a]),C=await crypto.subtle.sign({name:`RSASSA-PKCS1-v1_5`,hash:`SHA-256`},i,new Uint8Array([...e,...t,...s])),L=new Uint8Array(C),$=new Uint8Array([te.sha256,ee.rsa]),ue=new Uint8Array([...s,...$,...U(L.length),...L]);return new Uint8Array([y.ServerKeyExchange,...P(ue.length),...ue])}static serverHello(e,t,r){let i=D$3(e.extensions.map(e=>{switch(e.type){case`server_name`:return me.encodeForClient();case`ec_point_formats`:return ge.encodeForClient(`uncompressed`);case`renegotiation_info`:return Ie.encodeForClient()}}).filter(e=>e!==void 0)),a=/* @__PURE__ */ new Uint8Array,s=new Uint8Array([...j,...t,a.length,...a,...U(Ke.TLS1_CK_ECDHE_RSA_WITH_AES_128_GCM_SHA256),r,...U(i.length),...i]);return new Uint8Array([y.ServerHello,...P(s.length),...s])}static serverHelloDone(){return new Uint8Array([y.ServerHelloDone,...P(0)])}static async createFinishedMessage(e,t){let r=await crypto.subtle.digest(`SHA-256`,D$3(e)),i=new Uint8Array(await X(t,new TextEncoder().encode(`server finished`),r,12));return new Uint8Array([y.Finished,...P(i.length),...i])}static changeCipherSpec(){return new Uint8Array([1])}};function At(e,t){return dt.generateCertificate(e,t)}var dt=class{static async generateCertificate(e,t){let r=await crypto.subtle.generateKey({name:`RSASSA-PKCS1-v1_5`,hash:`SHA-256`,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},!0,[`sign`,`verify`]),i=await this.signingRequest(e,r.publicKey);return{keyPair:r,certificate:await this.sign(i,t?.privateKey??r.privateKey),tbsCertificate:i,tbsDescription:e}}static async sign(e,t){let r=await crypto.subtle.sign({name:`RSASSA-PKCS1-v1_5`,hash:`SHA-256`},t,e.buffer);return S.sequence([new Uint8Array(e.buffer),this.signatureAlgorithm(`sha256WithRSAEncryption`),S.bitString(new Uint8Array(r))])}static async signingRequest(e,t){let r=[];return e.keyUsage&&r.push(this.keyUsage(e.keyUsage)),e.extKeyUsage&&r.push(this.extKeyUsage(e.extKeyUsage)),e.subjectAltNames&&r.push(this.subjectAltName(e.subjectAltNames)),e.nsCertType&&r.push(this.nsCertType(e.nsCertType)),e.basicConstraints&&r.push(this.basicConstraints(e.basicConstraints)),S.sequence([this.version(e.version),this.serialNumber(e.serialNumber),this.signatureAlgorithm(e.signatureAlgorithm),this.distinguishedName(e.issuer??e.subject),this.validity(e.validity),this.distinguishedName(e.subject),await this.subjectPublicKeyInfo(t),this.extensions(r)])}static version(e=2){return S.ASN1(160,S.integer(new Uint8Array([e])))}static serialNumber(e=crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(4))){return S.integer(e)}static signatureAlgorithm(e=`sha256WithRSAEncryption`){return S.sequence([S.objectIdentifier(D(e)),S.null()])}static async subjectPublicKeyInfo(e){return new Uint8Array(await crypto.subtle.exportKey(`spki`,e))}static extensions(e){return S.ASN1(163,S.sequence(e))}static distinguishedName(e){let t=[];for(let[r,i]of Object.entries(e)){let e=[S.objectIdentifier(D(r))];switch(r){case`countryName`:e.push(S.printableString(i));break;default:e.push(S.utf8String(i))}t.push(S.set([S.sequence(e)]))}return S.sequence(t)}static validity(e){return S.sequence([S.ASN1(p.UTCTime,new TextEncoder().encode(Ce(e?.notBefore??/* @__PURE__ */ new Date))),S.ASN1(p.UTCTime,new TextEncoder().encode(Ce(e?.notAfter??ft(/* @__PURE__ */ new Date,10))))])}static basicConstraints({ca:e=!0,pathLenConstraint:t=void 0}){let r=[S.boolean(e)];return t!==void 0&&r.push(S.integer(new Uint8Array([t]))),S.sequence([S.objectIdentifier(D(`basicConstraints`)),S.octetString(S.sequence(r))])}static keyUsage(e){let t=new Uint8Array([0]);return e!=null&&e.digitalSignature&&(t[0]|=1),e!=null&&e.nonRepudiation&&(t[0]|=2),e!=null&&e.keyEncipherment&&(t[0]|=4),e!=null&&e.dataEncipherment&&(t[0]|=8),e!=null&&e.keyAgreement&&(t[0]|=16),e!=null&&e.keyCertSign&&(t[0]|=32),e!=null&&e.cRLSign&&(t[0]|=64),e!=null&&e.encipherOnly&&(t[0]|=128),e!=null&&e.decipherOnly&&(t[0]|=64),S.sequence([S.objectIdentifier(D(`keyUsage`)),S.boolean(!0),S.octetString(S.bitString(t))])}static extKeyUsage(e={}){return S.sequence([S.objectIdentifier(D(`extKeyUsage`)),S.boolean(!0),S.octetString(S.sequence(Object.entries(e).map(([e,t])=>t?S.objectIdentifier(D(e)):S.null())))])}static nsCertType(e){let t=new Uint8Array([0]);return e.client&&(t[0]|=1),e.server&&(t[0]|=2),e.email&&(t[0]|=4),e.objsign&&(t[0]|=8),e.sslCA&&(t[0]|=16),e.emailCA&&(t[0]|=32),e.objCA&&(t[0]|=64),S.sequence([S.objectIdentifier(D(`nsCertType`)),S.octetString(t)])}static subjectAltName(e){var t,r;let i=e.dnsNames?.map(e=>{let t=S.ia5String(e);return S.contextSpecific(2,t)})||[],a=e.ipAddresses?.map(e=>{let t=S.ia5String(e);return S.contextSpecific(7,t)})||[],s=S.octetString(S.sequence([...i,...a]));return S.sequence([S.objectIdentifier(D(`subjectAltName`)),S.boolean(!0),s])}};const Ht={"1.2.840.113549.1.1.1":`rsaEncryption`,"1.2.840.113549.1.1.4":`md5WithRSAEncryption`,"1.2.840.113549.1.1.5":`sha1WithRSAEncryption`,"1.2.840.113549.1.1.7":`RSAES-OAEP`,"1.2.840.113549.1.1.8":`mgf1`,"1.2.840.113549.1.1.9":`pSpecified`,"1.2.840.113549.1.1.10":`RSASSA-PSS`,"1.2.840.113549.1.1.11":`sha256WithRSAEncryption`,"1.2.840.113549.1.1.12":`sha384WithRSAEncryption`,"1.2.840.113549.1.1.13":`sha512WithRSAEncryption`,"1.3.101.112":`EdDSA25519`,"1.2.840.10040.4.3":`dsa-with-sha1`,"1.3.14.3.2.7":`desCBC`,"1.3.14.3.2.26":`sha1`,"1.3.14.3.2.29":`sha1WithRSASignature`,"2.16.840.1.101.3.4.2.1":`sha256`,"2.16.840.1.101.3.4.2.2":`sha384`,"2.16.840.1.101.3.4.2.3":`sha512`,"2.16.840.1.101.3.4.2.4":`sha224`,"2.16.840.1.101.3.4.2.5":`sha512-224`,"2.16.840.1.101.3.4.2.6":`sha512-256`,"1.2.840.113549.2.2":`md2`,"1.2.840.113549.2.5":`md5`,"1.2.840.113549.1.7.1":`data`,"1.2.840.113549.1.7.2":`signedData`,"1.2.840.113549.1.7.3":`envelopedData`,"1.2.840.113549.1.7.4":`signedAndEnvelopedData`,"1.2.840.113549.1.7.5":`digestedData`,"1.2.840.113549.1.7.6":`encryptedData`,"1.2.840.113549.1.9.1":`emailAddress`,"1.2.840.113549.1.9.2":`unstructuredName`,"1.2.840.113549.1.9.3":`contentType`,"1.2.840.113549.1.9.4":`messageDigest`,"1.2.840.113549.1.9.5":`signingTime`,"1.2.840.113549.1.9.6":`counterSignature`,"1.2.840.113549.1.9.7":`challengePassword`,"1.2.840.113549.1.9.8":`unstructuredAddress`,"1.2.840.113549.1.9.14":`extensionRequest`,"1.2.840.113549.1.9.20":`friendlyName`,"1.2.840.113549.1.9.21":`localKeyId`,"1.2.840.113549.1.9.22.1":`x509Certificate`,"1.2.840.113549.1.12.10.1.1":`keyBag`,"1.2.840.113549.1.12.10.1.2":`pkcs8ShroudedKeyBag`,"1.2.840.113549.1.12.10.1.3":`certBag`,"1.2.840.113549.1.12.10.1.4":`crlBag`,"1.2.840.113549.1.12.10.1.5":`secretBag`,"1.2.840.113549.1.12.10.1.6":`safeContentsBag`,"1.2.840.113549.1.5.13":`pkcs5PBES2`,"1.2.840.113549.1.5.12":`pkcs5PBKDF2`,"1.2.840.113549.1.12.1.1":`pbeWithSHAAnd128BitRC4`,"1.2.840.113549.1.12.1.2":`pbeWithSHAAnd40BitRC4`,"1.2.840.113549.1.12.1.3":`pbeWithSHAAnd3-KeyTripleDES-CBC`,"1.2.840.113549.1.12.1.4":`pbeWithSHAAnd2-KeyTripleDES-CBC`,"1.2.840.113549.1.12.1.5":`pbeWithSHAAnd128BitRC2-CBC`,"1.2.840.113549.1.12.1.6":`pbewithSHAAnd40BitRC2-CBC`,"1.2.840.113549.2.7":`hmacWithSHA1`,"1.2.840.113549.2.8":`hmacWithSHA224`,"1.2.840.113549.2.9":`hmacWithSHA256`,"1.2.840.113549.2.10":`hmacWithSHA384`,"1.2.840.113549.2.11":`hmacWithSHA512`,"1.2.840.113549.3.7":`des-EDE3-CBC`,"2.16.840.1.101.3.4.1.2":`aes128-CBC`,"2.16.840.1.101.3.4.1.22":`aes192-CBC`,"2.16.840.1.101.3.4.1.42":`aes256-CBC`,"2.5.4.3":`commonName`,"2.5.4.4":`surname`,"2.5.4.5":`serialNumber`,"2.5.4.6":`countryName`,"2.5.4.7":`localityName`,"2.5.4.8":`stateOrProvinceName`,"2.5.4.9":`streetAddress`,"2.5.4.10":`organizationName`,"2.5.4.11":`organizationalUnitName`,"2.5.4.12":`title`,"2.5.4.13":`description`,"2.5.4.15":`businessCategory`,"2.5.4.17":`postalCode`,"2.5.4.42":`givenName`,"1.3.6.1.4.1.311.60.2.1.2":`jurisdictionOfIncorporationStateOrProvinceName`,"1.3.6.1.4.1.311.60.2.1.3":`jurisdictionOfIncorporationCountryName`,"2.16.840.1.113730.1.1":`nsCertType`,"2.16.840.1.113730.1.13":`nsComment`,"2.5.29.14":`subjectKeyIdentifier`,"2.5.29.15":`keyUsage`,"2.5.29.17":`subjectAltName`,"2.5.29.18":`issuerAltName`,"2.5.29.19":`basicConstraints`,"2.5.29.31":`cRLDistributionPoints`,"2.5.29.32":`certificatePolicies`,"2.5.29.35":`authorityKeyIdentifier`,"2.5.29.37":`extKeyUsage`,"1.3.6.1.4.1.11129.2.4.2":`timestampList`,"1.3.6.1.5.5.7.1.1":`authorityInfoAccess`,"1.3.6.1.5.5.7.3.1":`serverAuth`,"1.3.6.1.5.5.7.3.2":`clientAuth`,"1.3.6.1.5.5.7.3.3":`codeSigning`,"1.3.6.1.5.5.7.3.4":`emailProtection`,"1.3.6.1.5.5.7.3.8":`timeStamping`};function D(e){for(let[t,r]of Object.entries(Ht))if(r===e)return t;throw Error(`OID not found for name: ${e}`)}const p={Boolean:1,Integer:2,BitString:3,OctetString:4,Null:5,OID:6,Utf8String:12,Sequence:48,Set:49,PrintableString:19,IA5String:22,UTCTime:23};var S=class e{static length_(e){if(e<128)return new Uint8Array([e]);{let t=e,r=[];for(;t>0;)r.unshift(t&255),t>>=8;let i=r.length,a=new Uint8Array(1+i);a[0]=128|i;for(let e=0;e<i;e++)a[e+1]=r[e];return a}}static ASN1(t,r){let i=e.length_(r.length),a=new Uint8Array(1+i.length+r.length);return a[0]=t,a.set(i,1),a.set(r,1+i.length),a}static integer(t){let r=0;for(;r<t.length-1&&t[r]===0&&t[r+1]<128;)r++;if(r>0&&(t=t.subarray(r)),t[0]>127){let e=new Uint8Array(t.length+1);e[0]=0,e.set(t,1),t=e}return e.ASN1(p.Integer,t)}static bitString(t){let r=new Uint8Array([0]),i=new Uint8Array(r.length+t.length);return i.set(r),i.set(t,r.length),e.ASN1(p.BitString,i)}static octetString(t){return e.ASN1(p.OctetString,t)}static null(){return e.ASN1(p.Null,/* @__PURE__ */ new Uint8Array)}static objectIdentifier(t){let r=t.split(`.`).map(Number),i=[r[0]*40+r[1]];for(let e=2;e<r.length;e++){let t=r[e],a=[];do a.unshift(t&127),t>>=7;while(t>0);for(let e=0;e<a.length-1;e++)a[e]|=128;i.push(...a)}return e.ASN1(p.OID,new Uint8Array(i))}static utf8String(t){let r=new TextEncoder().encode(t);return e.ASN1(p.Utf8String,r)}static printableString(t){let r=new TextEncoder().encode(t);return e.ASN1(p.PrintableString,r)}static sequence(t){return e.ASN1(p.Sequence,D$3(t))}static set(t){return e.ASN1(p.Set,D$3(t))}static ia5String(t){let r=new TextEncoder().encode(t);return e.ASN1(p.IA5String,r)}static contextSpecific(t,r,i=!1){let a=(i?160:128)|t;return e.ASN1(a,r)}static boolean(t){return e.ASN1(p.Boolean,new Uint8Array([t?255:0]))}};function Ce(e){return`${e.getUTCFullYear().toString().substr(2)}${F(e.getUTCMonth()+1)}${F(e.getUTCDate())}${F(e.getUTCHours())}${F(e.getUTCMinutes())}${F(e.getUTCSeconds())}Z`}function F(e){return e.toString().padStart(2,`0`)}function ft(e,t){let r=new Date(e);return r.setUTCFullYear(r.getUTCFullYear()+t),r}var Et=class extends TransformStream{constructor(){let e=/* @__PURE__ */ new Uint8Array,t=`SCAN_CHUNK_SIZE`,r=0;super({transform(i,a){for(e=D$3([e,i]);e.length>0;)if(t===`SCAN_CHUNK_SIZE`){if(e.length<3)return;let i=0;for(;i<e.length;){let t=e[i];if(!(t>=48&&t<=57||t>=97&&t<=102||t>=65&&t<=70))break;i++}if(i===0)throw Error(`Invalid chunk size format`);if(e.length<i+2)return;if(e[i]!==13||e[i+1]!==10)throw Error(`Invalid chunk size format. Expected CRLF after chunk size`);let s=new TextDecoder().decode(e.slice(0,i)),C=parseInt(s,16);if(e=e.slice(i+2),C===0){t=`SCAN_FINAL_CHUNK`,a.terminate();return}r=C,t=`SCAN_CHUNK_DATA`}else if(t===`SCAN_CHUNK_DATA`){let i=Math.min(r,e.length),s=e.slice(0,i);e=e.slice(i),r-=i,a.enqueue(s),r===0&&(t=`SCAN_CHUNK_TRAILER`)}else if(t===`SCAN_CHUNK_TRAILER`){if(e.length<2)return;if(e[0]!==13||e[1]!==10)throw Error(`Invalid chunk trailer format. Expected CRLF after chunk data`);e=e.slice(2),t=`SCAN_CHUNK_SIZE`}}})}};const Tt=(e,t)=>({...e,websocket:{url:(e,t,r)=>`ws://playground.internal/?${new URLSearchParams({host:t,port:r}).toString()}`,subprotocol:`binary`,decorator:()=>class extends wt{constructor(e,r){super(e,r,{CAroot:t.CAroot,corsProxyUrl:t.corsProxyUrl})}}}});var wt=class{constructor(e,t,{CAroot:r,corsProxyUrl:i,outputType:a=`messages`}={}){this.CONNECTING=0,this.OPEN=1,this.CLOSING=2,this.CLOSED=3,this.readyState=this.CONNECTING,this.binaryType=`blob`,this.bufferedAmount=0,this.extensions=``,this.protocol=`ws`,this.host=``,this.port=0,this.listeners=/* @__PURE__ */ new Map,this.clientUpstream=new TransformStream,this.clientUpstreamWriter=this.clientUpstream.writable.getWriter(),this.clientDownstream=new TransformStream,this.fetchInitiated=!1,this.bufferedBytesFromClient=/* @__PURE__ */ new Uint8Array,this.url=e,this.options=t;let s=new URL(e);this.host=s.searchParams.get(`host`),this.port=parseInt(s.searchParams.get(`port`),10),this.binaryType=`arraybuffer`,this.corsProxyUrl=i,this.CAroot=r,a===`messages`&&this.clientDownstream.readable.pipeTo(new WritableStream({write:e=>{this.emit(`message`,{data:e})},abort:()=>{this.emit(`error`,/* @__PURE__ */ Error(`ECONNREFUSED`)),this.close()},close:()=>{this.close()}})).catch(()=>{}),this.readyState=this.OPEN,this.emit(`open`)}on(e,t){this.addEventListener(e,t)}once(e,t){let r=i=>{t(i),this.removeEventListener(e,r)};this.addEventListener(e,r)}addEventListener(e,t){this.listeners.has(e)||this.listeners.set(e,/* @__PURE__ */ new Set),this.listeners.get(e).add(t)}removeListener(e,t){this.removeEventListener(e,t)}removeEventListener(e,t){let r=this.listeners.get(e);r&&r.delete(t)}emit(e,t={}){e===`message`?this.onmessage(t):e===`close`?this.onclose(t):e===`error`?this.onerror(t):e===`open`&&this.onopen(t);let r=this.listeners.get(e);if(r)for(let e of r)e(t)}onclose(e){}onerror(e){}onmessage(e){}onopen(e){}send(e){if(this.readyState!==this.CLOSING&&this.readyState!==this.CLOSED&&(this.clientUpstreamWriter.write(new Uint8Array(e)),!this.fetchInitiated))switch(this.bufferedBytesFromClient=D$3([this.bufferedBytesFromClient,new Uint8Array(e)]),yt(this.port,this.bufferedBytesFromClient)){case!1:return;case`other`:this.emit(`error`,/* @__PURE__ */ Error(`Unsupported protocol`)),this.close();break;case`tls`:this.fetchOverTLS(),this.fetchInitiated=!0;break;case`http`:this.fetchOverHTTP(),this.fetchInitiated=!0}}async fetchOverTLS(){if(!this.CAroot)throw Error(`TLS protocol is only supported when the TCPOverFetchWebsocket is instantiated with a CAroot`);let e=await At({subject:{commonName:this.host,organizationName:this.host,countryName:`US`},issuer:this.CAroot.tbsDescription.subject},this.CAroot.keyPair),t=new ut;this.clientUpstream.readable.pipeTo(t.clientEnd.upstream.writable).catch(()=>{}),t.clientEnd.downstream.readable.pipeTo(this.clientDownstream.writable).catch(()=>{}),await t.TLSHandshake(e.keyPair.privateKey,[e.certificate,this.CAroot.certificate]);let{request:r,expectsContinue:i}=await g.parseHttpRequest(t.serverEnd.upstream.readable,this.host,`https`);if(i){let e=t.serverEnd.downstream.writable.getWriter();await e.write(new TextEncoder().encode(`HTTP/1.1 100 Continue\r
+\r
+`)),e.releaseLock()}try{await g.fetchRawResponseBytes(r,this.corsProxyUrl).pipeTo(t.serverEnd.downstream.writable)}catch{}}async fetchOverHTTP(){let{request:e,expectsContinue:t}=await g.parseHttpRequest(this.clientUpstream.readable,this.host,`http`);if(t){let e=this.clientDownstream.writable.getWriter();await e.write(new TextEncoder().encode(`HTTP/1.1 100 Continue\r
+\r
+`)),e.releaseLock()}try{await g.fetchRawResponseBytes(e,this.corsProxyUrl).pipeTo(this.clientDownstream.writable)}catch{}}close(){this.emit(`message`,{data:/* @__PURE__ */ new Uint8Array}),this.readyState=this.CLOSING,this.emit(`close`),this.readyState=this.CLOSED}};const pt=[`GET`,`POST`,`HEAD`,`PATCH`,`OPTIONS`,`DELETE`,`PUT`,`TRACE`];function yt(e,t){if(t.length<8)return!1;if(e===443&&t[0]===d.Handshake&&t[1]===3&&t[2]>=1&&t[2]<=3)return`tls`;let r=new TextDecoder(`latin1`,{fatal:!0}).decode(t);return pt.some(e=>r.startsWith(e+` `))?`http`:`other`}var g=class e{static fetchRawResponseBytes(t,r){return new ReadableStream({async start(i){var a;let s;try{s=await F$1(t,void 0,r)}catch(e){i.enqueue(new TextEncoder().encode(`HTTP/1.1 400 Bad Request\r
+Content-Length: 0\r
+\r
+`)),i.error(e);return}i.enqueue(e.headersAsBytes(s));let C=s.body?.getReader();if(!C){i.close();return}let L=new TextEncoder;for(;;){let{done:e,value:t}=await C.read();if(t&&(i.enqueue(L.encode(`${t.length.toString(16)}\r
+`)),i.enqueue(t),i.enqueue(L.encode(`\r
+`))),e){i.enqueue(L.encode(`0\r
+\r
+`)),i.close();return}}}})}static headersAsBytes(e){let t=`HTTP/1.1 ${e.status} ${e.statusText}`,r={};e.headers.forEach((e,t)=>{r[t.toLowerCase()]=e}),delete r[`content-length`],delete r[`content-encoding`],r[`transfer-encoding`]=`chunked`;let i=[];for(let[e,t]of Object.entries(r))i.push(`${e}: ${t}`);let a=[t,...i].join(`\r
+`)+`\r
+\r
+`;return new TextEncoder().encode(a)}static async parseHttpRequest(t,r,i){let a=/* @__PURE__ */ new Uint8Array,s=!1,C=-1,L=t.getReader();for(;C===-1;){let{done:e,value:t}=await L.read();if(e){s=!0;break}a=D$3([a,t]),C=mt(a,new Uint8Array([13,10,13,10]))}L.releaseLock();let $=a.slice(0,C),ue=e.parseRequestHeaders($),de=e.expectsContinue(ue.headers),fe=ue.headers.get(`Transfer-Encoding`)===null?`content-length`:`chunked`,pe=ue.headers.get(`Content-Length`)===null?void 0:parseInt(ue.headers.get(`Content-Length`),10),Oe=a.slice(C+4),Ae;if(ue.method!==`GET`&&ue.method!==`HEAD`){let e=t.getReader(),r=Oe.length,i=Oe.slice(-6),a=new TextEncoder().encode(`0\r
+\r
+`);Ae=new ReadableStream({async start(e){Oe.length>0&&e.enqueue(Oe),(s||fe===`content-length`&&pe!==void 0&&r>=pe)&&e.close()},async pull(t){let{done:s,value:C}=await e.read();r+=C?.length||0,C&&(t.enqueue(C),i=D$3([i,C||/* @__PURE__ */ new Uint8Array]).slice(-5)),(s||fe===`content-length`&&pe!==void 0&&r>=pe||fe===`chunked`&&i.every((e,t)=>e===a[t]))&&t.close()}}),fe===`chunked`&&(Ae=Ae.pipeThrough(new Et))}let je=ue.headers.get(`Host`)??r,Ne=new URL(ue.path,i+`://`+je),ze=e.normalizeRequestHeadersForFetch(ue.headers);return{request:new Request(Ne.toString(),{method:ue.method,headers:ze,body:Ae,duplex:Ae?`half`:void 0}),expectsContinue:de}}static parseRequestHeaders(e){let t=new TextDecoder().decode(e),[r,i]=t.split(`
+`)[0].split(` `),a=new Headers;for(let e of t.split(`\r
+`).slice(1)){if(e===``)break;let t=e.indexOf(`:`);if(t===-1)continue;let r=e.slice(0,t).trim(),i=e.slice(t+1).trimStart();r!==``&&a.set(r,i)}return{method:r,path:i,headers:a}}static expectsContinue(e){var t;return e.get(`Expect`)?.toLowerCase()===`100-continue`}static normalizeRequestHeadersForFetch(e){let t=new Headers(e);for(let e of[`Connection`,`Content-Length`,`Expect`,`Host`,`Keep-Alive`,`Proxy-Authenticate`,`Proxy-Authorization`,`TE`,`Trailer`,`Transfer-Encoding`,`Upgrade`,`User-Agent`])t.delete(e);return t}};function mt(e,t){let r=e.length,i=t.length,a=r-i;for(let r=0;r<=a;r++){let a=!0;for(let s=0;s<i;s++)if(e[r+s]!==t[s]){a=!1;break}if(a)return r}return-1}async function Lt(e=LatestSupportedPHPVersion){switch(e){case`8.5`:return(await Promise.resolve().then(()=>vacio_exports)).getIntlExtensionPath();case`8.4`:return(await Promise.resolve().then(()=>vacio_exports)).getIntlExtensionPath();case`8.3`:return(await import(`./web-8-3-BvpXMRMz.js`)).getIntlExtensionPath();case`8.2`:return(await Promise.resolve().then(()=>vacio_exports)).getIntlExtensionPath();case`8.1`:return(await Promise.resolve().then(()=>vacio_exports)).getIntlExtensionPath();case`8.0`:return(await Promise.resolve().then(()=>vacio_exports)).getIntlExtensionPath();case`7.4`:return(await Promise.resolve().then(()=>vacio_exports)).getIntlExtensionPath()}throw Error(`Unsupported PHP version ${e}`)}async function gt(e,t,r,i=[]){return i.length?withResolvedPHPExtensions(r,await Promise.all(i.map(r=>It(e,t,r)))):r}async function It(e,t,r){if(isLegacyPHPVersion(e))throw Error(`Extensions are not available for legacy PHP ${e}.`);if(isPHPNextVersion(e))throw Error(`Extensions are not available for PHP next.`);if(typeof r==`object`&&`source`in r){if(t===`asyncify`)throw Error(`External PHP extensions require JSPI. Asyncify is only supported for PHP.wasm bundled extensions.`);return await resolvePHPExtension({...r,phpVersion:e})}let i=typeof r==`string`?r:r.name;if(i!==`intl`)throw Error(`Unknown bundled PHP web extension: ${String(i)}.`);let a=R(fetch),s=await Lt(e),C=(await Promise.resolve().then(()=>vacio_exports)).default,[L,$]=await Promise.all([s,C].map(async e=>{let t=await a(e);if(!t.ok)throw Error(`Failed to fetch bundled PHP web extension asset: ${t.url||e} (${t.status} ${t.statusText}).`);return await t.arrayBuffer()}));return await resolvePHPExtension({source:{format:`so`,name:`intl`,bytes:new Uint8Array(L)},phpVersion:e,env:{ICU_DATA:`/internal/shared`},extraFiles:{files:{"/internal/shared/icudt74l.dat":new Uint8Array($)}}})}const Kt=()=>({websocket:{decorator:e=>class extends e{constructor(){try{super()}catch{}}send(){return null}}}});async function zt(e,t={}){var r;`setImmediate`in globalThis||(globalThis.setImmediate=e=>setTimeout(e,0));let i=await jspi()?`jspi`:`asyncify`,a={...Kt(),...t.emscriptenOptions||{},phpWasmAsyncMode:i};t.tcpOverFetch&&(a=Tt(a,t.tcpOverFetch));let s=isLegacyPHPVersion(e),C=[...t.extensions??[]];if(t.withIntl&&!Dt(C,`intl`)&&C.push(`intl`),s){let e=await a,t=e.preRun||[];a={...e,preRun:[...t,createLegacyPhpIniPreRunStep()]}}if(s&&C.length)throw Error(`Extensions are not available for legacy PHP ${e}.`);s||(a=gt(e,i,await a,C));let[L,$]=await Promise.all([nt(e,i),a]);return(r=t.onPhpLoaderModuleLoaded)==null||r.call(t,L),await loadPHPRuntime(L,$)}function Dt(e,t){return e.some(e=>typeof e==`string`?e===t:!(`source`in e)&&e.name===t)}var esquema_sqlite_default=`-- ============================================================================
+-- MintakaRQ — esquema para SQLite (solo para la DEMO EN VIVO: la API PHP corriendo en el navegador con php-wasm).
+--
+-- Es el estado final de las migraciones de MySQL (backend/src/main/resources/db/migration, V1 a V13) más las tablas que
+-- la API crea al vuelo (presencia, usuario_fotos, rq_solicitud, soporte_evidencias, soporte_avisos), escrito en SQLite:
+--   · DATETIME(6) se guarda como texto 'AAAA-MM-DD HH:MM:SS.ffffff' (UTC), BOOLEAN como 0/1 y JSON como texto.
+--   · ON UPDATE CURRENT_TIMESTAMP(6) de MySQL se reproduce con un trigger por tabla (al final).
+--   · COLLATE NOCASE donde MySQL compara sin distinguir mayúsculas (correos, nombres de catálogo, códigos).
+-- Si se agrega una migración a MySQL, hay que reflejarla aquí.
+-- ============================================================================
+
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE roles (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nombre         TEXT NOT NULL,
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE usuarios (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    correo               TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nombre               TEXT NOT NULL,
+    activo               INTEGER NOT NULL DEFAULT 1,
+    azure_oid            TEXT NULL UNIQUE,
+    ultimo_acceso        TEXT NULL,
+    fondo                TEXT NULL,
+    password_hash        TEXT NULL,
+    password_cambiada_en TEXT NULL,
+    creado_en            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE usuario_roles (
+    usuario_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    rol_id     INTEGER NOT NULL REFERENCES roles (id),
+    PRIMARY KEY (usuario_id, rol_id)
+);
+
+CREATE TABLE clientes (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    activo         INTEGER NOT NULL DEFAULT 1,
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE herramientas (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    activo         INTEGER NOT NULL DEFAULT 1,
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE estados (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nombre         TEXT NOT NULL,
+    orden          INTEGER NOT NULL,
+    color          TEXT NOT NULL DEFAULT '#9A9DA3',
+    es_inicial     INTEGER NOT NULL DEFAULT 0,
+    es_final       INTEGER NOT NULL DEFAULT 0,
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE transiciones_permitidas (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    estado_origen_id  INTEGER NOT NULL REFERENCES estados (id),
+    estado_destino_id INTEGER NOT NULL REFERENCES estados (id),
+    rol_id            INTEGER NOT NULL REFERENCES roles (id),
+    UNIQUE (estado_origen_id, estado_destino_id, rol_id),
+    CHECK (estado_origen_id <> estado_destino_id)
+);
+
+CREATE TABLE contadores (
+    nombre TEXT NOT NULL PRIMARY KEY,
+    valor  INTEGER NOT NULL
+);
+
+CREATE TABLE requerimientos (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    titulo           TEXT NOT NULL,
+    cliente_id       INTEGER NULL REFERENCES clientes (id),
+    fecha_inicio     TEXT NULL,
+    fecha_fin        TEXT NULL,
+    estado_actual_id INTEGER NOT NULL REFERENCES estados (id),
+    creado_por       INTEGER NOT NULL REFERENCES usuarios (id),
+    version          INTEGER NOT NULL DEFAULT 0,
+    eliminado_en     TEXT NULL,
+    portada_url      TEXT NULL,
+    portada_color    TEXT NULL,
+    terminado_en     TEXT NULL,
+    creado_en        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    CHECK (fecha_fin IS NULL OR fecha_inicio IS NULL OR fecha_fin >= fecha_inicio)
+);
+CREATE INDEX ix_rq_estado ON requerimientos (estado_actual_id, eliminado_en);
+CREATE INDEX ix_rq_cliente ON requerimientos (cliente_id);
+CREATE INDEX ix_rq_fecha_inicio ON requerimientos (fecha_inicio);
+CREATE INDEX ix_rq_actualizado ON requerimientos (actualizado_en);
+
+CREATE TABLE rq_contenidos (
+    rq_id           INTEGER NOT NULL PRIMARY KEY REFERENCES requerimientos (id) ON DELETE CASCADE,
+    contenido       TEXT NULL,
+    version         INTEGER NOT NULL DEFAULT 0,
+    actualizado_por INTEGER NULL REFERENCES usuarios (id),
+    resumen_texto   TEXT NULL,
+    creado_en       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE rq_responsables (
+    rq_id      INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios (id),
+    rol_en_rq  TEXT NOT NULL DEFAULT 'RESPONSABLE',
+    creado_en  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    PRIMARY KEY (rq_id, usuario_id)
+);
+CREATE INDEX ix_resp_usuario ON rq_responsables (usuario_id);
+
+CREATE TABLE rq_herramientas (
+    rq_id          INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    herramienta_id INTEGER NOT NULL REFERENCES herramientas (id),
+    PRIMARY KEY (rq_id, herramienta_id)
+);
+
+CREATE TABLE rq_historial_estados (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id              INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    estado_anterior_id INTEGER NULL REFERENCES estados (id),
+    estado_nuevo_id    INTEGER NOT NULL REFERENCES estados (id),
+    usuario_id         INTEGER NOT NULL REFERENCES usuarios (id),
+    comentario         TEXT NULL,
+    creado_en          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_hist_estado_rq ON rq_historial_estados (rq_id, creado_en);
+
+CREATE TABLE rq_historial_cambios (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id          INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    campo          TEXT NOT NULL,
+    valor_anterior TEXT NULL,
+    valor_nuevo    TEXT NULL,
+    usuario_id     INTEGER NOT NULL REFERENCES usuarios (id),
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_hist_cambio_rq ON rq_historial_cambios (rq_id, creado_en);
+
+CREATE TABLE adjuntos_rq (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id                INTEGER NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    nombre_archivo       TEXT NOT NULL,
+    clave_almacenamiento TEXT NOT NULL UNIQUE,
+    tipo_mime            TEXT NOT NULL,
+    tamano_bytes         INTEGER NOT NULL,
+    tipo                 TEXT NOT NULL DEFAULT 'ADJUNTO' CHECK (tipo IN ('ADJUNTO', 'IMAGEN_EDITOR')),
+    subido_por           INTEGER NOT NULL REFERENCES usuarios (id),
+    eliminado_en         TEXT NULL,
+    creado_en            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_adjunto_rq ON adjuntos_rq (rq_id, eliminado_en);
+
+CREATE TABLE rq_comentarios (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id        INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    usuario_id   INTEGER NOT NULL REFERENCES usuarios (id),
+    texto        TEXT NOT NULL,
+    eliminado_en TEXT NULL,
+    creado_en    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_coment_rq ON rq_comentarios (rq_id, creado_en);
+
+CREATE TABLE rq_checklist (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id          INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    texto          TEXT NOT NULL,
+    hecho          INTEGER NOT NULL DEFAULT 0,
+    orden          INTEGER NOT NULL DEFAULT 0,
+    completado_por INTEGER NULL REFERENCES usuarios (id),
+    responsable_id INTEGER NULL REFERENCES usuarios (id) ON DELETE SET NULL,
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_check_rq ON rq_checklist (rq_id, orden);
+CREATE INDEX ix_check_responsable ON rq_checklist (responsable_id);
+
+CREATE TABLE notificaciones (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    rq_id      INTEGER NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    tipo       TEXT NOT NULL,
+    mensaje    TEXT NOT NULL,
+    actor_id   INTEGER NULL REFERENCES usuarios (id) ON DELETE SET NULL,
+    leida      INTEGER NOT NULL DEFAULT 0,
+    creado_en  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_notif_usuario ON notificaciones (usuario_id, leida, creado_en);
+
+CREATE TABLE paginas (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id           INTEGER NULL REFERENCES requerimientos (id),
+    ambito          TEXT NOT NULL CHECK (ambito IN ('RQ', 'PRIVADA', 'COMPARTIDA')),
+    titulo          TEXT NOT NULL,
+    icono           TEXT NULL,
+    contenido       TEXT NULL,
+    resumen_texto   TEXT NULL,
+    propietario_id  INTEGER NOT NULL REFERENCES usuarios (id),
+    actualizado_por INTEGER NULL REFERENCES usuarios (id),
+    version         INTEGER NOT NULL DEFAULT 0,
+    eliminado_en    TEXT NULL,
+    creado_en       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    CHECK ((ambito = 'RQ' AND rq_id IS NOT NULL) OR (ambito <> 'RQ' AND rq_id IS NULL))
+);
+CREATE INDEX ix_pag_rq ON paginas (rq_id, eliminado_en);
+CREATE INDEX ix_pag_ambito ON paginas (ambito, propietario_id, eliminado_en);
+
+CREATE TABLE actividad (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id     INTEGER NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    tipo      TEXT NOT NULL,
+    mensaje   TEXT NOT NULL,
+    actor_id  INTEGER NULL REFERENCES usuarios (id) ON DELETE SET NULL,
+    creado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_actividad_fecha ON actividad (creado_en);
+
+CREATE TABLE solicitudes_eliminacion (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id            INTEGER NOT NULL REFERENCES requerimientos (id),
+    solicitante_id   INTEGER NOT NULL REFERENCES usuarios (id),
+    motivo           TEXT NOT NULL,
+    estado           TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE', 'APROBADA', 'RECHAZADA')),
+    resuelto_por     INTEGER NULL REFERENCES usuarios (id),
+    resuelto_en      TEXT NULL,
+    comentario_admin TEXT NULL,
+    creado_en        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_solic_estado ON solicitudes_eliminacion (estado, creado_en);
+CREATE INDEX ix_solic_rq ON solicitudes_eliminacion (rq_id);
+
+CREATE TABLE rq_fases (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    rq_id          INTEGER NOT NULL REFERENCES requerimientos (id) ON DELETE CASCADE,
+    numero         INTEGER NOT NULL,
+    titulo         TEXT NOT NULL,
+    herramienta_id INTEGER NULL REFERENCES herramientas (id) ON DELETE SET NULL,
+    responsable_id INTEGER NULL REFERENCES usuarios (id) ON DELETE SET NULL,
+    fecha_inicio   TEXT NULL,
+    fecha_fin      TEXT NULL,
+    estado         TEXT NOT NULL DEFAULT 'PENDIENTE',
+    creado_por     INTEGER NOT NULL REFERENCES usuarios (id),
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    terminado_en   TEXT NULL,
+    UNIQUE (rq_id, numero)
+);
+CREATE INDEX ix_fase_responsable ON rq_fases (responsable_id, estado);
+CREATE INDEX ix_fase_estado ON rq_fases (estado);
+
+CREATE TABLE soportes (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id     INTEGER NOT NULL REFERENCES usuarios (id),
+    titulo         TEXT NOT NULL,
+    cliente_id     INTEGER NULL REFERENCES clientes (id) ON DELETE SET NULL,
+    herramienta_id INTEGER NULL REFERENCES herramientas (id) ON DELETE SET NULL,
+    nota           TEXT NULL,
+    inicio         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    cierre         TEXT NULL,
+    minutos        INTEGER NULL,
+    creado_en      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+CREATE INDEX ix_soporte_usuario ON soportes (usuario_id, inicio);
+CREATE INDEX ix_soporte_inicio ON soportes (inicio);
+
+-- Tablas que la API PHP crea al vuelo con CREATE TABLE IF NOT EXISTS
+CREATE TABLE usuario_fotos (
+    usuario_id     INTEGER NOT NULL PRIMARY KEY REFERENCES usuarios (id) ON DELETE CASCADE,
+    url            TEXT NOT NULL,
+    actualizado_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE presencia (
+    usuario_id  INTEGER NOT NULL PRIMARY KEY,
+    nombre      TEXT NOT NULL,
+    vista       TEXT NOT NULL,
+    x           REAL NULL,
+    y           REAL NULL,
+    arrastrando TEXT NULL,
+    actualizado TEXT NOT NULL
+);
+CREATE INDEX ix_presencia_actualizado ON presencia (actualizado);
+
+CREATE TABLE rq_solicitud (
+    rq_id              INTEGER NOT NULL PRIMARY KEY REFERENCES requerimientos (id) ON DELETE CASCADE,
+    direccion          TEXT NULL,
+    solicitante_correo TEXT NULL
+);
+
+CREATE TABLE soporte_evidencias (
+    soporte_id INTEGER NOT NULL PRIMARY KEY REFERENCES soportes (id) ON DELETE CASCADE,
+    url        TEXT NOT NULL,
+    subido_en  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+);
+
+CREATE TABLE soporte_avisos (
+    soporte_id INTEGER NOT NULL REFERENCES soportes (id) ON DELETE CASCADE,
+    nivel      TEXT NOT NULL,
+    creado_en  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    PRIMARY KEY (soporte_id, nivel)
+);
+
+-- ON UPDATE CURRENT_TIMESTAMP(6): si la sentencia no fijó actualizado_en, se pone la hora actual.
+CREATE TRIGGER tr_roles_act AFTER UPDATE ON roles FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE roles SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_usuarios_act AFTER UPDATE ON usuarios FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE usuarios SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_clientes_act AFTER UPDATE ON clientes FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE clientes SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_herramientas_act AFTER UPDATE ON herramientas FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE herramientas SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_estados_act AFTER UPDATE ON estados FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE estados SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_requerimientos_act AFTER UPDATE ON requerimientos FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE requerimientos SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_rq_contenidos_act AFTER UPDATE ON rq_contenidos FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE rq_contenidos SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_rq_checklist_act AFTER UPDATE ON rq_checklist FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE rq_checklist SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_paginas_act AFTER UPDATE ON paginas FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE paginas SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER tr_rq_fases_act AFTER UPDATE ON rq_fases FOR EACH ROW WHEN NEW.actualizado_en IS OLD.actualizado_en
+BEGIN UPDATE rq_fases SET actualizado_en = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE rowid = NEW.rowid; END;
+
+-- ============================================================================
+-- Datos base (resultado final de V2, V3, V4, V8 y V10)
+-- ============================================================================
+INSERT INTO roles (id, codigo, nombre) VALUES
+    (1, 'ADMIN', 'Administrador'),
+    (2, 'ANALISTA', 'Analista'),
+    (3, 'DESARROLLADOR', 'Desarrollador'),
+    (4, 'QA', 'QA'),
+    (5, 'COORDINADOR', 'Coordinador de desarrollo'),
+    (6, 'COMERCIAL', 'Comercial');
+
+INSERT INTO estados (id, codigo, nombre, orden, color, es_inicial, es_final) VALUES
+    (1, 'PENDIENTE',     'Pendiente',     1, '#D97706', 1, 0),
+    (2, 'CALIDAD',       'En Calidad',    4, '#2563EB', 0, 0),
+    (3, 'TERMINADO',     'Terminado',     5, '#16A34A', 0, 1),
+    (4, 'ASIGNADO',      'Asignado',      2, '#8B5CF6', 0, 0),
+    (5, 'EN_DESARROLLO', 'En desarrollo', 3, '#0D9488', 0, 0);
+
+-- Matriz de V10: asignar/devolver (admin, coordinador); trabajar (+ desarrollador); confirmar, rechazar y reabrir (admin, coordinador)
+INSERT INTO transiciones_permitidas (estado_origen_id, estado_destino_id, rol_id)
+SELECT o.id, d.id, r.id FROM estados o, estados d, roles r
+WHERE r.codigo IN ('ADMIN', 'COORDINADOR')
+  AND ((o.codigo = 'PENDIENTE' AND d.codigo = 'ASIGNADO') OR (o.codigo = 'ASIGNADO' AND d.codigo = 'PENDIENTE'));
+INSERT INTO transiciones_permitidas (estado_origen_id, estado_destino_id, rol_id)
+SELECT o.id, d.id, r.id FROM estados o, estados d, roles r
+WHERE r.codigo IN ('ADMIN', 'COORDINADOR', 'DESARROLLADOR')
+  AND ((o.codigo = 'ASIGNADO' AND d.codigo = 'EN_DESARROLLO')
+    OR (o.codigo = 'EN_DESARROLLO' AND d.codigo = 'ASIGNADO')
+    OR (o.codigo = 'EN_DESARROLLO' AND d.codigo = 'CALIDAD'));
+INSERT INTO transiciones_permitidas (estado_origen_id, estado_destino_id, rol_id)
+SELECT o.id, d.id, r.id FROM estados o, estados d, roles r
+WHERE r.codigo IN ('ADMIN', 'COORDINADOR')
+  AND ((o.codigo = 'CALIDAD' AND d.codigo = 'TERMINADO')
+    OR (o.codigo = 'CALIDAD' AND d.codigo = 'EN_DESARROLLO')
+    OR (o.codigo = 'TERMINADO' AND d.codigo = 'EN_DESARROLLO'));
+
+INSERT INTO herramientas (nombre) VALUES ('App Web'), ('App Móvil');
+
+INSERT INTO contadores (nombre, valor) VALUES ('RQ', 0);
+`;const ORDEN=[`PENDIENTE`,`ASIGNADO`,`EN_DESARROLLO`,`CALIDAD`,`TERMINADO`];function dia(e){let t=/* @__PURE__ */ new Date;return t.setDate(t.getDate()+e),`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,`0`)}-${String(t.getDate()).padStart(2,`0`)}`}const doc=(...e)=>({type:`doc`,content:e}),titulo=e=>({type:`heading`,attrs:{level:2},content:[{type:`text`,text:e}]}),parrafo=e=>({type:`paragraph`,content:[{type:`text`,text:e}]}),lista=(...e)=>({type:`bulletList`,content:e.map(e=>({type:`listItem`,content:[parrafo(e)]}))});async function sembrar(e){let t=new TextEncoder,r=new TextDecoder,i={};async function a(a,s,C,L){let $={accept:`application/json`};a&&($.authorization=`Bearer `+i[a]);let ue;L!==void 0&&($[`content-type`]=`application/json`,ue=t.encode(JSON.stringify(L)));let de=C.indexOf(`?`),fe=await e({url:`/api/index.php?_r=`+encodeURIComponent(de<0?C:C.slice(0,de))+(de<0?``:`&`+C.slice(de+1)),method:s,headers:$,body:ue}),pe=r.decode(fe.body);if(fe.status>=400)throw Error(`${s} ${C} → ${fe.status} ${pe}`);return pe?JSON.parse(pe):null}async function s(e,t){try{await t()}catch(t){console.warn(`[demo] no se pudo sembrar:`,e,t)}}let C=async(e,t)=>{i[e]=(await a(null,`POST`,`/api/auth/dev-login`,{correo:t})).token};await C(`admin`,`admin@dev.local`);let L={};for(let e of await a(`admin`,`GET`,`/api/usuarios`))L[e.correo.split(`@`)[0]]=e.id;for(let[e,t,r]of[[`coord`,`Carmen Coordinadora`,`COORDINADOR`],[`comercial`,`Raúl Comercial`,`COMERCIAL`],[`mateo`,`Mateo Mendoza`,`DESARROLLADOR`],[`lucia`,`Lucía Paredes`,`DESARROLLADOR`]])L[e]=(await a(`admin`,`POST`,`/api/usuarios`,{correo:`${e}@dev.local`,nombre:t,roles:[r]})).id;for(let e of[`coord`,`analista`,`comercial`,`dev`,`mateo`,`lucia`,`qa`])await C(e,`${e}@dev.local`);let $=[];for(let e of[`Distribuidora Andina`,`Farmacias del Pacífico`,`Supermercados La Costa`,`Ferretería El Tornillo`])$.push((await a(`analista`,`POST`,`/api/clientes`,{nombre:e})).id);let ue=await a(`admin`,`GET`,`/api/herramientas`),de=ue.find(e=>e.nombre===`App Web`).id,fe=ue.find(e=>e.nombre===`App Móvil`).id,pe=Object.fromEntries((await a(`admin`,`GET`,`/api/flujo`)).estados.map(e=>[e.codigo,e.id])),Oe=[{t:`Reporte de ventas por zona en el panel`,por:`analista`,cli:0,h:[de],hasta:`TERMINADO`,resp:[`dev`],ini:-24,fin:-10},{t:`Panel de indicadores para gerencia`,por:`analista`,cli:1,h:[de],hasta:`TERMINADO`,resp:[`mateo`],ini:-18,fin:-6},{t:`Avisar al supervisor cuando un local no fue visitado`,por:`analista`,cli:2,h:[fe,de],hasta:`CALIDAD`,resp:[`lucia`],ini:-9,fin:1},{t:`Subir las fotos más rápido con conexión lenta`,por:`comercial`,cli:0,h:[fe],hasta:`CALIDAD`,resp:[`dev`],ini:-7,fin:2},{t:`Modo sin conexión para el registro de pedidos`,por:`analista`,cli:2,h:[fe,de],hasta:`EN_DESARROLLO`,resp:[`dev`,`mateo`],ini:-5,fin:9},{t:`Exportar el inventario a Excel`,por:`analista`,cli:3,h:[de],hasta:`EN_DESARROLLO`,resp:[`mateo`],ini:-10,fin:-1},{t:`Corregir el cálculo de descuentos por volumen`,por:`comercial`,cli:1,h:[de],hasta:`EN_DESARROLLO`,resp:[`lucia`],ini:-3,fin:2},{t:`Cambiar el logo y los colores de la app`,por:`comercial`,cli:1,h:[fe],hasta:`ASIGNADO`,resp:[`mateo`],ini:1,fin:4},{t:`Validar el RUC al crear clientes`,por:`analista`,cli:3,h:[de],hasta:`ASIGNADO`,resp:[`lucia`],ini:2,fin:6},{t:`Filtro por fecha en el historial de visitas`,por:`analista`,cli:0,h:[de],hasta:`PENDIENTE`},{t:`Firma del cliente al entregar el pedido`,por:`comercial`,cli:2,h:[fe],hasta:`PENDIENTE`},{t:`Recordatorio por correo de cobros vencidos`,por:`analista`,cli:3,h:[de],hasta:`PENDIENTE`}],Ae=[];for(let e of Oe)await s(e.t,async()=>{let t=(await a(e.por,`POST`,`/api/rqs`,{titulo:e.t,clienteId:$[e.cli],herramientaIds:e.h})).rq.id;if(Ae.push(t),!e.resp)return;let r=await a(`coord`,`PUT`,`/api/rqs/${t}/responsables`,{usuarioIds:e.resp.map(e=>L[e]),fechaInicio:dia(e.ini),fechaFin:dia(e.fin)}),i=(r.rq??r).estado.codigo;for(;ORDEN.indexOf(i)<ORDEN.indexOf(e.hasta);){let r=ORDEN[ORDEN.indexOf(i)+1];await a(r===`EN_DESARROLLO`||r===`CALIDAD`?e.resp[0]:`coord`,`POST`,`/api/rqs/${t}/transicion`,{estadoDestinoId:pe[r]}),i=r}});let[je,,Ne,ze,Be,Ve,,,,Ue]=Ae,Ge=(e,t,r)=>s(`especificación `+e,async()=>{if(!e)return;let i=(await a(t,`GET`,`/api/rqs/${e}`)).contenidoVersion;await a(t,`PUT`,`/api/rqs/${e}/contenido`,{contenido:r,version:i??0})});await Ge(Be,`dev`,doc(titulo(`Qué se pide`),parrafo(`Los vendedores pierden pedidos cuando entran a zonas sin señal. La app debe guardar el pedido en el teléfono y enviarlo sola cuando vuelva la conexión.`),titulo(`Criterios de aceptación`),lista(`El pedido se guarda aunque no haya internet.`,`Se envía solo al recuperar la señal, sin duplicarse.`,`El panel web muestra cuántos pedidos faltan por sincronizar.`))),await Ge(je,`dev`,doc(titulo(`Resumen`),parrafo(`Gráfico de ventas por zona y por semana en el panel web, con filtro por vendedor y exportación a CSV.`))),await s(`fases`,async()=>{if(!Be)return;let e=await a(`dev`,`POST`,`/api/rqs/${Be}/fases`,{titulo:`App móvil: guardar pedidos sin señal`,herramientaId:fe}),t=await a(`dev`,`POST`,`/api/rqs/${Be}/fases`,{titulo:`Panel web: pedidos pendientes de sincronizar`,herramientaId:de});await a(`coord`,`PUT`,`/api/rqs/${Be}/fases/${e.id}/asignacion`,{responsableId:L.dev,fechaInicio:dia(-5),fechaFin:dia(4)}),await a(`coord`,`PUT`,`/api/rqs/${Be}/fases/${t.id}/asignacion`,{responsableId:L.mateo,fechaInicio:dia(2),fechaFin:dia(9)}),await a(`dev`,`POST`,`/api/rqs/${Be}/fases/${e.id}/estado`,{estado:`EN_DESARROLLO`})}),await s(`checklist`,async()=>{if(Be)for(let[e,t,r]of[[`Guardar los pedidos en SQLite dentro del teléfono`,`dev`,!0],[`Cola de envío con reintentos`,`dev`,!1],[`Evitar pedidos duplicados al reenviar`,`dev`,!1],[`Contador de pendientes en el panel`,`mateo`,!1]]){let i=await a(`dev`,`POST`,`/api/rqs/${Be}/checklist`,{texto:e,responsableId:L[t]});r&&await a(`dev`,`PUT`,`/api/checklist/${i.id}`,{hecho:!0})}});let qe=(e,t,r)=>s(`comentario`,async()=>{e&&await a(t,`POST`,`/api/rqs/${e}/comentarios`,{texto:r})});await qe(Ne,`qa`,`Probado en Android 13 y 14: el aviso llega bien. Falta revisarlo en iPhone.`),await qe(ze,`qa`,`Con 3G ahora tarda unos 4 segundos por foto; antes eran 20.`),await qe(Ve,`coord`,`Mateo, ya pasó la fecha. ¿Qué falta para terminarlo?`),await qe(Ve,`mateo`,`Con 20 000 filas tardaba demasiado; lo estoy cambiando para que se descargue por partes. Mañana queda.`),await qe(Ue,`comercial`,`El cliente lo necesita para la auditoría de fin de mes.`),await qe(Be,`mateo`,`Empiezo la parte del panel cuando Diego deje lista la cola de envío.`),await s(`soportes`,async()=>{await a(`mateo`,`POST`,`/api/soportes`,{titulo:`Ayuda para importar clientes desde Excel`,clienteId:$[3],herramientaId:de,terminado:!0,minutos:45}),await a(`lucia`,`POST`,`/api/soportes`,{titulo:`Recuperar el acceso de un supervisor`,clienteId:$[1],herramientaId:de,terminado:!0,minutos:25}),await a(`dev`,`POST`,`/api/soportes`,{titulo:`Un vendedor no ve su ruta del día`,clienteId:$[0],herramientaId:fe,terminado:!0,minutos:20}),await a(`dev`,`POST`,`/api/soportes`,{titulo:`La app de un vendedor no sincroniza`,clienteId:$[2],herramientaId:fe,nota:`Lo reportó el supervisor por WhatsApp`})}),await s(`páginas`,async()=>{await a(`coord`,`POST`,`/api/paginas`,{titulo:`Cómo pedimos un requerimiento`,ambito:`COMPARTIDA`,contenido:doc(parrafo(`Antes de crear un RQ, revisa que no exista uno parecido en la tabla.`),lista(`Título corto que diga qué se quiere lograr.`,`Cliente y herramienta afectada.`,`En la especificación: el problema, quién lo sufre y cómo sabremos que quedó bien.`))}),await a(`coord`,`POST`,`/api/paginas`,{titulo:`Antes de pasar a Calidad`,ambito:`COMPARTIDA`,contenido:doc(lista(`Probado en un teléfono real.`,`Checklist del RQ completo.`,`Comentario con lo que cambió y cómo probarlo.`))}),await a(`dev`,`POST`,`/api/paginas`,{titulo:`Mis pendientes`,ambito:`PRIVADA`,contenido:doc(parrafo(`Revisar la cola de envío con Mateo el jueves.`))})})}const VERSION_DATOS=1,IDB=`mintakarq-demo`,fuentes=/* #__PURE__ */ Object.assign({"../../../php/api/index.php":api_default,"../../../php/api/src/Adjuntos.php":Adjuntos_default,"../../../php/api/src/Alertas.php":Alertas_default,"../../../php/api/src/Almacenamiento.php":Almacenamiento_default,"../../../php/api/src/AlmacenamientoAzure.php":AlmacenamientoAzure_default,"../../../php/api/src/AlmacenamientoLocal.php":AlmacenamientoLocal_default,"../../../php/api/src/Atencion.php":Atencion_default,"../../../php/api/src/Auth.php":Auth_default,"../../../php/api/src/AuthApi.php":AuthApi_default,"../../../php/api/src/Catalogos.php":Catalogos_default,"../../../php/api/src/Config.php":Config_default,"../../../php/api/src/Db.php":Db_default,"../../../php/api/src/DialectoSqlite.php":DialectoSqlite_default,"../../../php/api/src/Eliminacion.php":Eliminacion_default,"../../../php/api/src/Fases.php":Fases_default,"../../../php/api/src/Flujo.php":Flujo_default,"../../../php/api/src/Fotos.php":Fotos_default,"../../../php/api/src/Http.php":Http_default,"../../../php/api/src/ImportacionApi.php":ImportacionApi_default,"../../../php/api/src/ImportadorSmartsheet.php":ImportadorSmartsheet_default,"../../../php/api/src/Jwt.php":Jwt_default,"../../../php/api/src/Kpis.php":Kpis_default,"../../../php/api/src/Microsoft.php":Microsoft_default,"../../../php/api/src/NegocioException.php":NegocioException_default,"../../../php/api/src/Notificaciones.php":Notificaciones_default,"../../../php/api/src/Notificador.php":Notificador_default,"../../../php/api/src/Paginas.php":Paginas_default,"../../../php/api/src/Permisos.php":Permisos_default,"../../../php/api/src/Presencia.php":Presencia_default,"../../../php/api/src/Router.php":Router_default,"../../../php/api/src/RqExtras.php":RqExtras_default,"../../../php/api/src/Rqs.php":Rqs_default,"../../../php/api/src/Salud.php":Salud_default,"../../../php/api/src/Solicitud.php":Solicitud_default,"../../../php/api/src/Soportes.php":Soportes_default,"../../../php/api/src/TextoPlano.php":TextoPlano_default,"../../../php/api/src/Usuarios.php":Usuarios_default,"../../../php/api/src/Util.php":Util_default,"../../../php/api/src/Validar.php":Validar_default,"../../../php/api/src/bootstrap.php":bootstrap_default,"../../../php/api/src/rutas.php":rutas_default});let php,handler,cola=Promise.resolve(),guardado;const avisar=e=>self.postMessage({tipo:`progreso`,texto:e});function abrir(){return new Promise((e,t)=>{let r=indexedDB.open(IDB,1);r.onupgradeneeded=()=>r.result.createObjectStore(`estado`),r.onsuccess=()=>e(r.result),r.onerror=()=>t(r.error)})}async function leerGuardado(){let e=await abrir();try{return await new Promise((t,r)=>{let i=e.transaction(`estado`).objectStore(`estado`).get(`datos`);i.onsuccess=()=>t(i.result),i.onerror=()=>r(i.error)})}finally{e.close()}}async function escribirGuardado(e){let t=await abrir();try{await new Promise((r,i)=>{let a=t.transaction(`estado`,`readwrite`);a.objectStore(`estado`).put(e,`datos`),a.oncomplete=()=>r(),a.onerror=()=>i(a.error)})}finally{t.close()}}function guardar(){let e={},t=r=>{for(let i of php.listFiles(r)){let a=`${r}/${i}`;php.isDir(a)?t(a):e[a]=php.readFileAsBuffer(a)}};return t(`/datos`),escribirGuardado({version:VERSION_DATOS,archivos:e})}function programarGuardado(){clearTimeout(guardado),guardado=setTimeout(()=>void(cola=cola.then(guardar).catch(e=>console.error(`[demo] no se pudo guardar`,e))),400)}function crearDirs(e){let t=``;for(let r of e.split(`/`).filter(Boolean))t+=`/`+r,php.fileExists(t)||php.mkdir(t)}async function iniciar(){avisar(`Descargando PHP 8.3 compilado a WebAssembly…`),php=new PHP(await zt(`8.3`,{emscriptenOptions:{processId:1}})),avisar(`Copiando la API PHP al sistema de archivos virtual…`);for(let[e,t]of Object.entries(fuentes)){let r=`/app/api/`+e.split(`/php/api/`)[1];crearDirs(r.slice(0,r.lastIndexOf(`/`))),php.writeFile(r,t)}crearDirs(`/datos/storage`);let e=await leerGuardado(),t=e?.version===VERSION_DATOS;if(t)for(let[t,r]of Object.entries(e.archivos))crearDirs(t.slice(0,t.lastIndexOf(`/`))),php.writeFile(t,r);else{let e=crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32));php.writeFile(`/datos/jwt.txt`,Array.from(e,e=>e.toString(16).padStart(2,`0`)).join(``))}if(php.writeFile(`/app/api/config.local.php`,`<?php return [
+    'DB_DRIVER' => 'sqlite',
+    'DB_PATH' => '/datos/gestor_rq.sqlite',
+    'DEV_LOGIN' => 'true',
+    'DEV_CORREOS' => 'admin@dev.local,coord@dev.local,analista@dev.local,dev@dev.local,qa@dev.local,comercial@dev.local',
+    'LOGIN_TRADICIONAL' => 'false',
+    'JWT_SECRET' => trim(file_get_contents('/datos/jwt.txt')),
+    'STORAGE_TIPO' => 'local',
+    'STORAGE_ROOT' => '/datos/storage',
+    'TIMEZONE' => 'America/Guayaquil',
+  ];`),handler=new PHPRequestHandler({phpFactory:async()=>php,documentRoot:`/app`,absoluteUrl:`http://demo.local`}),!t){avisar(`Creando la base SQLite y los datos de ejemplo…`),php.writeFile(`/tmp/esquema.sql`,esquema_sqlite_default);let e=await php.run({code:`<?php
+      $pdo = new PDO('sqlite:/datos/gestor_rq.sqlite', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+      $pdo->exec(file_get_contents('/tmp/esquema.sql'));
+      // Los usuarios iniciales (el resto lo crea el administrador por la API, en sembrar.ts)
+      foreach ([['admin@dev.local', 'Andrea Admin', 'ADMIN'], ['analista@dev.local', 'Ana Analista', 'ANALISTA'],
+                ['dev@dev.local', 'Diego Desarrollador', 'DESARROLLADOR'], ['qa@dev.local', 'Quino QA', 'QA']] as $u) {
+        $pdo->prepare('INSERT INTO usuarios (correo, nombre) VALUES (?, ?)')->execute([$u[0], $u[1]]);
+        $pdo->prepare('INSERT INTO usuario_roles (usuario_id, rol_id) SELECT ?, id FROM roles WHERE codigo = ?')
+            ->execute([$pdo->lastInsertId(), $u[2]]);
+      }`});if(e.errors)throw Error(e.errors);await sembrar(atender),await guardar()}avisar(`Listo`)}function atender(e){let t=cola.then(async()=>{let t=await handler.request({url:e.url,method:e.method,headers:e.headers,body:e.body}),r={};for(let[e,i]of Object.entries(t.headers))r[e]=i.join(`, `);return e.method!==`GET`&&!e.url.includes(`%2Fapi%2Fpresencia`)&&programarGuardado(),{status:t.httpStatusCode,headers:r,body:t.bytes.slice()}});return cola=t.catch(()=>void 0),t}const listo=iniciar();listo.then(()=>self.postMessage({tipo:`listo`}),e=>self.postMessage({tipo:`error`,texto:String(e?.message??e)})),self.onmessage=async e=>{if(e.data?.tipo===`borrar`){clearTimeout(guardado),await cola,indexedDB.deleteDatabase(IDB),self.postMessage({tipo:`borrado`});return}let t=e.ports[0];if(t)try{await listo;let r=await atender(e.data);t.postMessage(r,[r.body.buffer])}catch(e){console.error(`[demo]`,e);let r=new TextEncoder().encode(JSON.stringify({codigo:`ERROR_DEMO`,mensaje:`La demo no pudo atender la petición`}));t.postMessage({status:500,headers:{"content-type":`application/json`},body:r},[r.buffer])}};export{vacio_exports as n,jspi as t};

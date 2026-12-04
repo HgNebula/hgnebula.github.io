@@ -60,7 +60,7 @@ document.querySelector('.eq-flechas')?.addEventListener('keydown', (e) => {
 })
 
 // ---------- entrada / salida por scroll ----------
-const sel2 = 'main .marco, main .cinta, main .rejilla > *, main .capturas figure, main .acciones, main .baja'
+const sel2 = 'main .marco, main .cinta, main .rejilla > *, main .carrusel, main .acciones, main .baja'
 const nodos = new Set([...document.querySelectorAll(sel2)])
 document.querySelectorAll('[data-anim]').forEach((nd) => nodos.add(nd))
 const lista = [...nodos].filter((nd) => !nd.closest('[data-anim]') || nd.hasAttribute('data-anim'))

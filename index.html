@@ -19,8 +19,8 @@ html.cargando{overflow:hidden}
 #carga{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#1b2a1a repeating-conic-gradient(#1f301d 0 25%,#1b2a1a 0 50%) 0 0/32px 32px;font:400 16px/1.4 'Pixelify','Courier New',monospace;color:#4a2a1c;transition:opacity .5s,visibility .5s}
 #carga.fuera{opacity:0;visibility:hidden}
 #carga .c-panel{width:min(440px,86vw);padding:22px 24px 18px;background:#f6dfb3;border:4px solid #6b3a22;box-shadow:0 0 0 4px #2e1a12,0 10px 0 4px rgba(0,0,0,.35);text-align:center;image-rendering:pixelated}
-#carga h1{margin:0 0 2px;font-size:24px;color:#a0461c;letter-spacing:1px}
-#carga .c-sub{margin:0 0 22px;font-size:14px;opacity:.8}
+#carga h1{margin:0 0 4px;font-size:24px;font-weight:400;font-synthesis:none;color:#8a3412;letter-spacing:.5px;text-shadow:none}
+#carga .c-sub{margin:0 0 22px;font-size:14px;color:#6b4a36}
 #carga .c-pista{position:relative;height:30px;margin:0 6px}
 #carga .c-pollo{position:absolute;bottom:0;left:0;width:30px;height:27px;transform:translateX(-50%);filter:drop-shadow(2px 0 0 #2e222f) drop-shadow(-2px 0 0 #2e222f) drop-shadow(0 2px 0 #2e222f) drop-shadow(0 -2px 0 #2e222f)}
 #carga .c-pollo svg{display:block;width:100%;height:100%;animation:c-salta .36s steps(1) infinite}
@@ -35,8 +35,8 @@ html.cargando{overflow:hidden}
 <body>
 <div id="carga" role="status" aria-live="polite" aria-label="Cargando el pueblo">
   <div class="c-panel">
-    <h1>✦ Darlan Garcés</h1>
-    <p class="c-sub">Bienvenido al pueblo</p>
+    <h1>¡Bienvenido a mi portafolio!</h1>
+    <p class="c-sub">Estás entrando al pueblo</p>
     <div class="c-pista"><div class="c-pollo"><svg viewBox="0 0 10 9" shape-rendering="crispEdges" aria-hidden="true"></svg></div></div>
     <div class="c-barra"><div class="c-lleno"></div></div>
     <div class="c-pie"><span class="c-tip">Preparando la tierra de la granja…</span><span class="c-pct">0%</span></div>
@@ -160,12 +160,18 @@ html.cargando{overflow:hidden}
         <li><b>Calidad:</b> Clean Architecture, 138 pruebas del backend y 30 del frontend, integración continua en GitHub Actions y Docker.</li>
       </ul>
       <ul class="tec"><li>C#</li><li>ASP.NET Core</li><li>SQL Server</li><li>Entity Framework</li><li>Angular</li><li>TypeScript</li><li>PWA</li><li>Docker</li></ul>
-      <div class="capturas">
-        <figure><img src="/proyectos/mercaderismo-hoy.webp" width="240" height="516" loading="lazy" alt="Pantalla Plan de hoy" /><figcaption>Plan de hoy</figcaption></figure>
-        <figure><img src="/proyectos/mercaderismo-mapa.webp" width="240" height="516" loading="lazy" alt="Mapa con la ruta hacia la parada" /><figcaption>Mapa con seguimiento</figcaption></figure>
-        <figure class="ancha"><img src="/proyectos/mercaderismo-panel.webp" width="550" height="326" loading="lazy" alt="Panel del analista" /><figcaption>Panel del analista (Angular)</figcaption></figure>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de Mercaderismo">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/mercaderismo-hoy.webp" width="240" height="516" loading="lazy" alt="Pantalla Plan de hoy" /><figcaption>Plan de hoy</figcaption></figure>
+          <figure><img src="/proyectos/mercaderismo-mapa.webp" width="240" height="516" loading="lazy" alt="Mapa con la ruta hacia la parada" /><figcaption>Mapa con seguimiento</figcaption></figure>
+          <figure><img src="/proyectos/mercaderismo-panel.webp" width="550" height="326" loading="lazy" alt="Panel del analista" /><figcaption>Panel del analista (Angular)</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 3" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 3"></button><button type="button" aria-label="Ver captura 3 de 3"></button></div></div>
       </div>
-      <div class="acciones"><a class="boton" href="https://github.com/HgNebula/mercaderismo-dotnet" target="_blank" rel="noopener">Ver código en GitHub</a></div>
+      <p class="demo-nota"><b>Demo en vivo:</b> la app real corriendo entera en tu navegador, con datos de ejemplo. La API se simula con una base SQLite compilada a WebAssembly; entra como analista o como mercaderista y marca una visita. Al entrar, ORI te ofrece un recorrido guiado y responde tus preguntas.</p>
+      <div class="acciones"><a class="boton" href="/demos/mercaderismo/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/mercaderismo-dotnet" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
 
     <article class="marco proyecto">
@@ -179,11 +185,17 @@ html.cargando{overflow:hidden}
         <li><b>Dos implementaciones de la API</b> (Spring Boot y PHP) sobre la misma base MySQL.</li>
       </ul>
       <ul class="tec"><li>React</li><li>TypeScript</li><li>Tailwind CSS</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li><li>Azure</li></ul>
-      <div class="capturas">
-        <figure class="ancha"><img src="/proyectos/mintaka-tabla.webp" width="550" height="344" loading="lazy" alt="Tabla de requerimientos" /><figcaption>Tabla de requerimientos</figcaption></figure>
-        <figure><img src="/proyectos/mintaka-kanban.webp" width="400" height="250" loading="lazy" alt="Tablero Kanban" /><figcaption>Kanban</figcaption></figure>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de MintakaRQ">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/mintaka-tabla.webp" width="550" height="344" loading="lazy" alt="Tabla de requerimientos" /><figcaption>Tabla de requerimientos</figcaption></figure>
+          <figure><img src="/proyectos/mintaka-kanban.webp" width="400" height="250" loading="lazy" alt="Tablero Kanban" /><figcaption>Kanban</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 2" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 2"></button></div></div>
       </div>
-      <div class="acciones"><a class="boton" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código en GitHub</a></div>
+      <p class="demo-nota"><b>Demo en vivo:</b> la API PHP real del proyecto corriendo dentro de tu navegador, con PHP 8.3 compilado a WebAssembly y una base SQLite. Entra con cualquier rol (coordinador, desarrollador, analista…) y mueve un requerimiento. ORI te ofrece un recorrido guiado y responde tus preguntas. La primera carga descarga unos 7 MB.</p>
+      <div class="acciones"><a class="boton" href="/demos/mintakarq/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
 
     <h3 class="cinta chica">Proyectos de trabajo</h3>
@@ -245,7 +257,7 @@ html.cargando{overflow:hidden}
     <div class="hp-datos"><b>Darlan</b><span class="hp-vida" role="img" aria-label="Vida completa"></span><span class="hp-energia" role="img" aria-label="Energía"><i></i></span></div>
   </div>
   <div class="hud-arriba">
-    <p class="ayuda"><b>Modo jugar</b> <span class="solo-teclado">WASD · Shift corre · E usar · 1-3 herramienta · Esc salir</span></p>
+    <p class="ayuda"><b>Modo jugar</b> <span class="solo-teclado">WASD · Shift corre · E usar · 1-3 herramienta · +/− zoom · Esc salir</span></p>
     <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
     <button class="boton chico" id="salir" type="button">Salir del juego</button>
   </div>
@@ -264,6 +276,7 @@ html.cargando{overflow:hidden}
 </div>
 
 <script type="module" src="/src/pueblo/ui.js"></script>
+<script type="module" src="/src/pueblo/carrusel.js"></script>
 <script type="module" src="/src/pueblo/granja/granja.js"></script>
 <script type="module" src="/src/pueblo/escena.js"></script>
 <script type="module" src="/src/pueblo/mascota.js"></script>
