@@ -28,6 +28,7 @@ export default defineConfig({
         nivel: resolve(__dirname, 'nivel.html'),
         stelario: resolve(__dirname, 'stelario.html'),
         fondo: resolve(__dirname, 'fondo.html'),
+        revisar: resolve(__dirname, 'revisar.html'),
       },
     },
   },

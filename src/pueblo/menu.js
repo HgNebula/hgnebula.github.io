@@ -1,7 +1,6 @@
-// Menú de pantallas chicas: en el celular la barra de navegación no cabe, así que se abre con el botón ☰.
-// Además lleva dentro Música, Sonido y Pausar fondo, para que abajo solo quede «Modo jugar» y no se tape el contenido.
-// Los botones se mueven (no se copian), así conservan sus eventos; al volver a pantalla grande regresan a su sitio.
-const mq = matchMedia('(max-width:760px), (max-height:500px)')
+// Menú ☰ (en el celular y en la computadora): las secciones y los ajustes (Música, Sonido, Tu vecino, Pausar fondo) van
+// dentro, para que en pantalla solo quede «Modo jugar» y no se tape el pueblo. Los botones se mueven (no se copian), así
+// conservan sus eventos.
 const btn = document.getElementById('menu-btn'), panel = document.getElementById('menu-movil')
 const navM = panel.querySelector('nav'), ajustes = panel.querySelector('.mm-ajustes'), fijos = document.querySelector('.botones-fijos')
 for (const a of document.querySelectorAll('.cab nav.principal a')) navM.append(a.cloneNode(true))
@@ -14,19 +13,18 @@ function cierra(foco = false) {
   if (foco) btn.focus()
 }
 function abre() {
+  // el panel se abre justo debajo del botón (la cabecera mide distinto en cada pantalla)
+  const r = btn.getBoundingClientRect(); panel.style.setProperty('--menu-top', Math.round(r.bottom + 8) + 'px'); panel.style.setProperty('--menu-der', Math.round(innerWidth - r.right) + 'px')
   panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-label', 'Cerrar menú')
   navM.querySelector('a')?.focus()
 }
 btn.addEventListener('click', () => (abierto() ? cierra() : abre()))
 // cerrar al elegir una sección, al tocar fuera o con Esc
 navM.addEventListener('click', (e) => { if (e.target.closest('a')) cierra() })
-ajustes.addEventListener('click', (e) => { if (e.target.closest('[popovertarget]')) cierra() })
+// los que abren algo (Sonido, Tu vecino) cierran el menú; los interruptores (Música, Pausar fondo) lo dejan abierto
+ajustes.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.hasAttribute('aria-pressed')) cierra() })
 document.addEventListener('pointerdown', (e) => { if (abierto() && !panel.contains(e.target) && !btn.contains(e.target)) cierra() })
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && abierto()) cierra(true) })
 
-function acomoda() {
-  if (mq.matches) ajustes.append(...mover)
-  else { fijos.append(...orden); cierra() }
-}
-mq.addEventListener('change', acomoda)
-acomoda()
+ajustes.append(...mover)
+addEventListener('resize', () => cierra())

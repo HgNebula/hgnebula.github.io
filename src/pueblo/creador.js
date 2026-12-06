@@ -165,7 +165,7 @@ form.addEventListener('submit', async (e) => {
   const btn = form.querySelector('[type=submit]'); btn.disabled = true; err.textContent = API ? 'Mudándose…' : ''
   try { await guarda(v, () => fichaTurnstile(dlg.querySelector('.cr-ts'))); err.textContent = '' } catch (e) { err.textContent = ERRORES[e.codigo] || 'No se pudo guardar. Inténtalo otra vez.'; return } finally { btn.disabled = false }
   dlg.close()
-  const texto = nuevo ? `¡Bienvenido, ${v.nombre}! Ya te mudaste: búscate paseando por la calle y la plaza.` : `¡Listo! ${v.nombre} estrena look.`
+  const texto = nuevo ? `¡Bienvenido/a, ${v.nombre}! Ya te mudaste: búscate paseando por la calle y la plaza.` : `¡Listo! ${v.nombre} estrena look.`
   dispatchEvent(new CustomEvent('ori:di', { detail: { texto, feliz: true } }))
 })
 

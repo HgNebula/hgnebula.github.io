@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Revisión de vecinos</title>
+<style>
+  @font-face{font-family:'Pixelify';src:url(/pueblo/pixelify.woff2) format('woff2');font-display:swap}
+  :root{color-scheme:light}
+  body{margin:0;background:#2a3a28;color:#4a2a1c;font:400 16px/1.45 'Pixelify','Courier New',monospace}
+  main{max-width:980px;margin:0 auto;padding:18px}
+  h1{color:#ffe9a8;font-size:26px;margin:0 0 12px}
+  .caja{background:#f6dfb3;border:3px solid #6b3a22;padding:12px;margin-bottom:12px}
+  .fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  input[type=password]{font:inherit;padding:6px 8px;border:2px solid #6b3a22;background:#fff8e8;min-width:min(320px,100%)}
+  button{font:700 15px/1 'Pixelify',monospace;color:#6b3a22;background:#fff3d6;border:2px solid #6b3a22;padding:7px 10px;cursor:pointer}
+  button:hover,button:focus-visible{background:#ffe9a8}
+  button[aria-pressed=true]{background:#ffd75e}
+  button.peligro{color:#fff;background:#b3261e;border-color:#6a1410}
+  .lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+  .vecino{display:grid;grid-template-columns:128px 1fr;gap:10px;background:#f6dfb3;border:3px solid #6b3a22;padding:10px}
+  .vecino.oculto{border-color:#b3261e;background:#f3d2c4}
+  .vecino canvas{width:128px;height:128px;image-rendering:pixelated;background:#efcfb1;border:2px solid #c9a874}
+  .vecino h2{margin:0;font-size:19px;word-break:break-word}
+  .vecino p{margin:2px 0}
+  .dato{font-size:13px;opacity:.85}
+  .marca{display:inline-block;font-size:12px;font-weight:700;padding:1px 6px;border:2px solid currentColor;margin:2px 4px 2px 0}
+  .marca.roja{color:#b3261e}
+  .acciones{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+  #aviso{color:#ffe9a8;min-height:1.4em}
+  .vacio{color:#ffe9a8}
+</style>
+</head>
+<body>
+<main>
+  <h1>Revisión de vecinos del pueblo</h1>
+  <form class="caja fila" id="entrar">
+    <label for="clave">Clave de administrador</label>
+    <input type="password" id="clave" autocomplete="current-password" required />
+    <label><input type="checkbox" id="recuerda" /> Recordar en este navegador</label>
+    <button type="submit">Entrar</button>
+    <button type="button" id="salir" hidden>Olvidar clave</button>
+  </form>
+  <div class="fila caja" id="filtros" hidden role="group" aria-label="Qué mostrar">
+    <button type="button" data-ver="reportados" aria-pressed="true">Reportados y ocultos</button>
+    <button type="button" data-ver="ocultos" aria-pressed="false">Solo ocultos</button>
+    <button type="button" data-ver="todos" aria-pressed="false">Todos</button>
+    <button type="button" id="recarga">↻ Recargar</button>
+  </div>
+  <p id="aviso" aria-live="polite"></p>
+  <div class="lista" id="lista"></div>
+</main>
+<script type="module" src="/src/pueblo/revisar.js"></script>
+</body>
+</html>

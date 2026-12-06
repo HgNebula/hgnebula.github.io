@@ -6,7 +6,7 @@ const D = (cara, texto) => L('darlan', cara, texto), N = (cara, texto) => L('nat
 // al entrar a «Modo jugar»: Darlan da la bienvenida (y explica los controles)
 export function bienvenida(tactil) {
   return [
-    D('feliz', '¡Bienvenido a mi pueblo! Soy Darlan.'),
+    D('feliz', '¡Bienvenido/a a mi pueblo! Soy Darlan.'),
     D('normal', tactil ? 'Camina con las flechas de la pantalla y toca A para hablar o revisar cosas.' : 'Camina con las flechas o WASD, pulsa E para hablar o revisar cosas, y + o - para acercar o alejar la vista.'),
     D('normal', 'Mi casa es la de la granja: adentro están mis proyectos, lo que sé hacer y cómo contactarme.'),
     D('feliz', 'Ah, y pasa por la plaza. Nathaly siempre anda por ahí... y de noche está en su casa, con Kirara.'),

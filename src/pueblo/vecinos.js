@@ -10,8 +10,8 @@ import { valida, aCapas } from './vecinos-catalogo.js'
 // el servidor comprueba que de verdad contenga los píxeles pintados). Se hace sin canvas: ver vistaRetrato
 import { vistaRetrato } from './vecinos-retrato.js'
 
-const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname)
-export const API = LOCAL ? 'http://127.0.0.1:8787' : 'https://pueblo-api.hgnebula.workers.dev'
+import { API, LOCAL } from './api.js'
+export { API }
 // anti-bots (Cloudflare Turnstile) antes de guardar: solo en el sitio publicado (en local el Worker no tiene la clave).
 // Casi siempre es invisible; si Cloudflare duda, muestra una casilla dentro del creador.
 const TURNSTILE = LOCAL ? null : '0x4AAAAAAGjHTVr1jCI-Nyit'
@@ -45,6 +45,13 @@ const miLlave = () => { const l = lee(CLAVE_LLAVE); return l && typeof l.id === 
 // errores con un código que el creador traduce a un mensaje
 export class ErrorVecino extends Error { constructor(codigo) { super(codigo); this.codigo = codigo } }
 
+// reporta el vecino de otro visitante (motivo: dibujo | nombre | frase | otro). Con varios reportes de personas distintas,
+// el servidor lo oculta hasta que el dueño del pueblo lo revise
+export async function reporta(id, motivo) {
+  if (!API) throw new ErrorVecino('red')
+  let r; try { r = await fetch(API + '/vecinos/' + encodeURIComponent(id) + '/reporte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motivo }) }) } catch { throw new ErrorVecino('red') }
+  if (!r.ok) throw new ErrorVecino((await r.json().catch(() => ({}))).error || 'servidor')
+}
 // pideFicha: función que devuelve la ficha anti-bots (se pide una por intento)
 export async function guarda(d, pideFicha) {
   const v = valida(d); if (!v) throw new ErrorVecino('datos')

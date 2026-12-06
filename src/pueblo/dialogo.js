@@ -12,8 +12,24 @@ function arma() {
   caja.className = 'dialogo'; caja.hidden = true
   caja.setAttribute('role', 'dialog'); caja.setAttribute('aria-label', 'Conversación')
   caja.innerHTML = `<div class="dl-texto"><p class="dl-p" aria-hidden="true"></p><p class="sr-solo" aria-live="polite"></p><span class="dl-sigue" aria-hidden="true"></span></div>
-    <div class="dl-lado"><div class="dl-retrato"><canvas width="64" height="64" aria-hidden="true"></canvas></div><div class="dl-nombre"></div></div>`
+    <div class="dl-lado"><div class="dl-retrato"><canvas width="64" height="64" aria-hidden="true"></canvas></div><div class="dl-nombre"></div>
+      <div class="dl-reporte" hidden><button type="button" class="dl-rep-abre" aria-expanded="false">⚑ Reportar</button>
+        <div class="dl-rep-menu" hidden role="group" aria-label="¿Qué tiene de malo?">
+          <button type="button" data-motivo="dibujo">Dibujo ofensivo</button><button type="button" data-motivo="nombre">Nombre</button>
+          <button type="button" data-motivo="frase">Frase</button><button type="button" data-motivo="otro">Otra cosa</button>
+        </div><p class="dl-rep-msj" aria-live="polite"></p></div></div>`
   document.body.append(caja)
+  // reportar: los clics aquí no avanzan la conversación
+  const rep = caja.querySelector('.dl-reporte'), abre = rep.querySelector('.dl-rep-abre'), menu = rep.querySelector('.dl-rep-menu'), msj = rep.querySelector('.dl-rep-msj')
+  rep.addEventListener('click', async (e) => {
+    e.stopPropagation()
+    const b = e.target.closest('button'); if (!b) return
+    if (b === abre) { menu.hidden = !menu.hidden; abre.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button').focus(); return }
+    if (!b.dataset.motivo || !rep.reporta) return
+    menu.hidden = true; abre.hidden = true; msj.textContent = 'Enviando…'
+    try { await rep.reporta(b.dataset.motivo); msj.textContent = 'Gracias. Lo revisaremos.' }
+    catch (err) { msj.textContent = err.codigo === 'espera' ? 'Ya enviaste muchos reportes hoy.' : 'No se pudo enviar. Inténtalo luego.'; abre.hidden = false }
+  })
   return caja
 }
 
@@ -53,6 +69,8 @@ export function conversa(lineas) {
       const l = lineas[i], per = PERSONAJES[l.quien] || { nombre: l.nombre || 'Vecino' }
       texto = l.texto; escrito = 0; listo = false; p.textContent = ''; sr.textContent = `${per.nombre}: ${texto}`; c.classList.remove('listo')
       nom.textContent = per.nombre; c.dataset.quien = l.quien
+      const rep = c.querySelector('.dl-reporte'); rep.hidden = !l.reporta; rep.reporta = l.reporta || null
+      rep.querySelector('.dl-rep-menu').hidden = true; rep.querySelector('.dl-rep-abre').hidden = false; rep.querySelector('.dl-rep-abre').setAttribute('aria-expanded', 'false'); rep.querySelector('.dl-rep-msj').textContent = ''
       cara = CARAS[l.cara] || CARAS.normal
       // el pueblo muestra la emoción sobre la cabeza del que habla
       dispatchEvent(new CustomEvent('dialogo:linea', { detail: { quien: l.quien, cara: l.cara } }))
@@ -64,6 +82,7 @@ export function conversa(lineas) {
       cerrarActual = null; c.classList.add('sale'); setTimeout(() => { c.hidden = true; abierto = false; fin() }, 160)
     }
     const tecla = (e) => {
+      if (e.target.closest?.('.dl-reporte') && ['Space', 'Enter'].includes(e.code)) return
       if (['KeyE', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) avanza() }
       else if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cierra() }
       else if (/^(Arrow|Key[WASD])/.test(e.code)) { e.preventDefault(); e.stopImmediatePropagation() } // no se camina mientras se conversa

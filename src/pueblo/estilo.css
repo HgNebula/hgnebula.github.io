@@ -422,6 +422,10 @@ html:not(.gui-lista) .foto-yo figcaption{background:#f6dfb3;border:3px solid #6b
 .dl-retrato{border:calc(6px * var(--z)) solid transparent;border-image:var(--marco-retrato, none) 6 / calc(6px * var(--z)) stretch;background:#efcfb1;line-height:0}
 .dl-retrato canvas{width:calc(56px * var(--z));height:calc(56px * var(--z));image-rendering:pixelated}
 .dl-nombre{min-width:calc(38px * var(--z));text-align:center;border:calc(5px * var(--z)) solid transparent;border-image:var(--placa, none) 5 fill / calc(5px * var(--z)) stretch;padding:0 10px;font-weight:700;font-size:23px;line-height:1.05}
+.dl-reporte{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:13px}.dl-reporte[hidden],.dl-rep-menu[hidden],.dl-rep-abre[hidden]{display:none}
+.dl-reporte button{font:700 13px/1 'Pixelify',monospace;color:#6b3a22;background:#fff3d6;border:2px solid #6b3a22;padding:3px 7px;cursor:pointer}.dl-reporte button:hover,.dl-reporte button:focus-visible{background:#ffe9a8}
+.dl-rep-abre{opacity:.8}.dl-rep-menu{position:absolute;bottom:100%;right:0;display:grid;gap:3px;padding:4px;background:#f6dfb3;border:2px solid #6b3a22;z-index:2;white-space:nowrap}
+.dl-rep-msj{margin:0;max-width:16ch;text-align:center;color:#4a2a1c}.dl-rep-msj:empty{display:none}
 .dialogo[data-quien="nathaly"] .dl-retrato{background:#f3d2c4}
 .sr-solo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (max-width:700px){
@@ -456,21 +460,24 @@ html:not(.gui-lista) .foto-yo figcaption{background:#f6dfb3;border:3px solid #6b
 .libro-c .car-pista,.libro-c .carrusel figcaption{border-color:#6b3a22;background:#6b3a22}
 @media (max-width:760px){.car-ant,.car-sig{width:30px;height:38px;font-size:18px}.car-ant{left:2px}.car-sig{right:2px}}
 
-/* ---- pantallas chicas: menú ☰, cabecera compacta y solo «Modo jugar» abajo ---- */
-.menu-btn,.menu-movil{display:none}
+/* ---- menú ☰ (en todas las pantallas): secciones y ajustes; abajo solo queda «Modo jugar» ---- */
+.cab nav.principal{display:none}
+.menu-btn{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;margin-left:auto;background:#1c2340;border:3px solid #e0b443;box-shadow:0 3px 0 #0e1226;color:#ffe9b0;cursor:pointer}
+.menu-btn svg{fill:currentColor}
+.menu-btn[aria-expanded="true"]{background:#e0b443;color:#1c2340;border-color:#fff3d6}
+.menu-btn:hover,.menu-btn:focus-visible{outline:3px solid #fff3d6;outline-offset:2px}
+.menu-movil{display:none}
+.menu-movil:not([hidden]){display:flex;flex-direction:column;gap:12px;position:fixed;top:var(--menu-top,64px);right:max(8px,var(--menu-der,8px));width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - var(--menu-top,64px) - 16px);overflow:auto;padding:6px;background-color:var(--azul);z-index:25}
+.menu-movil nav,.mm-ajustes{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.menu-movil .boton{--u:1.3;width:100%;white-space:nowrap;text-align:center}
+.mm-ajustes{padding-top:12px;border-top:2px dashed #e0b44366}
+/* pantallas chicas: cabecera compacta */
 @media (max-width:760px),(max-height:500px){
   .cab{justify-content:flex-start;gap:6px;padding:8px 10px}
   .cab .logo{font-size:14px;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .cab .reloj{margin:0 auto 0 4px}
   .despejar{margin-right:0}
-  .menu-btn{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;background:#1c2340;border:3px solid #e0b443;box-shadow:0 3px 0 #0e1226;color:#ffe9b0;cursor:pointer}
-  .menu-btn svg{fill:currentColor}
-  .menu-btn[aria-expanded="true"]{background:#e0b443;color:#1c2340;border-color:#fff3d6}
-  .menu-btn:hover,.menu-btn:focus-visible{outline:3px solid #fff3d6;outline-offset:2px}
-  .menu-movil:not([hidden]){display:flex;flex-direction:column;gap:12px;position:fixed;top:64px;right:8px;width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 80px);overflow:auto;padding:6px;background-color:var(--azul);z-index:25}
-  .menu-movil nav,.mm-ajustes{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-  .menu-movil .boton{--u:1.3;width:100%;white-space:nowrap;text-align:center}
-  .mm-ajustes{padding-top:12px;border-top:2px dashed #e0b44366}
+  .menu-btn{width:40px;height:40px;margin-left:0}
   .botones-fijos{right:8px;bottom:8px}
 }
 @media (max-width:380px){
