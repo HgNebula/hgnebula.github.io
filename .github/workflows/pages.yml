@@ -22,6 +22,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Las imágenes del pack Farm RPG no están en este repositorio (su licencia no permite redistribuirlas):
+      # se traen del repositorio privado HgNebula/pueblo-assets con una llave de solo lectura (secreto ASSETS_KEY).
+      - name: Traer las imágenes con licencia (repositorio privado)
+        uses: actions/checkout@v4
+        with:
+          repository: HgNebula/pueblo-assets
+          ssh-key: ${{ secrets.ASSETS_KEY }}
+          path: _assets
+      - name: Copiar las imágenes al sitio
+        run: |
+          mkdir -p public/pueblo
+          cp -r _assets/farm public/pueblo/farm
+          rm -rf _assets
+          echo "Imágenes del pueblo: $(find public/pueblo/farm -type f | wc -l)"
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -1,3 +1,9 @@
 node_modules
 dist
 *.tsbuildinfo
+
+# Imágenes del pack Farm RPG (licencia: no se pueden redistribuir). Viven en el repositorio PRIVADO HgNebula/pueblo-assets;
+# GitHub Actions las copia aquí al compilar. Nunca deben subirse a este repositorio público.
+public/pueblo/farm/
+public/pueblo/pack/
+_assets/
