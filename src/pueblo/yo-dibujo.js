@@ -266,6 +266,74 @@ export function estrellas(g, t) { // halo de estrellitas girando sobre la cabeza
   }
   g.restore()
 }
+// caja de cartón donde ORI espera al cargar la página: se sacude y por el agujero para agarrarla asoman sus ojos
+// sacude = giro (rad) sobre la base, salto = px hacia arriba, tapa 0..1 = las solapas se abren, soloBase = la mitad de abajo (al salir ORI)
+export function caja(g, t, { sacude = 0, salto = 0, tapa = 0, soloBase = false, alfa = 1, limpia = true } = {}) {
+  g.save(); g.setTransform(g.canvas.width / CW, 0, 0, g.canvas.height / CH, 0, 0)
+  if (limpia) g.clearRect(0, 0, CW, CH)
+  g.globalAlpha = alfa
+  const W = 80, H = 60, x0 = (CW - W) / 2, yb = SUELO + 1 - salto, L = '#2a160f', CARTON = '#c48a4f', SOMBRA = '#a8683f', CLARO = '#e0b07a', CINTA = '#e9d9c4'
+  g.translate(CW / 2, yb); g.rotate(sacude); g.translate(-CW / 2, -yb)
+  const alto = soloBase ? H * 0.5 : H, y0 = yb - alto
+  g.fillStyle = CARTON; g.fillRect(x0, y0, W, alto)
+  g.fillStyle = SOMBRA; g.fillRect(x0 + W - 9, y0, 9, alto); g.fillRect(x0, yb - 4, W, 4) // lado en sombra y base
+  if (!soloBase) {
+    g.fillStyle = CINTA; g.fillRect(CW / 2 - 6, y0, 12, 20); g.fillStyle = '#bfc4c9'; g.fillRect(CW / 2 - 6, y0 + 18, 12, 2) // cinta que baja por el frente
+    // agujero para agarrarla, con los ojos de ORI mirando de un lado a otro (y parpadeando)
+    const ax = CW / 2 - 17, ay = y0 + 25
+    g.fillStyle = L; g.beginPath(); g.roundRect(ax, ay, 34, 10, 5); g.fill()
+    if (t % 3200 > 140) { const ex = Math.sin(t / 650) * 6; g.fillStyle = '#ffffff'; g.fillRect(CW / 2 - 7 + ex, ay + 3.5, 3.5, 3.5); g.fillRect(CW / 2 + 3 + ex, ay + 3.5, 3.5, 3.5) }
+    // flechitas de «este lado arriba» y una etiqueta
+    g.strokeStyle = '#6e4426'; g.lineWidth = 1.8
+    for (const fx of [x0 + 10, x0 + 18]) { g.beginPath(); g.moveTo(fx, yb - 10); g.lineTo(fx, yb - 20); g.moveTo(fx - 3, yb - 17); g.lineTo(fx, yb - 20); g.lineTo(fx + 3, yb - 17); g.stroke() }
+    g.fillStyle = '#ffffff'; g.fillRect(x0 + W - 32, yb - 19, 17, 11); g.fillStyle = '#9aa1a8'; g.fillRect(x0 + W - 29, yb - 16, 11, 1.6); g.fillRect(x0 + W - 29, yb - 12.5, 8, 1.6)
+  }
+  g.strokeStyle = L; g.lineWidth = 2.6; g.strokeRect(x0, y0, W, alto)
+  if (!soloBase) { // solapas de arriba: cerradas con cinta; al abrir giran hacia afuera
+    const ang = tapa * 2.3, ancho = W / 2 + 1
+    for (const lado of [-1, 1]) {
+      g.save(); g.translate(lado < 0 ? x0 : x0 + W, y0); g.rotate(lado * ang)
+      const x = lado < 0 ? 0 : -ancho
+      g.fillStyle = CLARO; g.fillRect(x, -7, ancho, 7); g.strokeStyle = L; g.lineWidth = 2.2; g.strokeRect(x, -7, ancho, 7)
+      if (tapa < 0.05) { g.fillStyle = CINTA; g.fillRect(lado < 0 ? ancho - 6 : x, -7, 6, 7) } // la cinta las une en el centro
+      g.restore()
+    }
+  }
+  g.restore()
+}
+
+// efecto de velocidad alrededor de la bola: 1 = remolino blanco, 2 = remolino doble con chispas doradas, 3 = aro de fuego que parpadea
+// (vx, vy) = hacia dónde vuela: si se da, deja estelas detrás en vez de girar en el sitio
+export function velocidad(g, t, nivel, vx = 0, vy = 0) {
+  if (!nivel) return
+  g.save(); g.setTransform(g.canvas.width / CW, 0, 0, g.canvas.height / CH, 0, 0)
+  const cx = CW / 2, cy = SUELO - 31, R = 29, v = Math.hypot(vx, vy)
+  g.lineCap = 'round'
+  if (v > 0.3) { // en vuelo: rayas detrás, más largas y de más colores según el nivel
+    const ux = -vx / v, uy = -vy / v, px = -uy, py = ux, n = 2 + nivel * 2
+    const cols = nivel === 3 ? ['#ffd75e', '#e8454f', '#ffffff', '#c91f2b'] : nivel === 2 ? ['#ffffff', '#ffd75e'] : ['#ffffff']
+    for (let i = 0; i < n; i++) {
+      const o = ((i / (n - 1)) * 2 - 1) * R * 0.85, largo = 14 + nivel * 9 + Math.sin(t / 40 + i * 2) * 5, a = R * Math.sqrt(1 - (o / R) ** 2) * 0.9
+      g.strokeStyle = cols[i % cols.length]; g.lineWidth = nivel === 3 ? 3.4 : 2.6
+      g.beginPath(); g.moveTo(cx + px * o + ux * a, cy + py * o + uy * a); g.lineTo(cx + px * o + ux * (a + largo), cy + py * o + uy * (a + largo)); g.stroke()
+    }
+  } else { // girando en la mano: arcos que dan vueltas, cada nivel más rápido y con más capas
+    const capas = nivel === 3 ? [[R + 5, '#e8454f', 3.6], [R + 10, '#ffd75e', 3], [R + 2, '#ffffff', 2.2]] : nivel === 2 ? [[R + 5, '#ffffff', 3], [R + 10, '#ffd75e', 2.4]] : [[R + 6, '#ffffff', 2.6]]
+    capas.forEach(([r, col, w], k) => {
+      const a0 = t / (90 - nivel * 22) * (k % 2 ? -1 : 1) + k
+      g.strokeStyle = col; g.lineWidth = w
+      for (let j = 0; j < 2 + nivel; j++) { const a = a0 + (j * Math.PI * 2) / (2 + nivel); g.beginPath(); g.arc(cx, cy, r, a, a + 0.9 + nivel * 0.15); g.stroke() }
+    })
+  }
+  if (nivel === 3 || (nivel === 2 && Math.floor(t / 90) % 2)) { // chispas
+    for (let i = 0; i < nivel * 2; i++) {
+      const a = t / 70 + i * 2.4 + Math.sin(i * 7.1) * 3, d = R + 8 + ((t / 6 + i * 13) % 14)
+      g.fillStyle = i % 2 ? '#ffd75e' : nivel === 3 ? '#e8454f' : '#ffffff'
+      g.fillRect(cx + Math.cos(a) * d - 1.6, cy + Math.sin(a) * d - 1.6, 3.2, 3.2)
+    }
+  }
+  g.restore()
+}
 export function notas(g, t) { // notas musicales que suben y se desvanecen
   g.save(); g.setTransform(g.canvas.width / CW, 0, 0, g.canvas.height / CH, 0, 0)
   const cols = ['#c91f2b', '#ffffff', '#3b2b2f', '#c91f2b']

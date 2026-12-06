@@ -3,6 +3,7 @@
 import { conversa, dialogoAbierto, avanzaDialogo, cierraDialogo } from './dialogo.js'
 import { bienvenida, charlaNathaly } from './charlas.js'
 import { retrato } from './personajes.js'
+import { retratoVecino } from './vecinos-retrato.js'
 import { hojaFR, recorte } from './ui.js'
 const raiz = document.documentElement
 const hud = document.getElementById('hud'), aviso = document.getElementById('aviso'), libro = document.getElementById('libro')
@@ -47,6 +48,8 @@ addEventListener('granja:recoge', (e) => { muestraAviso('+1 ' + e.detail.nombre,
 addEventListener('granja:inv', () => pintaInv())
 addEventListener('granja:abrir', (e) => {
   const p = e.detail
+  // vecino creado por un visitante: conversa con su retrato (armado con lo que eligió) y su frase
+  if (p.id === 'vecino' && p.g?.vecino) { const g = p.g, voz = 'v' + ([...g.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4); return hablaCon(g.id, [{ quien: g.id, nombre: g.nombre || 'Vecino', retrato: retratoVecino(g.vecino), voz, cara: 'feliz', texto: p.texto }]) }
   if (p.id === 'vecino' || p.id === 'cerrada') return muestraAviso(p.titulo, p.texto, 3500)
   if (p.id === 'nathaly') return hablaCon('nathaly', charlaNathaly())
   if (p.id === 'kirara') return muestraAviso('Kirara', KIRARA[Math.floor(Math.random() * KIRARA.length)], 2600)

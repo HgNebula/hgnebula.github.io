@@ -3,7 +3,8 @@
 import { lienzo, datos, T } from './teselas.js'
 const enc = (s) => s.replace(/,/g, '').split('/').map(encodeURIComponent).join('/')
 const PACK = '/pueblo/farm/'
-const cargar = (u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = PACK + enc(u) })
+const img = window.__img || ((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = u }))
+const cargar = (u) => img(PACK + enc(u))
 const IN = 'Objects/Interior/'
 const HOJAS = {
   casa: 'Tileset/Tileset House.png', p1: IN + 'Part 1 copiar.png', p2: IN + 'Part 2 copiar.png', p11: IN + 'Part 11 copiar.png', otros: IN + 'Others.png',
@@ -99,7 +100,7 @@ const MUEBLES = [
   // ----- dormitorio (tecnologías) -----
   M('ropero', [32, 304, 32, 32], 19, 16.9, { caja: true, huella: [2, 1] }), M('ropero', [64, 304, 48, 32], 22, 16.9, { caja: true, huella: [3, 1] }),
   M('mesas', [136, 200, 51, 20], 28, 16.9, { huella: [3, 1] }), M('p2', [4, 10, 24, 20], 28, 16.4, { z: 0.6 }),
-  M('camas', [7, 269, 33, 34], 31.6, 18.6, { huella: [2, 2] }), M('p1', [152, 74, 17, 22], 31.6, 18.2, { z: 0.6 }),
+  M('camas', [7, 269, 33, 34], 31.6, 18.6, { huella: [2, 2] }), M('p1', [152, 74, 17, 22], 32.1, 18.2, { z: 0.6 }), // osito en la almohada derecha (en la izquierda duerme Darlan)
   M('comodas', [34, 98, 27, 12], 33.9, 16.9, { huella: [1, 1] }), M('p1', [66, 3, 11, 12], 33.9, 16.4, { z: 0.6 }),
   M('p11', [84, 165, 70, 40], 28, 22, { suelo: true }), M('mesas', [6, 230, 22, 20], 28, 21, { huella: [1, 1] }), M('p1', [65, 158, 14, 17], 28, 20.4, { z: 0.7 }),
   M('gatos', [4, 1, 22, 31], 18.2, 23.7, { huella: [1, 1] }), M('gatos', [99, 11, 24, 20], 20, 23.7, { huella: [1, 1] }), M('gatos', [290, 6, 12, 9], 21.5, 23.6, {}),
@@ -117,6 +118,7 @@ export const PUNTOS = [
   { x: 4, y: 17.4, id: 'sobre-mi', titulo: 'Sobre mí' },
   { x: 14, y: 20, id: 'contacto', titulo: 'Contacto' },
   { x: 20.5, y: 17.4, id: 'tecnologias', titulo: 'Mi equipo' },
+  { x: 29.8, y: 18.6, id: 'cama', titulo: 'Mi cama', verbo: 'Dormir' },
 ]
 
 // ============ casa de Nathaly (25 × 13): sala con chimenea y árbol de Navidad, y su cuarto rosado con las cosas de Kirara ============
@@ -166,7 +168,6 @@ const MUEBLES_N = [
 const L = (cara, texto) => ({ quien: 'darlan', cara, texto })
 const PUNTOS_N = [
   { x: 9.5, y: 6.4, id: 'cosa', titulo: 'Árbol de Navidad', lineas: [L('feliz', 'Nathaly deja su árbol armado todo el año.'), L('risa', 'Dice que así en su casa siempre es diciembre.')] },
-  { x: 3, y: 5.6, id: 'cosa', titulo: 'Chimenea', lineas: [L('normal', 'Las medias tienen nuestros nombres... y una para Kirara.'), L('feliz', 'En las noches de frío aquí se arman las mejores charlas.')] },
   { x: 14.6, y: 10.6, id: 'cosa', titulo: 'Camita de Kirara', lineas: [L('risa', 'La camita de Kirara. Aunque ella prefiere dormir en la cama de Nathaly.')] },
 ]
 

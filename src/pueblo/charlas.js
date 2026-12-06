@@ -21,7 +21,7 @@ const CONVERSACIONES = [
     N('risa', 'Jeje, ya me lo imaginaba. ¿Y qué estás haciendo ahora?'),
     D('feliz', 'Mi portafolio. Lo hice como un pueblito de videojuego.'),
     N('sorpresa', '¿Un pueblo entero? ¿Y yo salgo en él?'),
-    D('feliz', '¡Claro! Un pueblo sin mi mejor amiga no estaría completo.'),
+    D('feliz', '¡Claro que sí! Pienso poner a mis amigos por el pueblo.'),
     N('feliz', '¡Jeje! Entonces me quedo aquí cuidando la plaza.'),
   ],
   [

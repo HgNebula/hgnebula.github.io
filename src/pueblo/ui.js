@@ -1,6 +1,8 @@
 // Corta las hojas del pack de GUI (tiny RPG · Mana Soul, CC0) en imágenes sueltas para usarlas como marcos con CSS (border-image).
 const GUI = '/pueblo/gui/'
-const cargar = (u) => new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = u })
+// usa el cargador común de la pantalla de carga (con reintentos); aquí una imagen que no llega es un error
+const img = window.__img || ((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = u }))
+const cargar = (u) => img(u).then((i) => i || Promise.reject(new Error('No cargó ' + u)))
 const trozo = (img, x, y, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h); return `url(${c.toDataURL()})` }
 const raiz = document.documentElement.style
 const hoja = (n) => cargar(`${GUI}20250${n}-Sheet.png`)
@@ -24,7 +26,10 @@ async function montar() {
       p(`--fl-${k}`, trozo(img, 0, 0, w, h)); p(`--fl-${k}-h`, trozo(img, w, 0, w, h)); p(`--fl-${k}-p`, trozo(img, w * 2, 0, w, h))
     }
     // los paneles de 9 cortes se usan directo (la ruta se resuelve respecto a la página, no a la hoja de estilos)
-    for (const [k, n] of [['a', 'A'], ['b', 'B'], ['e', 'E']]) p('--panel-' + k, `url(${new URL(GUI, document.baseURI).href}20250420manaSoul9Slices${n}-Sheet.png)`)
+    // se precargan antes, para que la página no aparezca con los paneles todavía vacíos
+    const paneles = [['a', 'A'], ['b', 'B'], ['e', 'E']].map(([k, n]) => [k, `${new URL(GUI, document.baseURI).href}20250420manaSoul9Slices${n}-Sheet.png`])
+    await Promise.all(paneles.map(([, u]) => cargar(u)))
+    for (const [k, u] of paneles) p('--panel-' + k, `url(${u})`)
   } catch (e) { console.warn('GUI no disponible', e) }
   // piezas de interfaz del Farm RPG (papel, cuadro de diálogo festoneado y su colita) para variar del marco azul
   try {
@@ -85,6 +90,9 @@ async function farmUI() {
     let hx = 0, hy = 0; buscar: for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (d[(y * 32 + x) * 4 + 3] > 10) { hx = x + 1; hy = y + 1; break buscar }
     return `url(${c.toDataURL()}) ${hx} ${hy}`
   }
+  // manos del pack para agarrar a ORI: abierta al pasar encima y cerrada al arrastrarlo (punto activo en el centro de la palma)
+  const palma = (cx, cy) => `url(${recorte(hud, cx * 16, cy * 16, 16, 16, 2).toDataURL()}) 16 16`
+  p('--mano-abierta', palma(0, 3) + ', grab'); p('--mano-agarra', palma(1, 3) + ', grabbing')
   p('--cursor', mano(0, 0) + ', auto'); p('--cursor-h', mano(1, 0) + ', pointer'); p('--cursor-p', mano(0, 0) + ', pointer')
   // libro abierto partido en dos hojas (cada una se estira como marco de 9 cortes)
   p('--libro-i', `url(${recorte(libro, 0, 0, 121, 144).toDataURL()})`); p('--libro-d', `url(${recorte(libro, 120, 0, 120, 144).toDataURL()})`)

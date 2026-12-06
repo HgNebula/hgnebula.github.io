@@ -3,6 +3,8 @@
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
 import { armaInterior } from './interior.js'
 import { retocaSprite } from '../personajes.js'
+import { viste } from '../vecinos-arte.js'
+import { pixelesRuta, recorta } from '../png-datos.js'
 const enc = (s) => s.replace(/,/g, '').split('/').map(encodeURIComponent).join('/')
 export const PACK = '/pueblo/farm/'
 const cv = document.getElementById('mundo'), ctx = cv.getContext('2d')
@@ -11,7 +13,8 @@ const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // ============ utilidades ============
 // cada imagen cuenta para la barra de la pantalla de carga (window.__carga)
-const cargar = (u) => new Promise((ok) => { const C = (window.__carga ??= { total: 0, hechas: 0 }); C.total++; const listo = (v) => { C.hechas++; ok(v) }; const i = new Image(); i.onload = () => listo(i); i.onerror = () => { console.warn('No cargó', u); listo(null) }; i.src = PACK + enc(u) })
+const img = window.__img || ((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = u }))
+const cargar = (u) => img(PACK + enc(u))
 const lerp = (a, b, t) => a + (b - a) * t
 const suave = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 function hash(x, y) { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296 }
@@ -264,7 +267,7 @@ function construir() {
   spr(I.tendedero, 6, 10, 36, 21, 103 * T, 23.4 * T); ocupa(103 * T, 23 * T, 18)
   spr(I.picnic, 50, 2, 44, 44, 52 * T, 38 * T, { plano: true, ay: 22 }); ocupa(52 * T, 37 * T, 26)
   spr(I.pajarera, 3, 10, 11, 21, 62 * T, 14.6 * T)
-  spr(I.pila, 2, 5, 43, 38, 92 * T, 47.2 * T); spr(I.barriles, 41, 8, 15, 17, 75 * T, 23.4 * T); spr(I.baldes, 51, 3, 10, 12, 76.2 * T, 23.5 * T)
+  spr(I.pila, 2, 5, 43, 38, 92 * T, 47.2 * T); spr(I.baldes, 51, 3, 10, 12, 76.2 * T, 23.5 * T)
   objetos.push({ tipo: 'muneco', x: (PLAZA[0] + 2.8) * T, y: (PLAZA[1] + 4.2) * T })
   // más muñecos de nieve (solo se ven en invierno)
   for (const [mx, my] of [[34, 27.8], [70.5, 28.4], [95, 48.4], [12, 30]]) { objetos.push({ tipo: 'muneco', x: mx * T, y: my * T }); ocupa(mx * T, my * T, 10) }
@@ -406,10 +409,21 @@ const ANIMS = {
   azada: { dir: '4. Pickaxe, Hoe and Catching insects', n: 6, vel: 7, arma: 'Weapons/Hoe/1.png' },
   hoz: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Sickle/1.png' },
   hacha: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Axe/1.png' },
+  // dormido: el pack solo trae cabeza, ojos cerrados, pelo y manos (la cobija de la cama tapa el resto); sin ropa ni retoque
+  duerme: { dir: '19. Sleep', n: 2, vel: 1.1, dormir: true },
+  sienta: { dir: '18. Setting', n: 1, vel: 1 }, // en casa, antes de dormir
+  acaricia: { dir: '13.3 Carrying - Pick Up', n: 4, vel: 2.4, cuadros: [0, 0, 1] }, // agachado junto al perro, dándole palmaditas (el «Petting» del pack es a la altura de un caballo)
+  flauta: { dir: '22. Flute', n: 6, vel: 6, arma: ['Flute.png', 'Fx.png'], ojos: 'Green' }, // la flauta y sus notitas van en capas aparte; toca con los ojos cerrados (el pack solo trae esos)
 }
 const DIR_I = { abajo: 0, arriba: 1, der: 2, izq: 2 }
 const NI = "Character/NPC'S/Child/PNG/"
 const ANIMS_N = { quieto: { dir: 'Idle', n: 2, vel: 3 }, anda: { dir: 'Walk', n: 4, vel: 8 } }
+// herramienta o instrumento encima del personaje (una capa o varias juntas, p. ej. la flauta y sus notas)
+async function capasArma(a) {
+  const ims = (await Promise.all([a.arma].flat().map((u) => cargar(PJ + a.dir + '/' + u)))).filter(Boolean); if (ims.length < 2) return ims[0] || null
+  const c = lienzo(ims[0].width, ims[0].height), g = c.getContext('2d'); for (const im of ims) g.drawImage(im, 0, 0); return c
+}
+export { arma as armaPersona }
 async function arma(p) {
   const out = {}
   if (p.nino) { // niños: cuerpo, ojos, ropa, pelo y (quietos) su helado
@@ -423,13 +437,33 @@ async function arma(p) {
   }
   for (const [k, a] of Object.entries(ANIMS)) {
     if (!p.usa.includes(k)) continue
-    const capas = { piel: `Skins/${p.piel}.png`, ropa: `Clothers/Farm/${p.ropa}.png`, ojos: `Eyes/${p.ojos}.png`, pelo: `Hair's/${p.pelo}.png`, acc: p.acc && `Acc/${p.acc}.png` }
+    const capas = a.dormir
+      ? { piel: `Skins/${p.piel}.png`, ojos: `Eyes/${p.ojos.split('/')[0]}/Green.png`, pelo: `Hair's/${p.pelo}.png` } // dormido: ojos cerrados (una sola versión por género)
+      : { piel: `Skins/${p.piel}.png`, ropa: `Clothers/Farm/${p.ropa}.png`, ojos: `Eyes/${a.ojos ? p.ojos.split('/')[0] + '/' + a.ojos : p.ojos}.png`, pelo: `Hair's/${p.pelo}.png`, acc: p.acc && `Acc/${p.acc}.png`, acc2: p.acc2 && `Acc/${p.acc2}.png` }
     const ims = {}
-    await Promise.all(Object.entries(capas).map(async ([k, u]) => { if (!u) return; const im = await cargar(PJ + a.dir + '/' + u); if (!im) return; const cc = lienzo(im.width, 32); cc.getContext('2d').drawImage(im, 0, 0); ims[k] = cc }))
-    if (p.retoque) retocaSprite(p.retoque, ims, a.n) // Darlan: gorro, lentes, ropa negra… (ver personajes.js)
+    await Promise.all(Object.entries(capas).map(async ([k, u]) => {
+      if (!u) return
+      let im = await cargar(PJ + a.dir + '/' + u)
+      if (!im && u.includes('Santa hat')) im = await cargar(PJ + a.dir + '/' + u.replace('Santa hat', 'Santa Hat')) // en algunas animaciones el pack lo escribe con mayúscula
+      if (!im) return; const cc = lienzo(im.width, 32); cc.getContext('2d').drawImage(im, 0, 0); ims[k] = cc
+    }))
+    if (p.retoque && !a.dormir) retocaSprite(p.retoque, ims, a.n) // Darlan: gorro, lentes, ropa negra… (ver personajes.js)
+    if (p.vecino && ims.piel) { // vecinos creados por visitantes: tintes, peinados, ropa y accesorios nuevos (vecinos-arte.js)
+      // las capas se decodifican a mano y no se leen del canvas: con el ruido anti-rastreo de algunos navegadores los
+      // tintes (que buscan colores exactos) dejaban puntos sin teñir (ver png-datos.js)
+      const W = ims.piel.width, L = {}
+      await Promise.all(Object.entries(capas).map(async ([k, u]) => {
+        if (!u || !ims[k]) return
+        let D = await pixelesRuta(PACK, PJ + a.dir + '/' + u)
+        if (!D && u.includes('Santa hat')) D = await pixelesRuta(PACK, PJ + a.dir + '/' + u.replace('Santa hat', 'Santa Hat'))
+        L[k] = D ? recorta(D, 0, 0, W, 32) : ims[k].getContext('2d').getImageData(0, 0, W, 32)
+      }))
+      viste(L, p.vecino, a.n)
+      for (const [k, D] of Object.entries(L)) { const cc = ims[k] || (ims[k] = lienzo(W, 32)); cc.getContext('2d').putImageData(D, 0, 0) }
+    }
     const c = lienzo(a.n * 4 * 32, 32), g = c.getContext('2d')
-    for (const k of ['piel', 'ropa', 'ojos', 'pelo', 'acc']) if (ims[k]) g.drawImage(ims[k], 0, 0)
-    out[k] = { img: c, arma: a.arma ? await cargar(PJ + a.dir + '/' + a.arma) : null }
+    for (const k of ['atras', 'piel', 'ropa', 'ojos', 'pelo', 'acc2', 'acc', 'frente']) if (ims[k]) g.drawImage(ims[k], 0, 0)
+    out[k] = { img: c, arma: a.arma ? await capasArma(a) : null }
   }
   return out
 }
@@ -454,7 +488,7 @@ const ida = (pts, esperas = 2) => { const g = pts.map((p) => ({ ir: P(...p) }));
 const visita = (c, desde) => { const [px, py] = puerta(c); return [{ ir: P(px, desde) }, { ir: P(px, py + 0.3) }, { puerta: 5 + hash(px, py) * 4 }, { ir: P(px, desde) }] }
 const GENTE = [
   // Darlan (yo): el que pasea solo por el pueblo y el que manejas en «Modo jugar»
-  { yo: true, id: 'darlan', piel: 4, ropa: 'Red', ojos: 'Male/Black', pelo: 'Standard/Black', retoque: 'darlan', usa: ['quieto', 'anda', 'corre', 'riega', 'hoz', 'hacha'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
+  { yo: true, id: 'darlan', piel: 4, ropa: 'Red', ojos: 'Male/Black', pelo: 'Standard/Black', retoque: 'darlan', usa: ['quieto', 'anda', 'corre', 'riega', 'hoz', 'hacha', 'duerme', 'sienta', 'acaricia', 'flauta'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
   { piel: 1, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Standard/Ginger', acc: 'Farm', usa: ['quieto', 'pesca', 'anda'], en: [12.5, 19.6], vel: 22, guion: [{ pesca: 40, dir: 'arriba' }], casa: [[12.5, 22.6], [24.5, 25], [66.06, 25], [66.06, 22.3]] },
   { piel: 3, ropa: 'Pink', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [PLAZA[0] - 1.2, 38.6], vel: 18, guion: [{ charla: 3, dir: 'der' }, { espera: 3.4, dir: 'der' }], casa: [[82, 41.5], [82, 45], [89.7, 45.2], [89.7, 42.3]] },
   { piel: 4, ropa: 'Green', ojos: 'Male/Black', pelo: 'Sebastian/Black', usa: ['quieto', 'anda'], en: [PLAZA[0] + 1.0, 38.6], vel: 18, guion: [{ espera: 3, dir: 'izq' }, { charla: 3.4, dir: 'izq' }], casa: [[82.3, 44.8], [65.75, 45.1], [65.75, 42.3]] },
@@ -500,7 +534,8 @@ const estacion = () => vivo.est
 // avanza la hora y acerca estación / lluvia a lo elegido (corre aunque el fondo esté en pausa, para que los botones respondan)
 function transiciones(dt, corre) {
   if (clima.hora === 'ciclo') { if (corre) vivo.h = (vivo.h + dt / DIA) % 1 }
-  else { const meta = FIJAS[clima.hora]; let d = ((meta - vivo.h + 1.5) % 1) - 0.5; vivo.h = calmo || Math.abs(d) < 0.002 ? meta : (vivo.h + d * Math.min(1, dt * 2.5) + 1) % 1 }
+  // hora elegida a mano: el tiempo siempre avanza (como un día de verdad) y tarda unos segundos, así se ve el atardecer o el amanecer
+  else { const meta = FIJAS[clima.hora], d = (meta - vivo.h + 1) % 1; vivo.h = calmo || d < 0.002 || d > 0.998 ? meta : (vivo.h + Math.min(d, (0.03 + d * 0.32) * dt)) % 1 }
   const e = clima.est - vivo.est; vivo.est = calmo || Math.abs(e) < 0.01 ? clima.est : vivo.est + Math.sign(e) * Math.min(Math.abs(e), dt * 2.2)
   const ll = { sol: 0, lluvia: 1, tormenta: 1.6 }[clima.tiempo]; vivo.lluvia = calmo ? ll : vivo.lluvia + (ll - vivo.lluvia) * Math.min(1, dt * 1.5)
   vivo.rayo = Math.max(0, vivo.rayo - dt * 2.2)
@@ -686,60 +721,104 @@ function mueveMascotas(dt, g) {
   return k
 }
 
-// ============ fondo animado: de noche Darlan se va a casa y se queda adentro hasta la mañana ============
-// recorrido por la casa (losetas): chimenea, olla de la cocina, computadora del estudio, escritorio del cuarto, junto a la cama y de vuelta a la sala.
-// Al amanecer deja lo que esté haciendo y sale (ver salidaDesde).
-const GUION_CASA = [
-  { ir: P(8, 20.6) }, { ir: P(8, 17.9) }, { ir: P(4.3, 17.7) }, { espera: 6, dir: 'arriba' },
-  { ir: P(8, 17.9) }, { ir: P(8, 11.4) }, { ir: P(11.8, 11.2) }, { ir: P(11.8, 7) }, { ir: P(14.2, 6.8) }, { espera: 6, dir: 'arriba' },
-  { ir: P(14.6, 8.9) }, { ir: P(17.6, 8.9) }, { ir: P(26, 7.6) }, { espera: 9, dir: 'arriba' },
-  { ir: P(23.6, 8.2) }, { ir: P(23.6, 11.4) }, { ir: P(24.8, 11.7) }, { ir: P(24.8, 16.2) }, { ir: P(28, 17.8) }, { espera: 4, dir: 'arriba' },
-  { ir: P(29.8, 18.6) }, { espera: 10, dir: 'der' },
-  { ir: P(25, 19) }, { ir: P(15.4, 19) }, { ir: P(8.7, 19) }, { ir: P(8, 20.6) }, { espera: 3, dir: 'abajo' },
-]
+// ============ fondo animado: de noche Darlan vuelve a casa, pasa la noche en la sala (sofá, flauta junto a la chimenea, el perro) y a las 23:00 se acuesta ============
 const andaHacia = (g, [x, y], dt, vel) => {
   const dx = x - g.x, dy = y - g.y, d = Math.hypot(dx, dy); if (d < 1.2) return true
   g.x += (dx / d) * Math.min(d, vel * dt); g.y += (dy / d) * Math.min(d, vel * dt); g.anda = true
   g.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'; return false
 }
-// afuera: de noche se apura (corre y se salta las paradas) siguiendo su ruta hasta la puerta, y entra
+// camino más corto a la puerta siguiendo su ruta de siempre: hacia adelante o desandando lo caminado (sin las paradas)
+function caminoACasa(g) {
+  const L = GUION.length, k = g.paso % L, ir = (i) => GUION[i].ir
+  const largo = (pts) => pts.reduce((s, p, i) => s + Math.hypot(p[0] - (i ? pts[i - 1][0] : g.x), p[1] - (i ? pts[i - 1][1] : g.y)), 0)
+  const ida = [], vuelta = []
+  for (let i = k; i < L - 1; i++) if (ir(i)) ida.push([...ir(i), i])
+  for (let i = k - 1; i >= 0; i--) if (ir(i)) vuelta.push([...ir(i), i])
+  vuelta.push([...ir(L - 2), L - 2]) // del frente de la casa sube a la puerta
+  return largo(vuelta) < largo(ida) ? vuelta : ida
+}
 function rutinaYo(g, dt) {
   if (juego.enCasa) return enCasaFondo(g, dt)
   const L = GUION.length, noche = esNoche()
-  g.prisa = noche
-  if (noche) {
-    if (g.paso % L <= 1) g.paso += L - 2 - (g.paso % L) // acababa de salir: vuelve directo a la puerta
-    const p = GUION[g.paso % L]
-    if (p.espera || p.riega || p.charla || p.pesca) { g.paso++; g.pasoT = 0 }
-    else if (p.puerta) { // se desvanece en la puerta y la vista pasa adentro
-      g.t += dt; g.pasoT += dt; g.anda = false; g.corre = false; g.accion = ''; g.charla = false; g.dir = 'arriba'
-      g.alfa = Math.max(0, 1 - g.pasoT / 0.4)
-      if (g.pasoT > 0.5 && casas.darlan) cambia(entraFondo)
-      return
-    }
+  if (noche && !g.aCasa) { g.aCasa = caminoACasa(g); g.saluda = 0 }
+  if (!noche && g.aCasa) { // amaneció (o cambiaron la hora) antes de llegar: retoma su paseo desde el punto al que iba
+    const p = g.aCasa[0]; if (p) g.paso = p[2]; g.pasoT = 0; g.aCasa = null; g.alfa = 1
+  }
+  g.prisa = !!g.aCasa
+  if (g.aCasa) { // corre a casa; en la puerta se desvanece y la vista pasa adentro
+    g.t += dt; g.pasoT += dt; g.accion = ''; g.charla = false; g.anda = false
+    if (g.aCasa.length) { if (andaHacia(g, g.aCasa[0], dt, g.vel * 2.2)) { g.aCasa.shift(); g.pasoT = 0 } g.corre = g.anda; return }
+    g.corre = false; g.dir = 'arriba'; g.alfa = Math.max(0, g.alfa - dt / 0.4)
+    if (!g.alfa && casas.darlan) cambia(() => entraFondo())
+    return
   }
   mueve(g, dt)
-  g.corre = g.prisa && g.anda
+  g.corre = false
 }
-function entraFondo() {
+// dentro de la casa: del tapete de la entrada al dormitorio, junto a la cama
+const A_LA_CAMA = [[8, 20.6], [8.7, 19], [15.4, 19], [25, 19], [29.8, 18.6]]
+const CAMA = { x: 31.6 * T - 8, y: 18.6 * T - 34 } // almohada izquierda de la cama doble (centro de la cabeza) y borde de arriba de la cama
+function acuesta(g) { Object.assign(g, { duerme: true, alfa: 1, anda: false, corre: false, camaX: CAMA.x - 16, camaY: CAMA.y - 2, x: CAMA.x, y: 18.65 * T, casaEst: 'duerme' }) }
+// de 20:00 a 23:00 hace cosas en la sala; a las 23:00 (y hasta las 6:00) duerme
+const horaDeDormir = () => { const h = vivo.h * 24; return h >= 23 || h < 6 }
+const SALA = { sofa: [5.95, 19.4], frenteSofa: [6.2, 20.15], flauta: [4.6, 17.7], paso: [8, 20.6] }
+const TAREAS = ['sofa', 'flauta', 'perro', 'sofa']
+const DURA = { sofa: 13, flauta: 9, perro: 5 }
+function tareaEn(tipo, g, ya = false) { // { tipo, ruta (px), dura, t }; «ya» = empieza sentado sin caminar
+  const t = { tipo, ruta: [], dura: DURA[tipo] * (0.8 + Math.random() * 0.4), t: 0 }
+  if (g.accion === 'sienta' || g.casaEst === 'tarde' && g.tarea?.tipo === 'sofa') t.ruta.push(P(...SALA.frenteSofa)) // se levanta del sofá
+  if (tipo === 'sofa') { if (ya) Object.assign(g, { x: SALA.sofa[0] * T, y: SALA.sofa[1] * T }); else t.ruta.push(P(...SALA.frenteSofa), P(...SALA.sofa)) }
+  else if (tipo === 'flauta') t.ruta.push(P(...SALA.flauta))
+  else if (tipo === 'perro') { const p = casa.mascotas?.find((m) => m.tipo === 'perro'); if (!p) return tareaEn('flauta', g); p.vx = p.vy = 0; p.espera = 99; t.mascota = p; const lado = p.x < 8 * T ? 1 : -1; t.lado = lado; p.volteo = lado > 0; t.ruta.push([p.x + lado * 10, p.y + 1]) } // se agacha a su lado y el perro lo mira
+  return t
+}
+function entraFondo(dormido = false) {
   const g = gente[0], c = casas.darlan; if (!c) return
   casa = c; juego.enCasa = true
-  Object.assign(g, { x: c.entrada.x, y: c.entrada.y - 8, dir: 'arriba', alfa: 1, prisa: false, corre: false, sale: false, pasoC: 0, pasoT: 0 })
+  Object.assign(g, { x: c.entrada.x, y: c.entrada.y - 8, dir: 'arriba', alfa: 1, prisa: false, corre: false, sale: false, aCasa: null, duerme: false, casaEst: 'va', k: 0, pasoT: 0 })
+  if (dormido) { if (horaDeDormir()) acuesta(g); else Object.assign(g, { casaEst: 'tarde', tarea: tareaEn('sofa', g, true) }) }
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
 function enCasaFondo(g, dt) {
   g.t += dt; g.pasoT += dt; g.anda = false; g.accion = ''; g.charla = false; g.corre = false
   mueveMascotas(dt, g)
-  if (!g.sale && !esNoche()) g.sale = salidaDesde(g) // amaneció: va directo a la puerta desde el cuarto en que esté
+  // volvió a anochecer mientras salía: da la vuelta y regresa a la cama desde el punto más cercano del camino
+  if (g.sale && esNoche()) { let k = 0, dm = 1e9; A_LA_CAMA.forEach(([x, y], i) => { const d = Math.hypot(x * T - g.x, y * T - g.y); if (d < dm) { dm = d; k = i } }); Object.assign(g, { sale: null, alfa: 1, casaEst: 'va', k, pasoT: 0 }) }
   if (g.sale) { // baja a la puerta, se desvanece y la vista vuelve al pueblo
-    if (g.sale.length) { if (andaHacia(g, g.sale[0], dt, 30)) g.sale.shift(); return }
+    if (g.sale.length) { if (andaHacia(g, g.sale[0], dt, 36)) g.sale.shift(); return }
     g.dir = 'abajo'; g.alfa = Math.max(0, g.alfa - dt * 2.5); if (!g.alfa) cambia(saleFondo)
     return
   }
-  const p = GUION_CASA[g.pasoC % GUION_CASA.length], sigue = () => { g.pasoC++; g.pasoT = 0 }
-  if (p.dir) g.dir = p.dir
-  if (p.ir) { if (andaHacia(g, p.ir, dt, 26)) sigue() }
-  else if (p.espera && g.pasoT >= p.espera) sigue()
+  const noche = esNoche()
+  if (g.casaEst === 'va' && !g.aDormir && noche && !horaDeDormir() && g.k <= 1) { g.casaEst = 'tarde'; g.ti = -1; g.tarea = null } // aún es temprano: a la sala
+  if (g.casaEst === 'tarde') { // en la sala: sofá, flauta junto a la chimenea, acariciar al perro… hasta las 23:00
+    if (!noche) { soltarMascota(g); g.sale = salidaDesde(g); g.casaEst = 'va'; return }
+    if (horaDeDormir()) { // a dormir: se levanta y va al dormitorio
+      soltarMascota(g); const desde = g.tarea?.tipo === 'sofa' && !g.tarea.ruta.length ? [P(...SALA.frenteSofa)] : []
+      Object.assign(g, { casaEst: 'va', aDormir: true, k: 1, tarea: null, previa: desde }); return
+    }
+    if (!g.tarea) { g.ti = ((g.ti ?? -1) + 1) % TAREAS.length; g.tarea = tareaEn(TAREAS[g.ti], g) }
+    const ta = g.tarea
+    if (ta.ruta.length) { if (andaHacia(g, ta.ruta[0], dt, 30)) { ta.ruta.shift(); g.pasoT = 0 } return }
+    ta.t += dt
+    if (ta.tipo === 'sofa') { g.accion = 'sienta'; g.dir = 'abajo' }
+    else if (ta.tipo === 'flauta') { g.accion = 'flauta'; g.dir = 'abajo' }
+    else if (ta.tipo === 'perro') { g.accion = 'acaricia'; g.dir = ta.lado > 0 ? 'izq' : 'der' }
+    if (ta.t > ta.dura) { soltarMascota(g); g.ti = (g.ti + 1) % TAREAS.length; g.tarea = tareaEn(TAREAS[g.ti], g) }
+    return
+  }
+  if (g.casaEst === 'va') { // camina al dormitorio; si amanece en el camino, da la vuelta y sale
+    if (!noche) { g.aDormir = false; g.sale = salidaDesde(g); return }
+    if (g.previa?.length) { if (andaHacia(g, g.previa[0], dt, 34)) g.previa.shift(); return }
+    if (g.k < A_LA_CAMA.length) { if (andaHacia(g, P(...A_LA_CAMA[g.k]), dt, 34)) { g.k++; g.pasoT = 0 } return }
+    g.dir = 'der'; g.alfa = Math.max(0, 1 - g.pasoT / 0.35) // se mete a la cama
+    if (!g.alfa) acuesta(g)
+  } else if (g.casaEst === 'duerme') {
+    if (!noche) { Object.assign(g, { duerme: false, aDormir: false, casaEst: 'despierta', x: 29.8 * T, y: 18.6 * T, dir: 'izq', alfa: 0, pasoT: 0 }) } // amaneció: se levanta
+  } else if (g.casaEst === 'despierta') { // aparece junto a la cama, se despereza un momento y sale
+    g.alfa = Math.min(1, g.pasoT / 0.35)
+    if (g.pasoT > 1.6) g.sale = salidaDesde(g)
+  }
 }
 // camino a la puerta según el cuarto (cocina, estudio, sala, dormitorio); empieza en el punto más cercano del camino
 const SALIDAS = { k: [[11.8, 8], [11.8, 11.2], [8, 11.4], [8, 17.9]], e: [[17.6, 8.9], [14.6, 8.9], [11.8, 11.2], [8, 11.4], [8, 17.9]], s: [[8, 17.9]], d: [[25, 19], [15.4, 19], [8.7, 19]] }
@@ -748,10 +827,11 @@ function salidaDesde(g) {
   let i0 = 0, dm = 1e9; ruta.forEach(([px, py], i) => { const d = Math.hypot(px - x, py - y); if (d < dm) { dm = d; i0 = i } })
   return [...ruta.slice(i0), [8, 20.6], [casa.entrada.x / T, casa.entrada.y / T]].map(([px, py]) => P(px, py))
 }
+function soltarMascota(g) { const p = g.tarea?.mascota; if (p) p.espera = 0.5 }
 function saleFondo() {
   const g = gente[0], [px, py] = puertaGranja()
   juego.enCasa = false; casa = null
-  Object.assign(g, { x: px, y: py + 6, dir: 'abajo', alfa: 1, sale: false, paso: 0, pasoT: 0 })
+  Object.assign(g, { x: px, y: py + 6, dir: 'abajo', alfa: 1, sale: false, duerme: false, aCasa: null, casaEst: null, paso: 0, pasoT: 0 })
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
 const adentro = () => !!casa && (juego.modo === 'dentro' || (juego.modo === 'fondo' && juego.enCasa))
@@ -759,8 +839,24 @@ const adentro = () => !!casa && (juego.modo === 'dentro' || (juego.modo === 'fon
 const mira = (o, x, y) => { const dx = x - o.x, dy = y - o.y; o.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba' }
 // usar una herramienta: Darlan se queda quieto mientras dura la animación y el efecto llega a mitad del golpe
 function usa(accion, fn) { if (juego.uso) return; juego.uso = { accion, t: 0, dur: accion === 'riega' ? 1.15 : 0.5, fn, hecho: false } }
+// dormir en el modo jugar: se acuesta, la pantalla se oscurece, amanece y se levanta junto a la cama
+const SUEÑO = { acostarse: 0.5, negro: 1.4, amanece: 2.2, claro: 3.4, despierta: 4.2 }
+function dormir() {
+  if (!(esNoche() || vivo.h > 0.72)) { avisa('mensaje', { titulo: 'Mi cama', texto: 'Todavía es de día. Mejor duermo cuando oscurezca.' }); return }
+  const g = gente[0]; juego.durmiendo = { t: 0, hecho: false }
+  Object.assign(g, { duerme: true, alfa: 1, anda: false, corre: false, accion: '', camaX: CAMA.x - 16, camaY: CAMA.y - 2, x: 29.8 * T, y: 18.65 * T })
+  marcaCerca(null)
+}
+function sueña(g, dt) {
+  const s = juego.durmiendo; s.t += dt; g.t += dt; g.anda = false
+  if (!s.hecho && s.t >= SUEÑO.amanece) { // ya en negro: es la mañana siguiente (si la hora estaba fija en noche, vuelve al ciclo)
+    s.hecho = true; vivo.h = 0.27; if (clima.hora === 'noche') ponClima({ hora: 'ciclo' })
+  }
+  if (s.t >= SUEÑO.despierta) { juego.durmiendo = null; Object.assign(g, { duerme: false, x: 29.8 * T, y: 18.6 * T, dir: 'izq', alfa: 1 }); avisa('mensaje', { titulo: '¡Buenos días!', texto: 'Dormí de maravilla. Ya amaneció en el pueblo.' }) }
+}
 function juega(dt) {
   const g = gente[0]
+  if (juego.durmiendo) { control.accion = false; return sueña(g, dt) }
   g.t += dt; g.accion = ''; g.charla = false; g.alfa = 1
   if (juego.uso) { const u = juego.uso; u.t += dt; g.accion = u.accion; g.pasoT = u.t; if (!u.hecho && u.t >= u.dur * 0.55) { u.hecho = true; u.fn?.() } if (u.t >= u.dur) juego.uso = null; control.accion = false; return }
   let ix = control.quieto || juego.cambio ? 0 : control.x, iy = control.quieto || juego.cambio ? 0 : control.y
@@ -780,12 +876,12 @@ function juega(dt) {
   let cerca = null, ella = null
   if (juego.modo === 'fuera') {
     const [px, py] = puertaGranja(), [nx, ny] = puertaNathaly()
-    if (Math.abs(g.x - px) < 10 && g.y < py + 8 && iy < 0) entra('darlan')
-    if (Math.abs(g.x - nx) < 8 && g.y < ny + 8 && iy < 0) entra('nathaly')
+    if (Math.abs(g.x - px) < 10 && g.y < py + 8 && g.y > py - 10 && iy < 0) entra('darlan')
+    if (Math.abs(g.x - nx) < 8 && g.y < ny + 8 && g.y > ny - 10 && iy < 0) entra('nathaly')
     for (const c of CASAS) if (!c.granja && !c.id) { const [qx, qy] = puerta(c).map((v) => v * T); if (Math.hypot(g.x - qx, g.y - qy - 6) < 16) cerca = { id: 'cerrada', titulo: 'Casa de un vecino', texto: 'Está cerrada. La que tiene la puerta abierta es la mía, en la granja.' } }
     if (Math.hypot(g.x - nx, g.y - ny - 6) < 16) cerca = { id: 'puerta', titulo: 'Casa de Nathaly', texto: ellaEnCasa() ? 'Hay luz adentro. Sube a la puerta para entrar.' : 'Sube a la puerta para entrar.' }
     for (const a of animales) if (a.tipo === 'kirara' && !a.oculto && Math.hypot(a.x - g.x, a.y - g.y) < 16) cerca = { id: 'kirara', titulo: 'Kirara', a }
-    for (const o of gente) if (o !== g && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = o.especial ? { id: o.id, titulo: o.id === 'nathaly' ? 'Nathaly' : o.id } : { id: 'vecino', titulo: 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.' }
+    for (const o of gente) if (o !== g && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = o.especial ? { id: o.id, titulo: o.id === 'nathaly' ? 'Nathaly' : o.id } : { id: 'vecino', titulo: o.nombre || 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.', g: o }
     if (!cerca && Math.hypot(g.x - px, g.y - py - 26) < 34) cerca = { id: 'puerta', titulo: 'Mi casa', texto: 'Sube los escalones para entrar.' }
     // frutales y cultivos: se sacuden o se riegan / cosechan con la herramienta elegida
     if (!cerca) for (const o of A.frutales) if (Math.hypot(o.x - g.x, (o.y - g.y) * 1.4) < 24) { const F = FRUTALES[o.f]; cerca = { id: 'frutal', titulo: F.nombre, verbo: estAhora() === F.fruta && !(o.cosechado > 0) ? 'Sacudir' : 'Golpear', o } }
@@ -827,12 +923,14 @@ function juega(dt) {
       if (h.k === 'hacha') for (const o of objetos) if (o.tipo === 'arbol' && Math.hypot(o.x - fx, (o.y - fy) * 1.4) < 16) arbol = o
       usa(h.accion, h.k === 'hacha' ? () => arbol && sacude(arbol) : h.k === 'hoz' ? () => corta(g) : null); return
     }
+    if (cercaDe?.id === 'cama') { dormir(); return }
     if (cercaDe?.id === 'kirara') { cercaDe.a.emote = { c: [7, 13], t: 1.6 }; cercaDe.a.vx = cercaDe.a.vy = 0; cercaDe.a.espera = 2.5; mira(g, cercaDe.a.x, cercaDe.a.y) }
     if (cercaDe && !['puerta'].includes(cercaDe.id)) avisa('abrir', cercaDe)
   }
 }
 async function jugar(si) {
   const g = gente[0]
+  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null
   if (si) {
     await interior('darlan')
     const [px, py] = puertaGranja()
@@ -841,7 +939,7 @@ async function jugar(si) {
     const [px, py] = puertaGranja()
     juego.modo = 'fondo'; juego.zoom = juego.zoomV = 0; g.paso = 0; g.pasoT = 0; g.x = px; g.y = py + 6; g.alfa = 1; g.corre = false
     marcaCerca(null)
-    if (esNoche()) { await interior('darlan'); entraFondo(); return } // de noche vuelve directo a la vista de adentro
+    if (esNoche()) { await interior('darlan'); entraFondo(true); return } // de noche vuelve directo a la vista de adentro, ya dormido
   }
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
@@ -860,18 +958,47 @@ function emociona(o, cara) {
 // el cuadro de conversación avisa cada línea: el que habla muestra su emoción
 addEventListener('dialogo:linea', (e) => {
   const { quien, cara } = e.detail
-  const o = quien === 'darlan' ? gente[0] : juego.modo === 'dentro' && casa?.ella ? casa.ella : nathaly()
+  const o = quien === 'darlan' ? gente[0] : quien?.startsWith('v:') ? gente.find((g) => g.id === quien) : juego.modo === 'dentro' && casa?.ella ? casa.ella : nathaly()
   emociona(o, cara)
 })
 const elige = (i) => { if (i >= 0 && i < HERRAMIENTAS.length && inv.sel !== i) { inv.sel = i; avisa('inv', inv) } }
-window.__granja = { control, jugar, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
+// ============ vecinos creados por los visitantes de la página (ver creador.js y vecinos.js) ============
+// llegan como capas del pack ya validadas; pasean entre la calle principal y la plaza, saludan y de noche se van a casa
+const PUERTAS_V = [[[66.06, 25], [66.06, 22.3]], [[75.25, 25], [75.25, 22.7]], [[79.7, 25.2], [79.7, 22.2]], [[88.75, 25.2], [88.75, 22.2]]]
+const azar = (a, b) => a + Math.random() * (b - a)
+function paseoVisitante() {
+  const x1 = azar(30, 104), x2 = azar(30, 104), px = PLAZA[0] + azar(-2.5, 2.5)
+  return [{ ir: P(x1, 25.1) }, { espera: azar(2, 5), dir: 'abajo' }, { ir: P(px, 25.2) }, { ir: P(px, azar(26.6, 28)) }, { espera: azar(3, 6), dir: 'abajo' },
+    { ir: P(px, 25.2) }, { ir: P(x2, 25.1) }, { espera: azar(2, 4) }]
+}
+const visitantes = new Map(), turnos = new Map() // turno: si llega otro cambio o un borrado mientras se arma el sprite, el armado viejo se descarta
+async function agregaVecino(id, capas, { nombre, frase, mio } = {}) {
+  if (!gente.length) await new Promise((ok) => addEventListener('granja:lista', ok, { once: true }))
+  const turno = (turnos.get(id) || 0) + 1; turnos.set(id, turno)
+  const p = { ...capas, usa: ['quieto', 'anda'] }
+  const anims = await arma(p)
+  if (turnos.get(id) !== turno) return null
+  quitaVecino(id, false)
+  const x = azar(34, 100), casa = PUERTAS_V[Math.floor(Math.random() * PUERTAS_V.length)]
+  const g = { ...p, id: 'v:' + id, visitante: true, mio: !!mio, nombre, saludo: frase || '¡Hola! Acabo de mudarme al pueblo.', en: [x, 25.1], casa: [[x, 25.1], ...casa],
+    x: x * T, y: 25.1 * T, dir: 'abajo', anda: false, t: Math.random() * 3, alfa: 0, entra: 0, accion: '', paso: 0, pasoT: 0, vel: azar(14, 20), guion: paseoVisitante(), anims }
+  gente.push(g); visitantes.set(id, g)
+  return g
+}
+function quitaVecino(id, cancela = true) {
+  if (cancela) turnos.set(id, (turnos.get(id) || 0) + 1)
+  const g = visitantes.get(id); if (!g) return
+  visitantes.delete(id); const i = gente.indexOf(g); if (i > 0) gente.splice(i, 1)
+}
+window.__granja = { agregaVecino, quitaVecino, control, jugar, entra, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
   if (juego.zoomV !== juego.zoom) { const d = juego.zoom - juego.zoomV; juego.zoomV = Math.abs(d) < 0.01 ? juego.zoom : juego.zoomV + d * Math.min(1, dt * 8); ajustar() } // acercamiento suave
   if (juego.cambio) { const c = juego.cambio; c.t += dt; if (c.t > 0.25 && !c.hecho) { c.hecho = true; c.fn() } if (c.t > 0.5) juego.cambio = null }
   juego.fundido = juego.cambio ? 1 - Math.abs(juego.cambio.t - 0.25) / 0.25 : 0
-  for (const g of gente) { if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (g === gente[0] && juego.modo === 'fondo') rutinaYo(g, dt); else if (g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
+  if (juego.durmiendo) { const s = juego.durmiendo.t; juego.fundido = s < SUEÑO.acostarse ? 0 : s < SUEÑO.negro ? (s - SUEÑO.acostarse) / (SUEÑO.negro - SUEÑO.acostarse) : s < SUEÑO.amanece ? 1 : Math.max(0, 1 - (s - SUEÑO.amanece) / (SUEÑO.claro - SUEÑO.amanece)) }
+  for (const g of gente) { if (g.entra != null) { g.alfa = Math.min(1, (g.entra += dt) / 0.8); if (g.alfa >= 1) g.entra = null } if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (g === gente[0] && juego.modo === 'fondo') rutinaYo(g, dt); else if (g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
   if (juego.modo !== 'fondo') juega(dt)
   const duermen = esNoche()
   for (const a of animales) {
@@ -933,13 +1060,26 @@ function actualizar(dt) {
 
 // ============ dibujo ============
 const sombra = (x, y, rx, a = 0.22) => { ctx.fillStyle = `rgba(20,30,20,${a})`; ctx.beginPath(); ctx.ellipse(Math.round(x), Math.round(y), rx, rx * 0.4, 0, 0, 7); ctx.fill() }
+// «Zzz» que suben desde la cabeza al dormir: tres zetas de píxeles (blancas con borde oscuro) que crecen y se desvanecen
+function zetas(x, y, t) {
+  if (calmo) return
+  for (let i = 0; i < 3; i++) {
+    const u = (t * 0.4 + i / 3) % 1, s = 3 + Math.round(u * 2), zx = Math.round(x + u * 9 + Math.sin(u * 6 + i) * 1.5), zy = Math.round(y - u * 15)
+    const px = [];  for (let k = 0; k < s; k++) px.push([k, 0], [k, s - 1]); for (let k = 1; k < s - 1; k++) px.push([s - 1 - k, k])
+    ctx.globalAlpha = Math.min(1, (1 - u) * 2.5, u * 6)
+    ctx.fillStyle = '#24121a'; for (const [a, b] of px) ctx.fillRect(zx + a - 1, zy + b - 1, 3, 3)
+    ctx.fillStyle = '#ffffff'; for (const [a, b] of px) ctx.fillRect(zx + a, zy + b, 1, 1)
+  }
+  ctx.globalAlpha = 1
+}
 function dibujaPersona(g, t) {
+  if (g.duerme && g.anims.duerme) { const fr = calmo ? 0 : Math.floor(g.t * ANIMS.duerme.vel) % 2; ctx.globalAlpha = g.alfa; ctx.drawImage(g.anims.duerme.img, fr * 32, 0, 32, 32, Math.round(g.camaX), Math.round(g.camaY), 32, 32); ctx.globalAlpha = 1; zetas(g.camaX + 21, g.camaY + 9, g.t); return }
   const modo = g.accion && g.anims[g.accion] ? g.accion : g.anda ? (g.corre && g.anims.corre ? 'corre' : 'anda') : 'quieto', h = g.anims[modo], a = h.def || ANIMS[modo]
-  const di = DIR_I[g.dir], voltea = g.dir === 'izq', fr = Math.floor((g.accion ? g.pasoT : g.t) * a.vel) % a.n, col = di * a.n + fr
-  const x = Math.round(g.x), y = Math.round(g.y)
-  ctx.globalAlpha = g.alfa; sombra(x, y, 5, 0.25 * g.alfa)
+  const di = DIR_I[g.dir], voltea = g.dir === 'izq', paso = Math.floor((g.accion ? g.pasoT : g.t) * a.vel), fr = a.cuadros ? a.cuadros[paso % a.cuadros.length] : paso % a.n, col = di * a.n + fr
+  const x = Math.round(g.x), y = Math.round(g.y), alza = modo === 'sienta' ? -6 : 0 // sentado en el sofá: el dibujo sube al cojín (la posición en el piso no cambia, así el sofá no lo tapa)
+  ctx.globalAlpha = g.alfa; if (!alza) sombra(x, y, 5, 0.25 * g.alfa)
   ctx.save(); ctx.translate(x, y); if (voltea) ctx.scale(-1, 1)
-  ctx.drawImage(h.img, col * 32, 0, 32, 32, -16, -25, 32, 32)
+  ctx.drawImage(h.img, col * 32, 0, 32, 32, -16, -25 + alza, 32, 32)
   if (h.arma) { const c = h.arma.height, o = (c - 32) / 2; ctx.drawImage(h.arma, col * c, 0, c, c, -16 - o, -25 - o, c, c) }
   ctx.restore(); ctx.globalAlpha = 1
   if (!A.I.emojis) return
@@ -1166,6 +1306,7 @@ async function iniciar() {
   if (Q.get('cam')) [juego.camx, juego.camy] = Q.get('cam').split(',').map(Number)
   document.documentElement.classList.add('mundo-listo')
   window.__mundo = { juego, gente, A, objetos, animales }
+  avisa('lista')
   requestAnimationFrame(cuadro)
 }
 iniciar().catch((e) => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;z-index:99;top:60px;left:10px;color:#f88;background:#000a;padding:8px">${e.stack}</pre>`) })

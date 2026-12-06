@@ -5,7 +5,8 @@
 const enc = (s) => s.replace(/,/g, '').split('/').map(encodeURIComponent).join('/')
 const PACK = '/pueblo/farm/'
 const RET = 'Character/Character/Portrait/PNG/'
-const cargar = (u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = PACK + enc(u) })
+const img = window.__img || ((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { console.warn('No cargó', u); ok(null) }; i.src = u }))
+const cargar = (u) => img(PACK + enc(u))
 const lienzo = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c }
 const aLienzo = (im) => { const c = lienzo(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); return c }
 const lum = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b

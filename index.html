@@ -52,23 +52,50 @@ html.cargando{overflow:hidden}
   const lleno = el.querySelector('.c-lleno'), pollo = el.querySelector('.c-pollo'), pct = el.querySelector('.c-pct'), tip = el.querySelector('.c-tip')
   const TIPS = ['Preparando la tierra de la granja…', 'Despertando a los vecinos…', 'Regando los cultivos…', 'Colgando los toldos del mercado…', 'Encendiendo los faroles…', 'Buscando a Kirara…', 'Afinando la música…']
   let k = 0; const tt = setInterval(() => { tip.textContent = TIPS[++k % TIPS.length] }, 1700)
+  // siempre se entra por arriba: sin recordar el scroll anterior ni saltar al #ancla que quedó en la dirección
+  const conY = new URLSearchParams(location.search).has('y')
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+  const arriba = () => { if (!conY) scrollTo(0, 0) }
+  arriba()
+  // cargador común de imágenes: todos los módulos pasan por aquí, así la barra sabe cuánto falta.
+  // Si una imagen falla (pasa a veces en conexiones lentas), se reintenta antes de rendirse.
+  const C = (window.__carga = { total: 0, hechas: 0, ultima: performance.now() })
+  window.__img = (u) => new Promise((ok) => {
+    C.total++
+    const fin = (v) => { C.hechas++; C.ultima = performance.now(); ok(v) }
+    const prueba = (n) => {
+      const i = new Image()
+      i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => fin(i))
+      i.onerror = () => { if (n < 3) setTimeout(() => prueba(n + 1), 400 * (n + 1)); else { console.warn('No cargó', u); fin(null) } }
+      i.src = n ? u + (u.includes('?') ? '&' : '?') + 'r=' + n : u
+    }
+    prueba(0)
+  })
   let paginaLista = document.readyState === 'complete'; addEventListener('load', () => { paginaLista = true })
-  const t0 = performance.now(); let visto = 0, fin = false
-  const listo = () => raiz.classList.contains('mundo-listo') && raiz.classList.contains('gui-lista') && paginaLista
-  function paso() {
-    const c = window.__carga || { total: 0, hechas: 0 }, ok = listo()
-    const meta = ok ? 1 : Math.min(0.95, (c.total ? (c.hechas / c.total) * 0.85 : 0) + (raiz.classList.contains('gui-lista') ? 0.05 : 0) + (raiz.classList.contains('mundo-listo') ? 0.05 : 0))
-    visto += (meta - visto) * (ok ? 0.25 : 0.08); if (ok && visto > 0.99) visto = 1
-    const p = Math.round(visto * 100); lleno.style.width = p + '%'; pollo.style.left = p + '%'; pct.textContent = p + '%'
-    if (!fin && ((ok && visto >= 1) || performance.now() - t0 > 25000)) { fin = true; termina(); return }
+  const t0 = performance.now(); let visto = 0, quieto = 0, fin = false
+  // listo = mundo e interfaz armados, la página cargada y ninguna imagen pendiente durante un momento
+  const listo = () => raiz.classList.contains('mundo-listo') && raiz.classList.contains('gui-lista') && paginaLista && C.hechas >= C.total
+  function paso(ahora) {
+    const ok = listo(); quieto = ok ? quieto || ahora : 0
+    const firme = ok && ahora - quieto > 350
+    // la barra nunca retrocede: si aparecen imágenes nuevas, solo avanza más despacio
+    const meta = firme ? 1 : Math.min(0.96, (C.total ? (C.hechas / C.total) * 0.86 : 0) + (raiz.classList.contains('gui-lista') ? 0.05 : 0) + (raiz.classList.contains('mundo-listo') ? 0.05 : 0))
+    if (meta > visto) visto += (meta - visto) * (firme ? 0.3 : 0.08)
+    if (firme && visto > 0.99) visto = 1
+    const p = Math.floor(visto * 100); lleno.style.width = p + '%'; pollo.style.left = p + '%'; pct.textContent = p + '%'
+    // red de seguridad: si nada avanza en 20 s, se muestra igual para no dejar la página bloqueada
+    const atascado = ahora - t0 > 30000 && ahora - C.ultima > 20000
+    if (!fin && ((firme && visto >= 1) || atascado)) { fin = true; termina(); return }
     requestAnimationFrame(paso)
   }
   function termina() {
     clearInterval(tt)
-    Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(() => setTimeout(() => {
+    Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      arriba()
       el.classList.add('fuera'); el.setAttribute('aria-hidden', 'true'); raiz.classList.remove('cargando')
       setTimeout(() => el.remove(), 600)
-    }, 250))
+    })))
   }
   requestAnimationFrame(paso)
 })()
@@ -84,7 +111,14 @@ html.cargando{overflow:hidden}
   <button class="despejar" id="despejar" type="button" aria-pressed="false" aria-label="Despejar pantalla para ver el fondo" title="Despejar pantalla">
     <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" shape-rendering="crispEdges"><path class="ojo" d="M2 7h1V6h2V5h6v1h2v1h1v2h-1v1h-2v1H5v-1H3V9H2z"/><path class="pupila" d="M7 6h2v1h1v2H9v1H7V9H6V7h1z"/><path class="tacha" d="M2 13h1v-1h1v-1h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1H4v1H3v1H2z"/></svg>
   </button>
-  <nav aria-label="Principal">
+  <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu-movil" aria-label="Abrir menú">
+    <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z"/></svg>
+  </button>
+  <div class="menu-movil marco" id="menu-movil" hidden>
+    <nav aria-label="Menú"></nav>
+    <div class="mm-ajustes" role="group" aria-label="Ajustes"></div>
+  </div>
+  <nav class="principal" aria-label="Principal">
     <a class="boton chico" href="#servicios">Servicios</a>
     <a class="boton chico" href="#tecnologias">Equipo</a>
     <a class="boton chico" href="#proyectos">Proyectos</a>
@@ -240,6 +274,7 @@ html.cargando{overflow:hidden}
 <div class="botones-fijos">
   <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
   <button class="boton chico" type="button" popovertarget="panel-sonido">Sonido</button>
+  <button class="boton chico" type="button" data-creador>Tu vecino</button>
   <button class="boton chico morado" type="button" data-jugar>Modo jugar</button>
   <button class="boton chico" id="pausa" type="button" aria-pressed="false">Pausar fondo</button>
 </div>
@@ -277,10 +312,12 @@ html.cargando{overflow:hidden}
 
 <script type="module" src="/src/pueblo/ui.js"></script>
 <script type="module" src="/src/pueblo/carrusel.js"></script>
+<script type="module" src="/src/pueblo/menu.js"></script>
 <script type="module" src="/src/pueblo/granja/granja.js"></script>
 <script type="module" src="/src/pueblo/escena.js"></script>
 <script type="module" src="/src/pueblo/mascota.js"></script>
 <script type="module" src="/src/pueblo/jugar.js"></script>
+<script type="module" src="/src/pueblo/creador.js"></script>
 <script type="module" src="/src/pueblo/reloj.js"></script>
 <script type="module" src="/src/pueblo/musica.js"></script>
 <script type="module" src="/src/pueblo/ambiente.js"></script>

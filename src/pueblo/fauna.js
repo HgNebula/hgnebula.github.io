@@ -14,7 +14,7 @@ function prepara(ctx) {
   if (S) return S
   const n = ctx.sampleRate, b = ctx.createBuffer(1, n, n), d = b.getChannelData(0)
   for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
-  const total = ctx.createGain(); total.connect(salidaEfectos())
+  const total = ctx.createGain(); total.gain.value = 1.7; total.connect(salidaEfectos()) // refuerzo general: los animales e insectos se oían muy bajos (aparte de la barra «Efectos»)
   return (S = { ctx, ruido: b, total })
 }
 // nodo final de un sonido: volumen y lado (−1 izquierda … 1 derecha)

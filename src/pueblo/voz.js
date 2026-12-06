@@ -27,6 +27,9 @@ const TONOS = {
   // personajes con nombre del cuadro de conversación
   darlan: { f: 330, onda: 'square', dur: 0.05, vari: 0.05, vol: 0.045 },
   nathaly: { f: 780, onda: 'square', dur: 0.038, vari: 0.07, vol: 0.04 },
+  // vecinos de los visitantes: cada uno recibe una de estas voces según su id
+  v0: { f: 420, onda: 'square', dur: 0.045, vari: 0.06, vol: 0.045 }, v1: { f: 560, onda: 'square', dur: 0.042, vari: 0.06, vol: 0.045 },
+  v2: { f: 680, onda: 'triangle', dur: 0.04, vari: 0.07, vol: 0.06 }, v3: { f: 380, onda: 'triangle', dur: 0.05, vari: 0.05, vol: 0.06 },
 }
 
 function prepara() {
@@ -39,8 +42,12 @@ function prepara() {
   } catch { ctx = null }
 }
 // el primer toque o tecla habilita el audio
-const primera = () => { prepara(); if (ctx?.state === 'suspended') ctx.resume(); removeEventListener('pointerdown', primera, true); removeEventListener('keydown', primera, true) }
-addEventListener('pointerdown', primera, true); addEventListener('keydown', primera, true)
+// avisa «audio-listo» cuando ya se puede sonar (la mascota lo usa para saludar con voz)
+const primera = () => { prepara(); const listo = () => dispatchEvent(new Event('audio-listo')); if (ctx?.state === 'suspended') ctx.resume().then(listo, () => {}); else if (ctx) listo(); for (const ev of GESTOS) removeEventListener(ev, primera, true) }
+const GESTOS = ['pointerdown', 'pointerup', 'click', 'touchend', 'keydown']
+for (const ev of GESTOS) addEventListener(ev, primera, true)
+// si el navegador ya permite sonar sin gesto (sitio visitado a menudo o reproducción automática permitida en su configuración), la voz funciona desde el saludo
+try { prepara(); if (ctx?.state === 'running') queueMicrotask(primera); else ctx?.resume().then(() => { if (ctx.state === 'running') primera() }, () => {}) } catch {}
 
 // para los efectos del clima y de los animales: el contexto ya habilitado (o null si aún no hubo gesto), su salida y si vale la pena sonar
 export const audio = () => (ctx && ctx.state === 'running' ? ctx : null)
@@ -67,4 +74,45 @@ for (const r of document.querySelectorAll('[data-vol]')) {
   r.addEventListener('input', () => { ponVolumen(k, Number(r.value)); pinta() })
   if (k === 'voz') r.addEventListener('change', () => { prepara(); ctx?.resume(); ['feliz', 'normal', 'feliz'].forEach((t, i) => setTimeout(() => blip(t), i * 70)) }) // muestra de cómo suena
   pinta()
+}
+
+// ---------- efectos de la mascota (lanzarla, rebotar, estrellarse): sintetizados, sin archivos de audio ----------
+// fuerza 0..1 ajusta el volumen y el tono; van por el canal «Efectos» del panel de sonido
+const ultimoEf = {}
+let ruidoBuf = null
+const ruido = () => { if (!ruidoBuf) { ruidoBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate); const d = ruidoBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 } return ruidoBuf }
+export function efecto(tipo, fuerza = 1) {
+  if (!volumen.efectos || !ctx || ctx.state !== 'running' || document.hidden) return
+  const t0 = ctx.currentTime; if (t0 - (ultimoEf[tipo] || 0) < 0.06) return; ultimoEf[tipo] = t0
+  const f = Math.max(0.15, Math.min(1, fuerza)), sal = busEfectos
+  const tono = (onda, f1, f2, dur, vol, cuando = 0) => { // barrido de frecuencia con caída rápida
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = t0 + cuando
+    o.type = onda; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur)
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+    o.connect(g); g.connect(sal); o.start(t); o.stop(t + dur + 0.02)
+  }
+  const soplo = (f1, f2, dur, vol, q = 1.2) => { // ruido filtrado (golpes y zumbidos)
+    const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain()
+    s.buffer = ruido(); fl.type = 'bandpass'; fl.Q.value = q; fl.frequency.setValueAtTime(f1, t0); fl.frequency.exponentialRampToValueAtTime(f2, t0 + dur)
+    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur)
+    s.connect(fl); fl.connect(g); g.connect(sal); s.start(t0); s.stop(t0 + dur + 0.02)
+  }
+  if (tipo === 'lanza') soplo(500, 2200, 0.22, 0.18 * f, 0.9) // zumbido al salir volando
+  else if (tipo === 'rebote') { tono('square', 180 + 220 * f, 420 + 380 * f, 0.09, 0.05 * f); tono('triangle', 90 + 60 * f, 60, 0.08, 0.12 * f) } // «boing» + golpecito
+  else if (tipo === 'golpe') { tono('triangle', 140, 40, 0.28, 0.3); soplo(900, 200, 0.22, 0.32); tono('square', 900, 300, 0.25, 0.035, 0.12) } // se estrella: golpe seco y un «uuu» que baja
+  else if (tipo === 'aterriza') { tono('triangle', 110, 60, 0.12, 0.16 * f); soplo(600, 250, 0.08, 0.08 * f) }
+  else if (tipo === 'agarra') tono('square', 520, 880, 0.06, 0.04) // se agarra de una ventana: «pop»
+  else if (tipo === 'abre') { soplo(2600, 700, 0.18, 0.16, 0.6); tono('triangle', 150, 70, 0.12, 0.16); tono('square', 400, 1200, 0.18, 0.05, 0.14) } // ¡rrrip! se rompe la cinta, se abren las solapas y ORI sale
+  // ---- girándolo como hélice (fuerza = nivel 1..3) ----
+  else if (tipo === 'giro') { const n = Math.round(fuerza); soplo(300 + n * 260, 700 + n * 600, 0.16, 0.05 + n * 0.035, 1.4); if (n === 3) tono('sawtooth', 160, 220, 0.14, 0.02) } // «fiuu» por vuelta, más agudo y fuerte
+  else if (tipo === 'nivel') { const n = Math.round(fuerza); [0, 0.07, 0.14].slice(0, n).forEach((d, i) => tono('square', 440 * 2 ** (i * 4 / 12 + (n - 1) * 0.25), 440 * 2 ** (i * 4 / 12 + (n - 1) * 0.25) * 1.02, 0.09, 0.04, d)) } // sube de nivel: arpegio
+  else if (tipo === 'lanzaFuerte') { const n = Math.round(fuerza); soplo(400, 3200 + n * 600, 0.3 + n * 0.08, 0.2 + n * 0.06, 0.7); tono('sawtooth', 120 + n * 60, 900 + n * 300, 0.25, 0.03 + n * 0.01) } // sale disparado
+  else if (tipo === 'reboteFuerte') { const n = Math.round(fuerza); tono('square', 300 + n * 160, 900 + n * 260, 0.11, 0.05 + n * 0.012); tono('triangle', 160, 50, 0.12, 0.14 + n * 0.03); if (n === 3) soplo(2500, 900, 0.07, 0.08, 2) } // «boing» metálico
+  else if (tipo === 'derrumbe') { for (let i = 0; i < 9; i++) { const d = i * 0.11 + Math.random() * 0.06; tono('triangle', 120 + Math.random() * 80, 40, 0.18, 0.16, d); tono('square', 500 + Math.random() * 500, 150, 0.07, 0.025, d) } } // todo cayendo: golpes en cascada
+  else if (tipo === 'arregla') { [0, 4, 7, 12, 16, 19, 24].forEach((st, i) => tono('square', 523 * 2 ** (st / 12), 523 * 2 ** (st / 12) * 1.01, 0.12, 0.035, i * 0.07)); tono('sine', 300, 1400, 0.6, 0.05) } // magia: arpegio que sube
+  else if (tipo === 'golpeFuerte') { // estrellón según el nivel: más grave, más largo y con eco de escombros
+    const n = Math.round(fuerza); tono('triangle', 150, 32, 0.4 + n * 0.12, 0.34 + n * 0.03); soplo(1200, 120, 0.3 + n * 0.1, 0.36 + n * 0.04, 0.8); tono('sine', 70, 28, 0.5 + n * 0.15, 0.3)
+    for (let i = 1; i < n + 1; i++) tono('square', 700 - i * 90, 200, 0.08, 0.03, 0.1 + i * 0.09) // pedacitos que caen
+    tono('square', 1000, 260, 0.4, 0.035, 0.2 + n * 0.08) // «uuuu» mareado
+  }
 }

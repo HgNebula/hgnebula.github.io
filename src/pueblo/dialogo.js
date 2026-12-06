@@ -18,6 +18,7 @@ function arma() {
 }
 
 // lineas: [{ quien: 'nathaly' | 'darlan', cara: 'feliz', texto: '...' }]
+// los vecinos de los visitantes traen además nombre, retrato (promesa de la hoja, ver vecinos-retrato.js) y voz
 export function conversa(lineas) {
   if (abierto) return Promise.resolve()
   const c = caja || arma(), p = c.querySelector('.dl-p'), sr = c.querySelector('.sr-solo'), nom = c.querySelector('.dl-nombre'), cv = c.querySelector('canvas'), g = cv.getContext('2d')
@@ -40,7 +41,7 @@ export function conversa(lineas) {
         // avanza 1 letra (2 si va con prisa); las pausas en la puntuación dan ritmo
         const ch = texto[escrito]; escrito++; tLetra = ahora + ('.!?…'.includes(ch) ? 180 : ',;:'.includes(ch) ? 90 : 0)
         p.textContent = texto.slice(0, escrito)
-        if (suena(ch)) blip(lineas[i].quien, true)
+        if (suena(ch)) blip(lineas[i].voz || lineas[i].quien, true)
         if (escrito >= texto.length) termina()
       }
       pinta(ahora); raf = requestAnimationFrame(bucle)
@@ -49,13 +50,13 @@ export function conversa(lineas) {
     const siguiente = async () => {
       i++
       if (i >= lineas.length) return cierra()
-      const l = lineas[i], per = PERSONAJES[l.quien]
+      const l = lineas[i], per = PERSONAJES[l.quien] || { nombre: l.nombre || 'Vecino' }
       texto = l.texto; escrito = 0; listo = false; p.textContent = ''; sr.textContent = `${per.nombre}: ${texto}`; c.classList.remove('listo')
       nom.textContent = per.nombre; c.dataset.quien = l.quien
       cara = CARAS[l.cara] || CARAS.normal
       // el pueblo muestra la emoción sobre la cabeza del que habla
       dispatchEvent(new CustomEvent('dialogo:linea', { detail: { quien: l.quien, cara: l.cara } }))
-      hoja = await retrato(l.quien)
+      hoja = null; hoja = await (l.retrato || retrato(l.quien))
     }
     const avanza = () => { if (!listo) termina(); else siguiente() }
     const cierra = () => {

@@ -3,6 +3,7 @@
 // nevada (invierno) = viento suave. Lee el estado del motor del fondo (window.__granja.vivo) y sigue sus transiciones.
 // Usa el audio de voz.js y sale por el volumen «Efectos» del panel «Sonido»; no suena hasta el primer gesto del visitante.
 import { audio, sonidosActivos, salidaEfectos } from './voz.js'
+const REFUERZO = 0.8 // lluvia, tormenta y viento sonaban muy fuertes: ajuste general, aparte de la barra «Efectos»
 
 let A = null // nodos, se arman la primera vez que hace falta
 const lim = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v))
@@ -61,7 +62,7 @@ setInterval(() => {
   const L = G.vivo.lluvia, nieve = Math.round(G.vivo.est) === 3, rayo = G.vivo.rayo
   if (!A) { if (L < 0.02) { rayoAntes = rayo; return } A = arma(ctx) }
   const t = ctx.currentTime, suave = (p, v) => p.setTargetAtTime(v, t, 0.5)
-  suave(A.total.gain, sonidosActivos() && !document.hidden ? 1 : 0)
+  suave(A.total.gain, sonidosActivos() && !document.hidden ? REFUERZO : 0)
   const lluvia = nieve ? 0 : L
   suave(A.siseo.gain, 0.09 * lim(lluvia))
   suave(A.cuerpo.gain, 0.12 * lim((lluvia - 0.3) / 1.3))
