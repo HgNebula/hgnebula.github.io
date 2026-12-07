@@ -17,7 +17,7 @@ const ERRORES = {
   ia: 'Nuestro moderador no aprobó ese nombre o frase. Prueba con algo más amable.',
   revision: 'No pudimos revisar tu texto ahora mismo. Inténtalo en un rato.',
   dibujo: 'Nuestro moderador no aprobó el retoque del retrato. Cambia el dibujo o quítalo con «Quitar retoque».',
-  'una-por-ip': 'Desde tu conexión ya se creó un vecino. Solo se permite uno por persona.',
+  'una-por-ip': 'Desde esta red (wifi) ya se crearon todos los vecinos permitidos por hoy. Prueba más tarde o créalo con los datos móviles; luego puedes volver al wifi sin problema.',
   datos: 'Revisa el nombre (al menos 2 letras) y la frase.',
   espera: 'Muchos cambios seguidos. Inténtalo en unos minutos.',
   turnstile: 'No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.',

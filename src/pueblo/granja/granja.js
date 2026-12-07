@@ -1009,9 +1009,20 @@ async function ponRemoto(id, { capas, dueno, nombre, z, x, y, d }) {
   remotos.set(id, r)
   const v = visitantes.get(id); if (v) v.enLinea = true // su versión «vecino que pasea» se esconde mientras juega
 }
+// Predicción de movimiento (dead reckoning): con las dos últimas posiciones recibidas se calcula hacia dónde y qué tan rápido
+// camina cada jugador; entre un mensaje y el siguiente se le sigue moviendo así (como máximo 0,25 s), en vez de dejarlo
+// esperando. Con red lenta se ve fluido; el mensaje siguiente corrige cualquier diferencia.
+const PREDICE_MAX = 0.25, VEL_MAX = 130
 function mueveRemoto(id, { z, x, y, d, a, c, ac }) {
   const r = remotos.get(id); if (!r) return
-  if (r.z !== z) { r.x = x; r.y = y; r.alfa = 0; r.entra = 0 } // cambió de zona: aparece directo en la puerta
+  const ahora = performance.now(), dtm = (ahora - (r.tRec || 0)) / 1000
+  if (r.z !== z) { r.x = x; r.y = y; r.alfa = 0; r.entra = 0; r.vx = r.vy = 0 } // cambió de zona: aparece directo en la puerta
+  else if (a && r.rx != null && dtm > 0.03 && dtm < 0.6) {
+    let vx = (x - r.rx) / dtm, vy = (y - r.ry) / dtm; const v = Math.hypot(vx, vy)
+    if (v > VEL_MAX) { vx *= VEL_MAX / v; vy *= VEL_MAX / v }
+    r.vx = vx; r.vy = vy
+  } else r.vx = r.vy = 0
+  r.rx = x; r.ry = y; r.tRec = ahora; r.pred = 0
   Object.assign(r, { z, tx: x, ty: y, dir: d, anda: a, corre: c, accion: ac || '' })
   if (ac) r.pasoT = 0
 }
@@ -1025,6 +1036,12 @@ function actualizaRemotos(dt) {
     r.t += dt; r.pasoT += dt
     if (r.entra != null) { r.alfa = Math.min(1, (r.entra += dt) / 0.5); if (r.alfa >= 1) r.entra = null }
     if (r.emote && (r.emote.t -= dt) <= 0) r.emote = null
+    // sigue su trayectoria mientras llega el próximo mensaje (afuera no atraviesa paredes ni árboles)
+    if (r.anda && (r.vx || r.vy) && r.pred < PREDICE_MAX) {
+      const k = Math.min(dt, PREDICE_MAX - r.pred), nx = r.tx + r.vx * k, ny = r.ty + r.vy * k
+      if (r.z !== 'fuera' || libreFuera(nx, ny)) { r.tx = nx; r.ty = ny }
+      r.pred += k
+    }
     const dx = r.tx - r.x, dy = r.ty - r.y, dist = Math.hypot(dx, dy)
     if (dist > 90) { r.x = r.tx; r.y = r.ty } // salto grande (pestaña dormida, red lenta): se pone en su sitio
     else if (dist > 0.3) { const k = Math.min(1, dt * 12); r.x += dx * k; r.y += dy * k }
