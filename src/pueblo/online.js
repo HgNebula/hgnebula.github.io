@@ -36,6 +36,7 @@ const log = panel.querySelector('.ol-log'), form = panel.querySelector('form'), 
 const cuenta = panel.querySelector('.ol-cuenta'), rueda = document.getElementById('rueda'), capa = document.getElementById('etiquetas')
 const botonRueda = panel.querySelector('.ol-emo')
 
+let como = null // 'darlan' | 'vecino': con quién entra quien tiene las dos cosas (se vuelve a preguntar al salir de línea)
 let ws = null, yo = null, activo = false, espera = 2000, ping = 0, tMov = 0, ultimo = '', raf = 0, reintento = 0
 const jugadores = new Map() // id → { nombre, dueno, vecino, nodo, globo, tGlobo }
 const silenciados = new Set()
@@ -69,8 +70,14 @@ function agrega({ id, nombre, texto, sistema: sis, dueno }) {
 // ---------- conexión ----------
 function conecta() {
   if (!API) { sistema('El modo online no está disponible aquí.'); return apaga() }
-  const l = llave(), admin = claveAdmin(), v = miVecino()
-  if (!admin && !(l && v)) { pideVecino(); return apaga(false) }
+  const l = llave(), v = miVecino(), conVecino = !!(l && v)
+  let admin = claveAdmin()
+  if (!admin && !conVecino) { apaga(false); return pideVecino() }
+  // con la clave de administrador y un vecino guardados en este navegador: se pregunta con quién entrar
+  if (admin && conVecino) {
+    if (!como) { apaga(false); return eligeComo(v) }
+    if (como === 'vecino') admin = ''
+  }
   activo = true; boton.setAttribute('aria-pressed', 'true'); boton.textContent = 'Salir de línea'
   panel.hidden = false; raiz.classList.add('en-linea')
   if (!log.children.length) sistema('Conectando…')
@@ -179,7 +186,7 @@ async function pintaHud(v) {
 // ---------- apagar ----------
 export function apaga(aviso = true) {
   const estaba = activo
-  activo = false; clearTimeout(reintento); clearInterval(ping); cancelAnimationFrame(raf)
+  activo = false; como = null; clearTimeout(reintento); clearInterval(ping); cancelAnimationFrame(raf)
   if (ws) { try { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'sale' })); ws.onclose = null; ws.close(1000) } catch { /* nada */ } ws = null }
   limpiaJugadores(); yo = null; cierraRueda()
   boton.setAttribute('aria-pressed', 'false'); boton.textContent = 'En línea'
@@ -197,6 +204,19 @@ function pideVecino() {
   b.addEventListener('click', () => { panel.hidden = true; abreCreador() })
   const li = document.createElement('li'); li.className = 'sis'; li.append(b); log.append(li)
   form.hidden = true
+}
+
+// clave de administrador y vecino en el mismo navegador: dos botones para elegir con quién entrar
+function eligeComo(v) {
+  panel.hidden = false; log.replaceChildren(); form.hidden = true
+  sistema('¿Con quién quieres entrar al pueblo?')
+  const li = document.createElement('li'); li.className = 'sis'
+  for (const [valor, texto] of [['vecino', `Como ${v.nombre}`], ['darlan', 'Como Darlan']]) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'boton chico', textContent: texto })
+    b.addEventListener('click', () => { como = valor; form.hidden = false; log.replaceChildren(); conecta() })
+    li.append(b, ' ')
+  }
+  log.append(li)
 }
 
 // ---------- enviar ----------
