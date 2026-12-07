@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "demo:mercaderismo": "node scripts/demo-mercaderismo.mjs",
-    "demo:mintakarq": "node scripts/demo-mintakarq.mjs"
+    "demo:mintakarq": "node scripts/demo-mintakarq.mjs",
+    "demo:chinesewithori": "node scripts/demo-chinesewithori.mjs"
   },
   "dependencies": {
     "@fontsource-variable/pixelify-sans": "^5.3.0",

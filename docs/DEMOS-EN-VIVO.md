@@ -306,6 +306,39 @@ npm run demo:mintakarq
 
 ---
 
+### 3.7 ChineseWithOri: la app Android real compilada a WebAssembly (Compose Multiplatform)
+
+ChineseWithOri es una app Android nativa (Kotlin + Jetpack Compose). Un navegador no puede ejecutar Android, pero **Compose Multiplatform** compila el mismo código de interfaz a **Kotlin/Wasm**: Skia (el motor de dibujo de Compose) también corre en WebAssembly y pinta la app en un `<canvas>`.
+
+**Cómo se armó, sin tocar el build de Android**
+
+- `ChineseWithOri/web/` es un build de Gradle aparte (Kotlin 2.4, Compose Multiplatform 1.13). Su fuente es la **misma carpeta** `app/src/main/java`, menos los archivos exclusivos de Android.
+- Todo lo que depende de Android quedó aislado en `app/.../plataforma/`. Cada archivo tiene su gemelo web en `web/src/wasmJsMain/kotlin/plataforma/`, con los mismos nombres:
+
+  | En el teléfono | En la web |
+  |---|---|
+  | SharedPreferences y un archivo JSON | `localStorage` (prefijo `cwo.`) |
+  | TextToSpeech | Web Speech API (voz `zh-CN` del navegador) |
+  | AudioTrack (pitidos de ORI) | Web Audio |
+  | `res/drawable` y `res/font` | recursos de Compose (`composeResources/`) |
+  | selector de archivos, Toast, AlarmManager | descarga o apertura de archivos, aviso en la página; sin recordatorio |
+  | BackHandler, keepScreenOn | sin efecto |
+
+- La interfaz completa vive en `App.kt`, que es común. `MainActivity` (Android) y `Main.kt` (web) solo preparan lo suyo y la llaman.
+- Lo que Kotlin/Wasm no trae se reescribió en código común y sirve igual en las dos plataformas:
+  - `java.time.LocalDate` pasó a la clase `Dia`;
+  - `java.text.Normalizer` pasó a `sinTildes()`;
+  - `\p{IsHan}` y `Character.UnicodeScript` pasaron a `esHan()`;
+  - `Math.floorMod` pasó a `.mod()`.
+
+  Las 37 pruebas de Android siguen pasando.
+- **Letra china:** en el navegador Compose no ve las fuentes del sistema. Por eso `web/herramientas/fuente-china.mjs` recorta Noto Sans SC (OFL) a los caracteres que usan la app y el contenido de ejemplo (unos 400, 146 KB), y `Main.kt` la precarga como letra de respaldo con `FontFamily.Resolver.preload`.
+- **Contenido:** siempre `contenido-ejemplo/`. El de los libros nunca entra a este build.
+
+**Regenerarla:** `npm run demo:chinesewithori`. Compila con Gradle (necesita `JAVA_HOME`, sirve el JDK de Android Studio) y copia `web/build/dist/wasmJs/productionExecutable/` a `public/demos/chinesewithori/`, sin el `.map`.
+
+**Peso:** unos 15 MB en disco y unos 6 MB comprimidos en la primera visita (Skia ocupa 3 MB y la app 1,5 MB).
+
 ## 4. Los demás proyectos
 
 | Proyecto | Plan |
