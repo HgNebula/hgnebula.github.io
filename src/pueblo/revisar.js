@@ -2,13 +2,20 @@
 // guardada como secreto ADMIN_CLAVE en Cloudflare). Muestra los reportados y ocultos con su retrato, nombre y frase, y
 // permite volver a mostrarlos, ocultarlos o borrarlos. La página en sí no tiene nada secreto: sin la clave, la API no
 // responde nada.
-import { API } from './api.js'
+import { API, LOCAL } from './api.js'
 import { retratoVecino } from './vecinos-retrato.js'
 
 const CLAVE = 'pueblo.admin', MOTIVO = { dibujo: 'dibujo', nombre: 'nombre', frase: 'frase', otro: 'otra cosa' }
 const $ = (s) => document.querySelector(s)
 const form = $('#entrar'), campo = $('#clave'), recuerda = $('#recuerda'), salir = $('#salir'), filtros = $('#filtros'), lista = $('#lista'), aviso = $('#aviso')
-let clave = '', ver = 'reportados'
+let clave = '', ver = 'todos' // se abre con todos los vecinos; los filtros dejan ver solo los reportados u ocultos
+// en local la página habla con el servidor de pruebas de este equipo, no con el de verdad: se avisa para no confundirse
+if (LOCAL) {
+  const n = document.createElement('p'); n.className = 'nota-local'
+  n.append('Estás en la copia local: aquí solo salen los vecinos de prueba de tu computadora. Los vecinos de tus visitantes están en ')
+  const a = Object.assign(document.createElement('a'), { href: 'https://hgnebula.github.io/revisar.html', textContent: 'hgnebula.github.io/revisar.html' })
+  n.append(a, '.'); form.before(n)
+}
 try { clave = localStorage.getItem(CLAVE) || '' } catch { /* modo privado */ }
 
 async function pide(ruta, opciones = {}) {

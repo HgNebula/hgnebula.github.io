@@ -30,6 +30,8 @@
   .acciones{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
   #aviso{color:#ffe9a8;min-height:1.4em}
   .vacio{color:#ffe9a8}
+  .nota-local{background:#ffd75e;border:3px solid #6b3a22;padding:8px 12px;margin:0 0 12px}
+  .nota-local a{color:#7a3418;font-weight:700}
 </style>
 </head>
 <body>
@@ -43,9 +45,9 @@
     <button type="button" id="salir" hidden>Olvidar clave</button>
   </form>
   <div class="fila caja" id="filtros" hidden role="group" aria-label="Qué mostrar">
-    <button type="button" data-ver="reportados" aria-pressed="true">Reportados y ocultos</button>
+    <button type="button" data-ver="todos" aria-pressed="true">Todos</button>
+    <button type="button" data-ver="reportados" aria-pressed="false">Reportados y ocultos</button>
     <button type="button" data-ver="ocultos" aria-pressed="false">Solo ocultos</button>
-    <button type="button" data-ver="todos" aria-pressed="false">Todos</button>
     <button type="button" id="recarga">↻ Recargar</button>
   </div>
   <p id="aviso" aria-live="polite"></p>
