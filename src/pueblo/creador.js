@@ -52,7 +52,7 @@ dlg.innerHTML = `
     <div class="cr-ts"></div>
     <p class="cr-error" role="alert"></p>
     <div class="cr-acciones">
-      <button class="boton chico" type="button" data-azar>Al azar 🎲</button>
+      <span class="cr-mini cr-azar" role="group" aria-label="Personaje al azar">Al azar: <button type="button" data-azar="chico">Chico</button><button type="button" data-azar="chica">Chica</button></span>
       <button class="boton chico morado" type="submit" value="guardar">Mudarse al pueblo</button>
     </div>
   </form>`
@@ -102,7 +102,7 @@ lista.addEventListener('click', (e) => {
   const k = b.dataset.k, L = CATALOGO[k], i = L.findIndex(([v]) => v === d[k])
   d = { ...d, [k]: L[(i + Number(b.dataset.d) + L.length) % L.length][0] }; pinta()
 })
-dlg.querySelector('[data-azar]').addEventListener('click', () => { d = { ...d, ...alAzar() }; pinta() })
+for (const b of dlg.querySelectorAll('[data-azar]')) b.addEventListener('click', () => { d = { ...d, ...alAzar(b.dataset.azar) }; pinta() })
 dlg.querySelector('[data-gira]').addEventListener('click', () => { dir = (dir + 1) % 4 })
 btnAnda.addEventListener('click', () => { anda = !anda; btnAnda.setAttribute('aria-pressed', String(anda)) })
 dlg.querySelector('[data-retoca]').addEventListener('click', async () => {

@@ -31,7 +31,8 @@ export const CATALOGO = {
     ['celestes', 'Celestes', ['#1f5a80', '#7ad8f0']], ['grises', 'Grises', ['#3a4048', '#9aa8b8']], ['violetas', 'Violetas', ['#3a1a6a', '#9a6ae0']],
     ['rojos', 'Rojos', ['#6a0f14', '#e03a3a']], ['dorados', 'Dorados', ['#7a5a08', '#f0d040']],
   ],
-  peinado: ['Standard', 'Sebastian', 'Josh', 'Fawn', 'Lyria', 'Silvermist', 'Iridessa'].map((p, i) => [p, `Estilo ${i + 1}`]),
+  // los tres primeros son los cortes de chico del pack
+  peinado: [['Standard', 'Corto clásico'], ['Sebastian', 'Despeinado'], ['Josh', 'Corto en puntas'], ['Lyria', 'Melena corta'], ['Fawn', 'Coleta alta'], ['Silvermist', 'Largo lacio'], ['Iridessa', 'Moño']],
   extraPelo: [['', 'Nada'], ['largo', 'Pelo largo'], ['esponjoso', 'Esponjoso'], ['coletas', 'Coletas'], ['cola', 'Cola de caballo'], ['chongo', 'Moño alto'], ['trenza', 'Trenza']],
   colorPelo: [
     ['negro', 'Negro', ['#0e0e0e', '#1d1d1d', '#2f2f2f', '#4e4e4e', '#7b7b7b']], ['oscuro', 'Castaño oscuro', ['#1f0f0c', '#3a1d14', '#55301f', '#74472c', '#9a6a43']],
@@ -130,12 +131,31 @@ export function limpiaTexto(t, max) {
   return t.normalize('NFC').replace(/[\p{C}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 const uno = (L) => L[Math.floor(Math.random() * L.length)][0]
-export function alAzar() {
+const de = (k, ids) => CATALOGO[k].filter(([v]) => ids.includes(v))
+const sin = (k, ids) => CATALOGO[k].filter(([v]) => !ids.includes(v))
+const PEINADO_CHICO = ['Standard', 'Sebastian', 'Josh'], PEINADO_CHICA = ['Lyria', 'Fawn', 'Silvermist', 'Iridessa']
+const CABEZA_CHICA = ['n:mono', 'n:flor', 'n:corona', ...CATALOGO.cabeza.filter(([v]) => v.startsWith('Butterfly/')).map(([v]) => v)]
+// tipo: 'chico' | 'chica' (sin tipo, se elige uno de los dos). Arma un personaje coherente: los chicos con ojos sencillos,
+// cortes de chico, a veces barba y sin vestido ni flores; las chicas con pestañas y peinados largos o recogidos
+export function alAzar(tipo = Math.random() < 0.5 ? 'chico' : 'chica') {
   const d = {}
   for (const k of ORDEN) d[k] = uno(CATALOGO[k])
   // que no salgan todos llenos de cosas: los extras y accesorios aparecen a veces
   for (const [k, p] of [['extraPelo', 0.5], ['cabeza', 0.45], ['cara', 0.6], ['cuerpo', 0.75]]) if (Math.random() < p) d[k] = ''
   if (Math.random() < 0.7) d.piel = uno(CATALOGO.piel.slice(0, 11)) // la mayoría, tonos de piel humanos
+  if (tipo === 'chico') {
+    d.ojos = 'Male'
+    d.peinado = uno(de('peinado', PEINADO_CHICO))
+    d.extraPelo = '' // los extras del pack (coletas, trenza, pelo largo…) los hacían ver como chicas
+    d.ropa = uno(sin('ropa', ['vestido']))
+    if (d.cabeza) d.cabeza = uno(sin('cabeza', ['', ...CABEZA_CHICA]))
+    if (d.cara === 'n:rubor') d.cara = ''
+    if (Math.random() < 0.3) d.cara = 'Beard/Black'
+  } else {
+    d.ojos = Math.random() < 0.85 ? 'Female' : 'Male'
+    d.peinado = Math.random() < 0.85 ? uno(de('peinado', PEINADO_CHICA)) : uno(CATALOGO.peinado)
+    if (d.cara === 'Beard/Black') d.cara = ''
+  }
   return d
 }
 // lo que necesita el pueblo para armarlo: capas base del pack (en sus colores «neutros», para teñirlas) y las elecciones
