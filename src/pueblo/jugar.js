@@ -151,9 +151,14 @@ document.querySelectorAll('[data-jugar]').forEach((b) => b.addEventListener('cli
 document.getElementById('salir').addEventListener('click', desactivar)
 
 // ---------- teclado ----------
+const stick = { x: 0, y: 0 } // joystick táctil (de -1 a 1)
 const DIRS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] }
 const pulsadas = new Set()
-const recalcula = () => { let x = 0, y = 0; for (const k of pulsadas) { const d = DIRS[k] || PAD[k]; if (d) { x += d[0]; y += d[1] } } Object.assign(G().control, { x, y }) }
+const recalcula = () => {
+  let x = stick.x, y = stick.y
+  for (const k of pulsadas) { const d = DIRS[k]; if (d) { x += d[0]; y += d[1] } }
+  Object.assign(G().control, { x, y })
+}
 addEventListener('keydown', (e) => {
   if (!activo || dialogoAbierto()) return
   if (e.code === 'Escape') { e.preventDefault(); abierto ? cierraLibro() : desactivar(); return }
@@ -167,14 +172,36 @@ addEventListener('keydown', (e) => {
   else if (['KeyE', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); G().control.accion = true }
 })
 addEventListener('keyup', (e) => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (G()) G().control.corre = false; return } if (pulsadas.delete(e.code)) recalcula() })
-addEventListener('blur', () => { pulsadas.clear(); if (activo) { G().control.corre = false; recalcula() } })
+addEventListener('blur', () => { pulsadas.clear(); stick.x = stick.y = 0; if (activo) { G().control.corre = false; recalcula() } })
 
-// ---------- controles táctiles ----------
-const PAD = { arr: [0, -1], aba: [0, 1], izq: [-1, 0], der: [1, 0] }
-document.querySelectorAll('#pad [data-d]').forEach((b) => {
-  const k = b.dataset.d
-  const on = (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); pulsadas.add(k); recalcula() }
-  const off = () => { pulsadas.delete(k); recalcula() }
-  b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off)
+// ---------- controles táctiles: joystick ----------
+// El pomo sigue al dedo; la dirección es libre (diagonales incluidas) y la fuerza va de 0 a 1: poco = camina despacio,
+// al borde = corre. Si el dedo se sale de la base, el pomo se queda en el borde y sigue apuntando hacia el dedo.
+const stickEl = document.getElementById('stick'), pomo = document.getElementById('stick-pomo')
+let dedo = null
+function mueveStick(e) {
+  const r = stickEl.getBoundingClientRect(), R = r.width / 2 - 14 // recorrido del pomo
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2)
+  const d = Math.hypot(dx, dy)
+  if (d > R) { dx *= R / d; dy *= R / d }
+  pomo.style.transform = `translate(${dx}px, ${dy}px)`
+  const f = Math.min(1, d / R), MUERTA = 0.18 // zona muerta en el centro para que no se mueva solo
+  const k = f < MUERTA ? 0 : (f - MUERTA) / (1 - MUERTA) / (f || 1)
+  stick.x = (dx / R) * k; stick.y = (dy / R) * k
+  const corre = f > 0.92
+  stickEl.classList.toggle('corre', corre)
+  if (G()) G().control.corre = corre
+  recalcula()
+}
+function sueltaStick() {
+  dedo = null; stick.x = stick.y = 0; pomo.style.transform = ''
+  stickEl.classList.remove('activo', 'corre')
+  if (G()) { G().control.corre = false; recalcula() }
+}
+stickEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); if (dedo !== null) return
+  dedo = e.pointerId; stickEl.setPointerCapture?.(e.pointerId); stickEl.classList.add('activo'); mueveStick(e)
 })
+stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === dedo) { e.preventDefault(); mueveStick(e) } })
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(ev, (e) => { if (e.pointerId === dedo) sueltaStick() })
 document.getElementById('pad-a').addEventListener('pointerdown', (e) => { e.preventDefault(); if (dialogoAbierto()) avanzaDialogo(); else if (abierto) cierraLibro(); else G().control.accion = true })

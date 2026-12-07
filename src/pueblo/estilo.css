@@ -288,7 +288,11 @@ html.jugando .cab .reloj{position:fixed;top:74px;right:14px;margin:0;z-index:31}
 .pad{display:none;position:absolute;left:14px;bottom:18px;width:150px;height:150px}
 .pad button{position:absolute;width:50px;height:50px;border:3px solid #6b3a22;background:#f6dfb3cc;color:#6b3a22;font:700 18px/1 'Pixelify',monospace;touch-action:none;user-select:none}
 .pad button:active{background:#ffd75e}
-.p-arr{left:50px;top:0}.p-izq{left:0;top:50px}.p-der{left:100px;top:50px}.p-aba{left:50px;top:100px}
+/* joystick: base redonda y pomo que sigue al dedo (8 direcciones y todo lo de en medio); empujado al borde, corre */
+.stick{position:absolute;left:10px;top:10px;width:130px;height:130px;border-radius:50%;border:3px solid #6b3a22;background:#f6dfb366;touch-action:none;user-select:none;-webkit-user-select:none}
+.stick-pomo{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:3px solid #6b3a22;background:#f6dfb3e6;box-shadow:0 2px 0 #6b3a2299;pointer-events:none}
+.stick.activo .stick-pomo{background:#ffd75e}
+.stick.corre{border-color:#c0392b}
 .pad .p-a{position:fixed;left:auto;right:22px;bottom:34px;width:64px;height:64px;border-radius:50%;font-size:24px}
 /* barra de inventario (casillas del pack): abajo al centro; en pantallas táctiles, en columna a la derecha */
 .mochila{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:2px}

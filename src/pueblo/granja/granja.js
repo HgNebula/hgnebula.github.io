@@ -861,9 +861,8 @@ function juega(dt) {
   if (juego.uso) { const u = juego.uso; u.t += dt; g.accion = u.accion; g.pasoT = u.t; if (!u.hecho && u.t >= u.dur * 0.55) { u.hecho = true; u.fn?.() } if (u.t >= u.dur) juego.uso = null; control.accion = false; return }
   let ix = control.quieto || juego.cambio ? 0 : control.x, iy = control.quieto || juego.cambio ? 0 : control.y
   const n = Math.hypot(ix, iy); g.anda = n > 0.15
-  // correr: Shift en teclado; en pantallas táctiles, al mantener la dirección más de un segundo
-  g.tAnda = g.anda ? (g.tAnda || 0) + dt : 0
-  g.corre = g.anda && juego.energia > 0.02 && (control.corre || (matchMedia('(pointer: coarse)').matches && g.tAnda > 1))
+  // correr: Shift en teclado; en pantallas táctiles, con el joystick empujado hasta el borde
+  g.corre = g.anda && juego.energia > 0.02 && control.corre
   // energía: se gasta corriendo y se recupera caminando o quieto (si se agota, hay que soltar Shift un momento)
   juego.energia = Math.max(0, Math.min(1, juego.energia + (g.corre ? -0.11 : 0.16) * dt))
   if (g.anda) {
