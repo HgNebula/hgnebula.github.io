@@ -606,7 +606,8 @@ html:not(.gui-lista) .creador{background:#f6dfb3;border:3px solid #6b3a22}
 .cr-campo input:focus{outline:3px solid #ffd75e}
 .cr-ts{display:flex;justify-content:center;margin-top:6px}.cr-ts:empty{display:none}
 .cr-error{min-height:1.2em;margin:6px 0 0;color:#b3261e;font-size:14px}
-.cr-acciones{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:4px}
+.cr-acciones{display:flex;justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.cr-azar{margin-right:auto;align-items:center;gap:4px;font-size:14px}
 .creador button:focus-visible{outline:3px solid #ffd75e;outline-offset:1px}
 @media (max-width:560px){.creador{border-width:22px;border-image-width:22px}.cr-cuerpo{grid-template-columns:1fr}.cr-vista canvas{width:144px;height:144px}.cr-vista .cr-ret canvas{width:96px;height:96px}.cr-opciones{grid-template-columns:auto 30px 1fr 30px}}
 .cr-tabs{grid-column:1 / -1;display:flex;gap:3px;margin:0 0 4px;flex-wrap:wrap}
@@ -618,3 +619,52 @@ html:not(.gui-lista) .creador{background:#f6dfb3;border:3px solid #6b3a22}
 .cr-muestras button{width:22px;height:22px;padding:0;border:2px solid #6b3a22;cursor:pointer;background:linear-gradient(135deg,var(--c) 55%,var(--s) 56%)}
 .cr-muestras button[aria-checked=true]{outline:3px solid #ffd75e;outline-offset:1px;transform:scale(1.12)}
 .cr-muestras button:hover{transform:scale(1.12)}
+
+/* ===== modo online: chat (abajo a la izquierda), rueda de emojis, nombres y globos sobre los jugadores ===== */
+.solo-linea{display:none}
+html.en-linea .solo-linea{display:inline}
+#boton-online[aria-pressed="true"]{background-color:#2f7a58;color:#fff3c4}
+.online{position:absolute;left:12px;bottom:12px;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;color:#4a2a1c;text-shadow:none;
+  border:18px solid transparent;border-image:var(--papel, none) 10 fill / 18px stretch;image-rendering:pixelated}
+.online[hidden]{display:none}
+.ol-cab{margin:-6px 0 0;display:flex;justify-content:space-between;align-items:baseline;font-size:14px}
+.ol-cab b{color:#2f7a58;font-size:16px}
+.ol-cuenta{color:#7a5a44}
+.ol-log{list-style:none;margin:0;padding:0 4px 0 0;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.25;scrollbar-color:#a0461c #f0d6a8;overflow-wrap:anywhere}
+.ol-log li b{color:#7a3418}
+.ol-log li b.dueno{color:#2f7a58}
+.ol-log li.sis{color:#7a5a44;font-style:italic;font-size:13px}
+.ol-log li.sis .boton{font-style:normal;margin-top:4px}
+.ol-acc{display:none;gap:4px;margin-left:6px}
+.ol-log li:hover .ol-acc,.ol-log li:focus-within .ol-acc{display:inline-flex}
+.ol-acc button{border:2px solid #c48a4a;background:#fff3d6;color:#7a3418;font:inherit;font-size:12px;padding:0 4px;cursor:pointer}
+.ol-acc button:hover,.ol-acc button:focus-visible{background:#ffd75e;outline:0}
+.online form{display:flex;gap:4px;align-items:center}
+.online form[hidden]{display:none}
+.online input{flex:1;min-width:0;height:34px;border:3px solid #6b3a22;background:#fff8e6;color:#4a2a1c;font:15px 'Pixelify',monospace;padding:0 8px}
+.online input:focus{outline:0;border-color:#a0461c;background:#fffdf4}
+.ol-emo{width:34px;height:34px;flex:none;border:3px solid #6b3a22;background:#f6dfb3;padding:0;display:grid;place-items:center;cursor:pointer}
+.ol-emo:hover,.ol-emo:focus-visible{background:#ffd75e;outline:0}
+.ol-emo canvas{width:22px;height:22px;image-rendering:pixelated}
+/* rueda: doce caras del pack en círculo, en el centro de la pantalla */
+.rueda{position:absolute;left:50%;top:50%;width:250px;height:250px;margin:-125px 0 0 -125px;border-radius:50%;background:#2a1a14b3;border:3px solid #f6dfb3;animation:aparece .16s ease-out}
+.rueda[hidden]{display:none}
+@keyframes aparece{from{transform:scale(.85);opacity:0}}
+.r-emo{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;transform:translate(calc(var(--x) * 92px),calc(var(--y) * 92px));
+  border:3px solid #6b3a22;border-radius:50%;background:#f6dfb3;display:grid;place-items:center;padding:0;cursor:pointer;transition:transform .1s}
+.r-emo canvas{width:32px;height:32px;image-rendering:pixelated}
+.r-emo:hover,.r-emo:focus-visible{background:#ffd75e;outline:0;transform:translate(calc(var(--x) * 92px),calc(var(--y) * 92px)) scale(1.18)}
+/* nombres y globos: HTML posicionado sobre el canvas en cada cuadro */
+.etiquetas{position:fixed;inset:0;pointer-events:none!important;overflow:hidden}
+.etiqueta-pj,.globo-pj{position:absolute;left:0;top:0;will-change:transform;white-space:nowrap}
+.etiqueta-pj[hidden],.globo-pj[hidden]{display:none}
+.ep-nombre{display:block;padding:1px 6px;background:#2a1a14cc;color:#fff3c4;font-size:13px;line-height:1.3;text-shadow:none}
+.etiqueta-pj.dueno .ep-nombre{background:#2f7a58e6}
+.globo-pj{max-width:190px;white-space:normal;overflow-wrap:anywhere;padding:4px 8px;background:#fff8e6;color:#4a2a1c;border:3px solid #6b3a22;font-size:14px;line-height:1.25;text-shadow:none;text-align:center;
+  transition:opacity .3s}
+.globo-pj::after{content:'';position:absolute;left:50%;bottom:-9px;margin-left:-6px;border:6px solid transparent;border-top-color:#6b3a22}
+.globo-pj.sale{opacity:0}
+/* en pantallas táctiles: bajo el retrato, entre el borde izquierdo y la columna del inventario; se envía con la tecla «Enviar» del teclado */
+@media (pointer:coarse){.online{left:8px;right:62px;width:auto;bottom:auto;top:146px;border-width:14px;border-image-width:14px}.ol-log{max-height:66px;font-size:13px}.online form .boton{display:none}.ol-cab{font-size:13px}}
+/* mientras juegas en línea, la mascota (y su caja que grita) se esconde para no tapar el chat */
+html.en-linea .yo{display:none}

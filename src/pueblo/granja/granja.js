@@ -880,7 +880,7 @@ function juega(dt) {
     for (const c of CASAS) if (!c.granja && !c.id) { const [qx, qy] = puerta(c).map((v) => v * T); if (Math.hypot(g.x - qx, g.y - qy - 6) < 16) cerca = { id: 'cerrada', titulo: 'Casa de un vecino', texto: 'Está cerrada. La que tiene la puerta abierta es la mía, en la granja.' } }
     if (Math.hypot(g.x - nx, g.y - ny - 6) < 16) cerca = { id: 'puerta', titulo: 'Casa de Nathaly', texto: ellaEnCasa() ? 'Hay luz adentro. Sube a la puerta para entrar.' : 'Sube a la puerta para entrar.' }
     for (const a of animales) if (a.tipo === 'kirara' && !a.oculto && Math.hypot(a.x - g.x, a.y - g.y) < 16) cerca = { id: 'kirara', titulo: 'Kirara', a }
-    for (const o of gente) if (o !== g && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = o.especial ? { id: o.id, titulo: o.id === 'nathaly' ? 'Nathaly' : o.id } : { id: 'vecino', titulo: o.nombre || 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.', g: o }
+    for (const o of gente) if (o !== g && !o.enLinea && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = o.especial ? { id: o.id, titulo: o.id === 'nathaly' ? 'Nathaly' : o.id } : { id: 'vecino', titulo: o.nombre || 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.', g: o }
     if (!cerca && Math.hypot(g.x - px, g.y - py - 26) < 34) cerca = { id: 'puerta', titulo: 'Mi casa', texto: 'Sube los escalones para entrar.' }
     // frutales y cultivos: se sacuden o se riegan / cosechan con la herramienta elegida
     if (!cerca) for (const o of A.frutales) if (Math.hypot(o.x - g.x, (o.y - g.y) * 1.4) < 24) { const F = FRUTALES[o.f]; cerca = { id: 'frutal', titulo: F.nombre, verbo: estAhora() === F.fruta && !(o.cosechado > 0) ? 'Sacudir' : 'Golpear', o } }
@@ -991,7 +991,70 @@ function quitaVecino(id, cancela = true) {
   const g = visitantes.get(id); if (!g) return
   visitantes.delete(id); const i = gente.indexOf(g); if (i > 0) gente.splice(i, 1)
 }
-window.__granja = { agregaVecino, quitaVecino, control, jugar, entra, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
+// ============ modo online: los otros visitantes en línea (ver online.js) ============
+// Cada jugador remoto se dibuja como su vecino (o como Darlan si es el dueño del pueblo) y se desliza hacia la última
+// posición que llegó por el websocket. Solo se ve si está en la misma zona que tú (afuera o dentro de la misma casa).
+const remotos = new Map(), turnosR = new Map()
+let animsDarlan = null // las animaciones originales de Darlan, mientras juegas en línea con tu vecino
+const listaGranja = () => (gente.length ? Promise.resolve() : new Promise((ok) => addEventListener('granja:lista', ok, { once: true })))
+// el pack solo trae las capas de los vecinos para estar quieto y caminar (correr, regar, etc. existen solo para Darlan):
+// al correr o usar una herramienta se les ve caminando o quietos
+const usaTodo = () => ['quieto', 'anda']
+async function ponRemoto(id, { capas, dueno, nombre, z, x, y, d }) {
+  await listaGranja()
+  const turno = (turnosR.get(id) || 0) + 1; turnosR.set(id, turno)
+  const anims = dueno ? animsDarlan || gente[0].anims : await arma({ ...capas, usa: usaTodo() })
+  if (turnosR.get(id) !== turno) return
+  const r = { id: 'r:' + id, remoto: true, nombre, dueno: !!dueno, anims, z: z || 'fuera', x: x || 0, y: y || 0, tx: x || 0, ty: y || 0, dir: d || 'abajo', anda: false, corre: false, accion: '', t: Math.random() * 3, pasoT: 0, alfa: 0, entra: 0, paso: 0 }
+  remotos.set(id, r)
+  const v = visitantes.get(id); if (v) v.enLinea = true // su versión «vecino que pasea» se esconde mientras juega
+}
+function mueveRemoto(id, { z, x, y, d, a, c, ac }) {
+  const r = remotos.get(id); if (!r) return
+  if (r.z !== z) { r.x = x; r.y = y; r.alfa = 0; r.entra = 0 } // cambió de zona: aparece directo en la puerta
+  Object.assign(r, { z, tx: x, ty: y, dir: d, anda: a, corre: c, accion: ac || '' })
+  if (ac) r.pasoT = 0
+}
+function quitaRemoto(id) {
+  turnosR.set(id, (turnosR.get(id) || 0) + 1); remotos.delete(id)
+  const v = visitantes.get(id); if (v) v.enLinea = false
+}
+function emoRemoto(id, c) { const r = id === null ? gente[0] : remotos.get(id); if (r) r.emote = { c, t: 2.2 } }
+function actualizaRemotos(dt) {
+  for (const r of remotos.values()) {
+    r.t += dt; r.pasoT += dt
+    if (r.entra != null) { r.alfa = Math.min(1, (r.entra += dt) / 0.5); if (r.alfa >= 1) r.entra = null }
+    if (r.emote && (r.emote.t -= dt) <= 0) r.emote = null
+    const dx = r.tx - r.x, dy = r.ty - r.y, dist = Math.hypot(dx, dy)
+    if (dist > 90) { r.x = r.tx; r.y = r.ty } // salto grande (pestaña dormida, red lenta): se pone en su sitio
+    else if (dist > 0.3) { const k = Math.min(1, dt * 12); r.x += dx * k; r.y += dy * k }
+    else { r.x = r.tx; r.y = r.ty }
+  }
+}
+// en qué zona estoy yo, y mi estado para mandarlo a los demás
+const miZona = () => (juego.modo === 'dentro' && casa ? casa.id : juego.modo === 'fuera' ? 'fuera' : null)
+function miEstado() {
+  const g = gente[0], z = miZona(); if (!g || !z) return null
+  return { z, x: Math.round(g.x * 10) / 10, y: Math.round(g.y * 10) / 10, d: g.dir, a: !!g.anda, c: !!g.corre, ac: g.accion || '' }
+}
+// tu aspecto en línea: tu vecino (o Darlan si no hay capas)
+async function ponYo(capas) {
+  await listaGranja()
+  const g = gente[0]
+  if (!capas) { if (animsDarlan) { g.anims = animsDarlan; animsDarlan = null } return }
+  const anims = await arma({ ...capas, usa: usaTodo() })
+  animsDarlan ||= g.anims; g.anims = anims
+  const v = visitantes.get('mio'); if (v) v.enLinea = true
+}
+function quitaYo() { const v = visitantes.get('mio'); if (v) v.enLinea = false; return ponYo(null) }
+// de coordenadas del mundo a píxeles de la pantalla (para los nombres y los globos de texto, que van en HTML)
+function aPantalla(x, y) {
+  const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), r = cv.getBoundingClientRect()
+  return [r.left + ((x - cx) * r.width) / W, r.top + ((y - cy) * r.height) / H, r.width / W]
+}
+const online = { ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
+
+window.__granja = { online, agregaVecino, quitaVecino, control, jugar, entra, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
@@ -999,6 +1062,7 @@ function actualizar(dt) {
   if (juego.cambio) { const c = juego.cambio; c.t += dt; if (c.t > 0.25 && !c.hecho) { c.hecho = true; c.fn() } if (c.t > 0.5) juego.cambio = null }
   juego.fundido = juego.cambio ? 1 - Math.abs(juego.cambio.t - 0.25) / 0.25 : 0
   if (juego.durmiendo) { const s = juego.durmiendo.t; juego.fundido = s < SUEÑO.acostarse ? 0 : s < SUEÑO.negro ? (s - SUEÑO.acostarse) / (SUEÑO.negro - SUEÑO.acostarse) : s < SUEÑO.amanece ? 1 : Math.max(0, 1 - (s - SUEÑO.amanece) / (SUEÑO.claro - SUEÑO.amanece)) }
+  actualizaRemotos(dt)
   for (const g of gente) { if (g.entra != null) { g.alfa = Math.min(1, (g.entra += dt) / 0.8); if (g.alfa >= 1) g.entra = null } if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (g === gente[0] && juego.modo === 'fondo') rutinaYo(g, dt); else if (g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
   if (juego.modo !== 'fondo') juega(dt)
   const duermen = esNoche()
@@ -1151,6 +1215,7 @@ function dibujaDentro() {
   const lista = casa.muebles.map((m) => ({ y: m.base, m }))
   for (const a of casa.mascotas) lista.push({ y: a.y, a })
   lista.push({ y: gente[0].y, g: gente[0] })
+  if (juego.modo === 'dentro') for (const r of remotos.values()) if (r.z === casa.id) lista.push({ y: r.y, g: r }) // jugadores en línea en esta misma casa
   if (casa.ella && casa.ella.est !== 'fuera') lista.push({ y: casa.ella.y, g: casa.ella })
   lista.sort((a, b) => a.y - b.y)
   for (const o of lista) {
@@ -1195,7 +1260,8 @@ function dibujaFuera() {
   if (eo < 3) for (const c of cultivos) if (vis(c.x, c.y)) lista.push({ y: c.y, tipo: 'cult', c })
   for (const o of objetos) if (vis(o.x, o.y)) { if (o.tipo === 'muneco' && eo !== 3) continue; lista.push(o) }
   for (const a of animales) if (vis(a.x, a.y)) lista.push({ y: a.y - (BESTIARIO[a.tipo].nada ? 8 : 0), tipo: 'animal', a })
-  for (const g of gente) if (vis(g.x, g.y)) lista.push({ y: g.y, tipo: 'persona', g })
+  for (const g of gente) if (!g.enLinea && vis(g.x, g.y)) lista.push({ y: g.y, tipo: 'persona', g })
+  if (juego.modo !== 'fondo') for (const r of remotos.values()) if (r.z === 'fuera' && vis(r.x, r.y)) lista.push({ y: r.y, tipo: 'persona', g: r }) // jugadores en línea
   const deDia = !esNoche() && vivo.lluvia < 0.5
   for (const b of A.bicis || []) if (b.alfa > 0 && vis(b.x, b.y)) lista.push({ y: b.y, tipo: 'bici', b })
   lista.sort((a, b) => (a.plano ? -1e6 : a.y) - (b.plano ? -1e6 : b.y))

@@ -6,6 +6,7 @@ import { retrato } from './personajes.js'
 import { retratoVecino } from './vecinos-retrato.js'
 import { API, reporta } from './vecinos.js'
 import { hojaFR, recorte } from './ui.js'
+import { apaga as apagaOnline, abreRueda, cierraRueda, ruedaAbierta, enfocaChat, enLinea } from './online.js'
 const raiz = document.documentElement
 const hud = document.getElementById('hud'), aviso = document.getElementById('aviso'), libro = document.getElementById('libro')
 const libroT = document.getElementById('libro-t'), libroC = libro.querySelector('.libro-c')
@@ -149,7 +150,7 @@ async function activar() {
 }
 async function desactivar() {
   if (!activo) return
-  activo = false; if (abierto) cierraLibro(); cierraDialogo()
+  activo = false; if (abierto) cierraLibro(); cierraDialogo(); apagaOnline()
   Object.assign(G().control, { x: 0, y: 0, accion: false, quieto: false, corre: false })
   await G().jugar(false)
   raiz.classList.remove('jugando'); hud.hidden = true; aviso.hidden = true
@@ -169,7 +170,12 @@ const recalcula = () => {
 }
 addEventListener('keydown', (e) => {
   if (!activo || dialogoAbierto()) return
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return // escribiendo en el chat
+  if (ruedaAbierta()) { if (e.code === 'Escape' || e.code === 'KeyQ') { e.preventDefault(); cierraRueda() } return }
   if (e.code === 'Escape') { e.preventDefault(); abierto ? cierraLibro() : desactivar(); return }
+  // modo online: T para escribir, Q para la rueda de emojis
+  if (!abierto && enLinea() && !e.repeat && e.code === 'KeyT' && enfocaChat()) { e.preventDefault(); return }
+  if (!abierto && enLinea() && !e.repeat && e.code === 'KeyQ') { e.preventDefault(); abreRueda(); return }
   if (abierto) { if (e.code === 'KeyE') { e.preventDefault(); cierraLibro() } return }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G().control.corre = true; return }
   // zoom: + acerca, - aleja (hasta la vista inicial); Ctrl/Cmd + queda para el zoom del navegador
