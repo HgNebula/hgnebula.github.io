@@ -154,7 +154,7 @@ html:not(.gui-lista) .panel-e{background:#5f7f9e}html:not(.gui-lista) .panel-b{b
 .flecha.izq:active{background-image:var(--fl-izq-p)}.flecha.der:active{background-image:var(--fl-der-p)}.flecha.arr:active{background-image:var(--fl-arr-p)}.flecha.aba:active{background-image:var(--fl-aba-p)}
 .flecha:focus-visible{outline:3px dashed var(--oro);outline-offset:3px}
 .eq-titulo{margin:2px 0 0;align-self:flex-start;font-size:19px;font-weight:700;color:#fff;text-shadow:2px 2px 0 #0007}
-.inv{position:relative;width:calc(var(--slot) * 5);height:calc(var(--slot) * 2);flex:none;margin:2px 0}
+.inv{position:relative;width:calc(var(--slot) * 5);height:calc(var(--slot) * 2.5);flex:none;margin:2px 0}
 .casilla{
   position:absolute;left:calc(var(--x) * var(--slot));top:calc(var(--y) * var(--slot));
   width:var(--slot);height:var(--slot);padding:0;border:0;cursor:pointer;

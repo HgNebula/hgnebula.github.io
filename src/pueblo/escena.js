@@ -18,14 +18,16 @@ const TEC = {
   docker: ['docker', 'Docker', 'Herramientas', 'Contenedores para el backend y la base de datos.'],
   git: ['git', 'Git y Actions', 'Herramientas', 'Control de versiones e integración continua en GitHub Actions.'],
   azure: ['azure', 'Azure', 'Nube', 'Acceso con Microsoft 365 y adjuntos en Blob Storage.'],
-  androidstudio: ['androidstudio', 'Android Studio', 'Móvil', 'Emulador, depuración y compilación de las apps Android.'],
-  android: ['android', 'Android', 'Móvil', 'Apps de campo con cámara, GPS y modo sin conexión que sincronizan al volver la señal.'],
+  androidstudio: ['androidstudio', 'Android Studio', 'Móvil', 'Compilación, depuración y pruebas de las apps Android (con Robolectric, sin emulador).'],
+  android: ['android', 'Android', 'Móvil', 'Apps de campo con cámara, GPS y modo sin conexión, y ChineseWithOri, mi app nativa para estudiar chino.'],
+  kotlin: ['kotlin', 'Kotlin', 'Lenguaje', 'ChineseWithOri: app Android nativa con repaso espaciado, lecturas graduadas y práctica de escritura.'],
+  compose: ['jetpackcompose', 'Jetpack Compose', 'Móvil', 'Toda la interfaz de ChineseWithOri: lector, trazos animados y dibujos hechos con código.'],
   expo: ['expo', 'Expo', 'Móvil', 'Base de mis apps en React Native: cámara, ubicación y compilación de los instaladores.'],
   sqlite: ['sqlite', 'SQLite', 'Datos', 'Guarda los datos en el teléfono para trabajar sin conexión.'],
 }
 // casillas alrededor del personaje: [tecnología, x, y] en unidades de casilla (el panel mide 6 casillas de ancho)
 const EQUIPADAS = [['csharp', 0.6, 0], ['java', 0.05, 0.6], ['php', 0.05, 1.65], ['python', 0.6, 2.2], ['typescript', 4.4, 0], ['javascript', 4.95, 0.6], ['dotnet', 4.95, 1.65], ['spring', 4.4, 2.2]]
-const INVENTARIO = [['angular', 'react', 'rn', 'tailwind'], ['sqlserver', 'mysql', 'docker', 'git', 'azure'], ['androidstudio', 'android', 'expo', 'sqlite']] // filas alternadas de 4, 5, 4
+const INVENTARIO = [['angular', 'react', 'rn', 'tailwind'], ['sqlserver', 'mysql', 'docker', 'git', 'azure'], ['kotlin', 'compose', 'android', 'androidstudio'], ['expo', 'sqlite', null, null, null]] // filas alternadas de 4, 5, 4, 5
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
 const html = document.documentElement
 
