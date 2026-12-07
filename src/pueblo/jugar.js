@@ -132,7 +132,15 @@ function pintaInv() {
 
 // ---------- entrar / salir ----------
 async function activar() {
-  if (activo || !G()) return
+  if (activo) return
+  // pulsado mientras la granja aún carga: se espera a que esté lista (antes se ignoraba o rompía y solo quedaba el fondo)
+  if (!G() || !document.documentElement.classList.contains('mundo-listo')) {
+    if (activar.esperando) return
+    activar.esperando = true
+    await new Promise((ok) => addEventListener('granja:lista', ok, { once: true }))
+    activar.esperando = false
+    if (activo || !G()) return
+  }
   activo = true; volverA = scrollY
   raiz.classList.add('jugando'); hud.hidden = false
   montaHud(); montaInv(); cancelAnimationFrame(rafHud); rafHud = requestAnimationFrame(pintaHud)

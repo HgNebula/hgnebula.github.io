@@ -156,6 +156,8 @@ export function retrato(id) {
 // capas: { piel, ropa, ojos, pelo } como canvases de n×4 cuadros. Se retocan en el sitio antes de juntarlas.
 export function retocaSprite(tipo, capas, n) {
   if (tipo !== 'darlan') return
+  // si una capa del pack no cargó (imagen que falta en ese servidor), se deja el sprite sin retocar en vez de romper el pueblo
+  if (!capas.piel || !capas.pelo) return
   const W = capas.piel.width, cuadros = W / 32
   const datos = {}; for (const k of ['piel', 'ropa', 'ojos', 'pelo']) if (capas[k]) datos[k] = capas[k].getContext('2d').getImageData(0, 0, W, 32)
   const { piel, ropa, ojos, pelo } = datos

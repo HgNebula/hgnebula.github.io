@@ -928,6 +928,8 @@ function juega(dt) {
   }
 }
 async function jugar(si) {
+  // si se pulsa «Modo jugar» antes de que la granja termine de cargar, se espera a que esté lista en vez de romper
+  if (!gente.length) await new Promise((ok) => addEventListener('granja:lista', ok, { once: true }))
   const g = gente[0]
   juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null
   if (si) {
