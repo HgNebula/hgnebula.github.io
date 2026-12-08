@@ -117,7 +117,7 @@ function quiere() {
   if (forzado) return forzado
   const G = window.__granja, e = Math.min(3, Math.max(0, Math.round(G?.vivo?.est ?? 0))), v = G?.esNoche?.() ? 'noche' : 'dia'
   // en el bosque suena su tema; junto al manantial, el de las hadas (entra cerca del estanque y se va un poco más lejos, para que no vaya y venga)
-  if (G?.juego?.modo === 'bosque' && G.bosque) {
+  if ((G?.juego?.modo === 'bosque' || (G?.juego?.modo === 'fondo' && !G.juego.enCasa && ['bosque', 'manantial'].includes(G.juego.escena))) && G.bosque) {
     const B = G.bosque, yo = G.yo
     enManantial = !!yo && B.santuario(yo.x, yo.y, enManantial ? 1.35 : 1.05)
     return [enManantial ? 'manantial' : 'bosque', v]

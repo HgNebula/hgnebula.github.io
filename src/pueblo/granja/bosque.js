@@ -356,7 +356,7 @@ export async function armaBosque(cargar) {
   const B = { AN, AL, MW, MH, I, fondo, objetos, solidos, enemigos, balas: [], corazones: [], luciernagas, motas, destellos, cascadas, puentes, caras, portal, altar: { x: ax * T, y: ay * T },
     flotantes, mariposas, hadas, chispas, cripta, cristal, banco, fuente: { x: fx * T, y: fy * T, rx: FUENTE[2] * T, ry: FUENTE[3] * T }, curaT: 0,
     santuario: (px, py, k = 1) => enSantuario(px / T, py / T, k), orillaFuente: (px, py) => anilloFuente(px / T, py / T),
-    entrada: { x: ENTRADA[0] * T, y: ENTRADA[1] * T } }
+    entrada: { x: ENTRADA[0] * T, y: ENTRADA[1] * T }, paseo: CAMINOS[0][0].map(([x, y]) => [x * T, y * T]) } // paseo: sendero de la entrada (para el fondo animado)
   B.enPuente = (px, py) => puentes.some((p) => px > p.x0 && px < p.x1 && py > p.pisoY0 && py < p.pisoY1)
   B.aguaEn = (px, py) => { if (B.enPuente(px, py)) return false; return esAgua(Math.floor(px / T) + 0.5, Math.floor(py / T) + 0.5) }
   B.choca = (px, py) => {
@@ -553,11 +553,13 @@ export function dibujaBosque(ctx, B, { cx, cy, W, H, t, calmo, extra, ambiente }
   }
   ctx.globalAlpha = 1
   ctx.restore()
-  // luz del bosque: más sombrío y verdoso que el pueblo; de noche, oscuro con luciérnagas y hongos que brillan
-  const amb = ambiente
+  // luz de cada bioma (se mezcla suave según dónde mira la cámara):
+  // bosque profundo: sombrío y verde, como bajo el follaje · manantial de las hadas: más claro, frío y lavanda, con un velo mágico
+  const amb = ambiente, mm = luzManantial(cx + W / 2, cy + H / 2), mix = (a, b) => a + (b - a) * mm
   ctx.globalCompositeOperation = 'multiply'
-  ctx.fillStyle = `rgb(${Math.round(amb.c[0] * 0.8)},${Math.round(amb.c[1] * 0.9)},${Math.round(amb.c[2] * 0.88)})`; ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = `rgb(${Math.round(amb.c[0] * mix(0.72, 0.9))},${Math.round(amb.c[1] * mix(0.87, 0.88))},${Math.round(amb.c[2] * mix(0.72, 1))})`; ctx.fillRect(0, 0, W, H)
   ctx.globalCompositeOperation = 'lighter'
+  if (mm > 0.01) { const v = ctx.createLinearGradient(0, 0, 0, H); v.addColorStop(0, `rgba(150,110,255,${0.11 * mm})`); v.addColorStop(0.55, `rgba(110,170,255,${0.06 * mm})`); v.addColorStop(1, `rgba(90,220,255,${0.09 * mm})`); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H) }
   const brillo = (x, y, rr, a, c) => { const gr = ctx.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = gr; ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2) }
   const LUZ_HONGO = ['255,90,110', '255,150,210', '90,200,255', '140,255,140', '200,120,255', '255,170,70']
   for (const o of B.objetos) if (o.luz != null) { const x = o.x - cx, y = o.y - (o.luzY ?? 30) - cy; if (x > -40 && x < W + 40 && y > -40 && y < H + 40) brillo(x, y, o.luzR ?? 26, 0.08 + 0.3 * noche, LUZ_HONGO[o.luz]) }
@@ -589,5 +591,10 @@ export function dibujaBosque(ctx, B, { cx, cy, W, H, t, calmo, extra, ambiente }
   if (!calmo) for (const m of B.motas) { const x = ((m.x * W + t * 6 + Math.sin(t * 0.6 + m.f) * 12) % W + W) % W, y = ((m.y * H - t * 4) % H + H) % H; ctx.fillStyle = `rgba(255,250,200,${0.25 * (1 - noche) * ((Math.sin(t + m.f) + 1) / 2)})`; ctx.fillRect(Math.round(x), Math.round(y), 1, 1) }
   ctx.globalCompositeOperation = 'source-over'
   const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,10,8,0.45)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(${Math.round(mix(0, 34))},${Math.round(mix(12, 12))},${Math.round(mix(6, 60))},${mix(0.52, 0.4)})`); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
+}
+// 0 en el bosque, 1 en el manantial: sube suave al acercarse al santuario (px del mundo)
+function luzManantial(px, py) {
+  const [sx, sy, rx, ry] = SANTUARIO, d = Math.hypot((px / T - sx) / rx, (py / T - sy) / ry), k = Math.min(1, Math.max(0, (1.55 - d) / 0.6))
+  return k * k * (3 - 2 * k)
 }

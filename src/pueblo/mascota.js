@@ -760,8 +760,11 @@ async function iniciar() {
   const toca = document.createElement('i'); toca.className = 'toca'; toca.setAttribute('aria-hidden', 'true'); cont.append(toca)
   let gritaT = 0, solo = 0, ultimoDicho = ''
   const vivos = new Set()
+  const jugando = () => document.documentElement.classList.contains('jugando')
+  // en «Modo jugar» ORI no se ve: la caja se queda callada (sin burbujas ni voz) hasta volver al portafolio
+  new MutationObserver(() => { if (jugando()) for (const el of vivos) { el.remove(); vivos.delete(el) } }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   function gritaCaja() {
-    if (!enCaja || modo !== 'rincon' || document.hidden) return
+    if (!enCaja || modo !== 'rincon' || document.hidden || jugando()) return
     let txt; do txt = elige(DESDE_CAJA); while (txt === ultimoDicho); ultimoDicho = txt
     const el = document.createElement('div'); el.className = 'grito-caja'; el.setAttribute('aria-hidden', 'true')
     const sp = document.createElement('span'); sp.textContent = txt; el.append(sp)
@@ -790,7 +793,8 @@ async function iniciar() {
     let n = 0
     const ciclo2 = () => { gritaCaja(); n++; gritaT = setTimeout(ciclo2, n < 14 ? 2300 : 5000) }
     gritaT = setTimeout(ciclo2, 900)
-    addEventListener('audio-listo', () => { if (enCaja) solo = setTimeout(() => abreCaja(true), 25000) }, { once: true })
+    const saleSolo = () => { if (!enCaja) return; if (jugando()) { solo = setTimeout(saleSolo, 3000); return } abreCaja(true) } // jugando: espera a que vuelva
+    addEventListener('audio-listo', () => { if (enCaja) solo = setTimeout(saleSolo, 25000) }, { once: true })
   }
 }
 if (!window.__sinMascota) iniciar().catch((e) => console.warn('Mascota no disponible', e))
