@@ -46,7 +46,7 @@ export function miVecino() { return valida(lee(CLAVE)) }
 const miLlave = () => { const l = lee(CLAVE_LLAVE); return l && typeof l.id === 'string' && typeof l.llave === 'string' ? l : null }
 
 // errores con un código que el creador traduce a un mensaje
-export class ErrorVecino extends Error { constructor(codigo, estado) { super(codigo); this.codigo = codigo; this.estado = estado } }
+export class ErrorVecino extends Error { constructor(codigo, estado, info) { super(codigo + (info?.paso ? ' en ' + info.paso : '') + (info?.detalle ? ': ' + info.detalle : '')); this.codigo = codigo; this.estado = estado; this.paso = info?.paso } }
 
 // reporta el vecino de otro visitante (motivo: dibujo | nombre | frase | otro). Con varios reportes de personas distintas,
 // el servidor lo oculta hasta que el dueño del pueblo lo revise
@@ -70,7 +70,7 @@ export async function guarda(d, pideFicha, intento = 0) {
     if (r.status === 403 && res.error === 'llave' && intento < 1) { try { localStorage.removeItem(CLAVE_LLAVE) } catch { /* nada */ } return guarda(d, pideFicha, intento + 1) } // la llave ya no sirve (vecino borrado): se crea de nuevo
     // fallo pasajero de Cloudflare (5xx, o una página de error en vez de la respuesta de la API): un reintento solo, con ficha nueva
     if ((r.status >= 500 || !res.error && !r.ok) && intento < 1) { await new Promise((ok) => setTimeout(ok, 1500)); return guarda(d, pideFicha, intento + 1) }
-    if (!r.ok) throw new ErrorVecino(res.error || 'servidor', r.status)
+    if (!r.ok) throw new ErrorVecino(res.error || 'servidor', r.status, res) // res.paso / res.detalle: en qué paso falló el servidor
     if (res.llave) escribe(CLAVE_LLAVE, { id: res.id, llave: res.llave })
     if (otros.has(res.id)) { otros.delete(res.id); quita(res.id) } // el aviso en vivo de tu propio vecino pudo llegar antes que esta respuesta
   }

@@ -28,7 +28,7 @@ const ERRORES = {
   llave: 'No se pudo recuperar tu vecino anterior. Recarga la página e inténtalo de nuevo.',
 }
 // cualquier otro fallo: el mensaje lleva el código, así quien lo reporte nos dice qué pasó
-const errorDe = (e) => ERRORES[e?.codigo] || `No se pudo guardar (${e?.codigo || e?.name || 'error'}${e?.estado ? ' ' + e.estado : ''}). Inténtalo otra vez.`
+const errorDe = (e) => e?.codigo === 'servidor' && e.paso ? `${ERRORES.servidor} (código: ${e.paso})` : ERRORES[e?.codigo] || `No se pudo guardar (${e?.codigo || e?.name || 'error'}${e?.estado ? ' ' + e.estado : ''}). Inténtalo otra vez.`
 
 const DIRS = ['abajo', 'izq', 'arriba', 'der'], DIR_I = { abajo: 0, arriba: 1, der: 2, izq: 2 }
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
