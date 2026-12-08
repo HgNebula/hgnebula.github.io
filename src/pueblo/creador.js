@@ -22,7 +22,13 @@ const ERRORES = {
   espera: 'Muchos cambios seguidos. Inténtalo en unos minutos.',
   turnstile: 'No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.',
   red: 'No hay conexión con el pueblo. Inténtalo en un rato.',
+  retrato: 'No se pudo preparar el retoque del retrato. Quítalo con «Quitar retoque» o inténtalo otra vez.',
+  servidor: 'El pueblo tuvo un problema al guardar. Espera un momento e inténtalo otra vez.',
+  origen: 'Abre la página desde hgnebula.github.io para crear tu vecino.',
+  llave: 'No se pudo recuperar tu vecino anterior. Recarga la página e inténtalo de nuevo.',
 }
+// cualquier otro fallo: el mensaje lleva el código, así quien lo reporte nos dice qué pasó
+const errorDe = (e) => ERRORES[e?.codigo] || `No se pudo guardar (${e?.codigo || e?.name || 'error'}${e?.estado ? ' ' + e.estado : ''}). Inténtalo otra vez.`
 
 const DIRS = ['abajo', 'izq', 'arriba', 'der'], DIR_I = { abajo: 0, arriba: 1, der: 2, izq: 2 }
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -163,7 +169,7 @@ form.addEventListener('submit', async (e) => {
   if (!v) { err.textContent = ERRORES.datos; return }
   const nuevo = !miVecino()
   const btn = form.querySelector('[type=submit]'); btn.disabled = true; err.textContent = API ? 'Mudándose…' : ''
-  try { await guarda(v, () => fichaTurnstile(dlg.querySelector('.cr-ts'))); err.textContent = '' } catch (e) { err.textContent = ERRORES[e.codigo] || 'No se pudo guardar. Inténtalo otra vez.'; return } finally { btn.disabled = false }
+  try { await guarda(v, () => fichaTurnstile(dlg.querySelector('.cr-ts'))); err.textContent = '' } catch (e) { console.warn('Guardar vecino', e); err.textContent = errorDe(e); return } finally { btn.disabled = false }
   dlg.close()
   const texto = nuevo ? `¡Bienvenido/a, ${v.nombre}! Ya te mudaste: búscate paseando por la calle y la plaza.` : `¡Listo! ${v.nombre} estrena look.`
   dispatchEvent(new CustomEvent('ori:di', { detail: { texto, feliz: true } }))

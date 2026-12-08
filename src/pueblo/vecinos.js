@@ -30,8 +30,11 @@ export async function fichaTurnstile(caja) {
   const ts = await cargaTurnstile()
   if (tsWidget !== null) { try { ts.remove(tsWidget) } catch { /* ya no está */ } tsWidget = null }
   return new Promise((ok, mal) => {
-    const falla = () => mal(new ErrorVecino('turnstile'))
-    tsWidget = ts.render(caja, { sitekey: TURNSTILE, appearance: 'interaction-only', language: 'es', callback: ok, 'error-callback': falla, 'expired-callback': falla, 'timeout-callback': falla })
+    // si Cloudflare no responde (bloqueadores, extensiones, red lenta) no se queda colgado: a los 45 s avisa
+    const tm = setTimeout(() => mal(new ErrorVecino('turnstile')), 45000)
+    const falla = (c) => { clearTimeout(tm); console.warn('Turnstile:', c); mal(new ErrorVecino('turnstile')); return true }
+    try { tsWidget = ts.render(caja, { sitekey: TURNSTILE, appearance: 'interaction-only', language: 'es', callback: (f) => { clearTimeout(tm); ok(f) }, 'error-callback': falla, 'expired-callback': falla, 'timeout-callback': falla }) }
+    catch (e) { falla(e) } // render puede lanzar (p. ej. si el script quedó a medias): igual es un fallo de la comprobación
   })
 }
 const CLAVE = 'pueblo.miVecino', CLAVE_LLAVE = 'pueblo.miLlave', MAX_EN_PUEBLO = 25
@@ -43,7 +46,7 @@ export function miVecino() { return valida(lee(CLAVE)) }
 const miLlave = () => { const l = lee(CLAVE_LLAVE); return l && typeof l.id === 'string' && typeof l.llave === 'string' ? l : null }
 
 // errores con un código que el creador traduce a un mensaje
-export class ErrorVecino extends Error { constructor(codigo) { super(codigo); this.codigo = codigo } }
+export class ErrorVecino extends Error { constructor(codigo, estado) { super(codigo); this.codigo = codigo; this.estado = estado } }
 
 // reporta el vecino de otro visitante (motivo: dibujo | nombre | frase | otro). Con varios reportes de personas distintas,
 // el servidor lo oculta hasta que el dueño del pueblo lo revise
@@ -53,24 +56,27 @@ export async function reporta(id, motivo) {
   if (!r.ok) throw new ErrorVecino((await r.json().catch(() => ({}))).error || 'servidor')
 }
 // pideFicha: función que devuelve la ficha anti-bots (se pide una por intento)
-export async function guarda(d, pideFicha) {
+export async function guarda(d, pideFicha, intento = 0) {
   const v = valida(d); if (!v) throw new ErrorVecino('datos')
   if (API) {
     const l = miLlave()
-    let r
-    const vista = v.retoque ? await vistaRetrato(v) : undefined
+    let r, vista
+    if (v.retoque) { try { vista = await vistaRetrato(v) } catch (e) { console.warn('Vista del retrato', e); throw new ErrorVecino('retrato') } }
     const turnstile = pideFicha ? await pideFicha() : undefined
     try {
       r = await fetch(API + '/vecinos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datos: v, id: l?.id, llave: l?.llave, turnstile, vista }) })
     } catch { throw new ErrorVecino('red') }
     const res = await r.json().catch(() => ({}))
-    if (r.status === 403 && res.error === 'llave') { try { localStorage.removeItem(CLAVE_LLAVE) } catch { /* nada */ } return guarda(d, pideFicha) } // la llave ya no sirve (vecino borrado): se crea de nuevo
-    if (!r.ok) throw new ErrorVecino(res.error || 'servidor')
+    if (r.status === 403 && res.error === 'llave' && intento < 1) { try { localStorage.removeItem(CLAVE_LLAVE) } catch { /* nada */ } return guarda(d, pideFicha, intento + 1) } // la llave ya no sirve (vecino borrado): se crea de nuevo
+    // fallo pasajero de Cloudflare (5xx, o una página de error en vez de la respuesta de la API): un reintento solo, con ficha nueva
+    if ((r.status >= 500 || !res.error && !r.ok) && intento < 1) { await new Promise((ok) => setTimeout(ok, 1500)); return guarda(d, pideFicha, intento + 1) }
+    if (!r.ok) throw new ErrorVecino(res.error || 'servidor', r.status)
     if (res.llave) escribe(CLAVE_LLAVE, { id: res.id, llave: res.llave })
     if (otros.has(res.id)) { otros.delete(res.id); quita(res.id) } // el aviso en vivo de tu propio vecino pudo llegar antes que esta respuesta
   }
   escribe(CLAVE, v)
-  await pon('mio', v, true)
+  // ya quedó guardado: si al dibujarlo en el pueblo algo falla, no se reporta como «no se pudo guardar»
+  try { await pon('mio', v, true) } catch (e) { console.warn('El vecino se guardó, pero no se pudo poner en el pueblo', e) }
   return v
 }
 
