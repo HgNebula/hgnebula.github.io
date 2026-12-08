@@ -54,8 +54,7 @@ const TIPOS = {
   hongo: { hojas: (c) => ({ quieto: `Myconid/${c}/Idle.png`, anda: `Myconid/${c}/Walk.png`, golpe: `Myconid/${c}/Damage.png`, muere: `Myconid/${c}/Dead.png`, ataca: `Myconid/${c}/Attack.png` }), vida: 3, vel: 18, caza: 30, ay: 26, rad: 7, dano: 1, nombre: 'Hongo' },
   pincho: { hojas: () => ({ quieto: 'Spike/idle.png', sale: 'Spike/leaving.png', entra: 'Spike/entering.png', escupe: 'Spike/spitting.png', golpe: 'Spike/damage.png', muere: 'Spike/dead.png' }), vida: 2, vel: 0, caza: 0, ay: 23, rad: 7, dano: 1, nombre: 'Planta escupidora' },
 }
-const FILA = { abajo: 0, arriba: 1, izq: 2, der: 3 }
-const FILA_SLIME = { abajo: 0, arriba: 1, der: 2, izq: 3 } // en las hojas de slime la fila 2 mira a la derecha
+const FILA = { abajo: 0, arriba: 1, der: 2, izq: 3 } // en todas las hojas de enemigos del pack (slimes, hongos, plantas) la fila 2 mira a la derecha
 const VEL_ANIM = { quieto: 6, anda: 8, golpe: 12, muere: 9, ataca: 11, sale: 10, entra: 10, escupe: 10 }
 
 export async function armaBosque(cargar) {
@@ -189,7 +188,7 @@ export async function armaBosque(cargar) {
     const x = tx * T, y = ty * T
     if (!libreDe(x, y, 12)) continue
     const h = hash(x | 0, y | 0), fila = h < 0.36 ? 1 : h < 0.7 ? 2 : h < 0.8 ? 0 : h < 0.88 ? 4 : h < 0.95 ? 5 : 3
-    if (r() < 0.12 && bordeM > 3) { spr(I.arbol, 39, fila * 48 + 16, 18, 32, x, y); choque(x - 3, y - 4, x + 3, y); ocupa(x, y, 9) }
+    if (r() < 0.12 && bordeM > 3 && fila !== 5) { spr(I.arbol, 39, /* árbol mediano; en la fila 5 la columna del medio trae otro árbol grande, no uno mediano */ fila * 48 + 16, 18, 32, x, y); choque(x - 3, y - 4, x + 3, y); ocupa(x, y, 9) }
     else { spr(I.arbol, 64, fila * 48, 32, 48, x, y, { ay: 46, arbol: true }); choque(x - 5, y - 6, x + 5, y); ocupa(x, y, 12) }
     narb++
   }
@@ -366,7 +365,7 @@ function dibujaEnemigo(ctx, e, t, calmo) {
   const a = e.est === 'golpe' ? 'golpe' : e.hojas[e.est] ? e.est : 'quieto', h = e.hojas[a]
   const fin = ['muere', 'sale', 'entra', 'ataca', 'escupe'].includes(a)
   const fr = calmo && !fin ? 0 : fin ? Math.min(h.n - 1, Math.floor(e.t * VEL_ANIM[a])) : Math.floor(e.t * VEL_ANIM[a]) % h.n
-  const fila = (e.tipo.startsWith('slime') ? FILA_SLIME : FILA)[e.dir] ?? 0, x = Math.round(e.x), y = Math.round(e.y)
+  const fila = FILA[e.dir] ?? 0, x = Math.round(e.x), y = Math.round(e.y)
   ctx.globalAlpha = (e.alfa ?? 1) * (a === 'muere' ? Math.max(0, 1 - Math.max(0, e.t - (h.n / VEL_ANIM.muere)) / 0.3) : 1)
   ctx.fillStyle = 'rgba(10,20,20,.25)'; ctx.beginPath(); ctx.ellipse(x, y, e.E.rad + 1, (e.E.rad + 1) * 0.4, 0, 0, 7); ctx.fill()
   ctx.drawImage(h.img, fr * 32, fila * 32, 32, 32, x - 16, y - e.E.ay, 32, 32)

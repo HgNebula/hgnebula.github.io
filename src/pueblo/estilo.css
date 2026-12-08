@@ -623,7 +623,9 @@ html:not(.gui-lista) .creador{background:#f6dfb3;border:3px solid #6b3a22}
 /* ===== modo online: chat (abajo a la izquierda), rueda de emojis, nombres y globos sobre los jugadores ===== */
 .solo-linea{display:none}
 html.en-linea .solo-linea{display:inline}
-#boton-online[aria-pressed="true"]{background-color:#2f7a58;color:#fff3c4}
+/* en línea: el botón morado del pack (un color de fondo se veía como un rectángulo detrás de sus bordes transparentes) */
+#boton-online[aria-pressed="true"]{--btn:var(--btn-b);--btn-h:var(--btn-b-h);--btn-p:var(--btn-b-p);color:#fff3c4}
+html:not(.gui-lista) #boton-online[aria-pressed="true"]{background:#2f7a58}
 .online{position:absolute;left:12px;bottom:12px;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;color:#4a2a1c;text-shadow:none;
   border:18px solid transparent;border-image:var(--papel, none) 10 fill / 18px stretch;image-rendering:pixelated}
 .online[hidden]{display:none}

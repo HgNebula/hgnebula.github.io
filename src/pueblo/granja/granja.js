@@ -607,13 +607,19 @@ const DIA = 240
 const clima = { est: Q.get('est') ? Number(Q.get('est')) : 0, hora: 'ciclo', tiempo: 'sol' }
 const vivo = { est: clima.est, h: Q.get('hora') ? Number(Q.get('hora')) : 0.33, lluvia: 0, rayo: 0, proxRayo: 3 }
 const FIJAS = { dia: 0.46, noche: 0.93 }
+// en línea todos ven la misma hora: sale de la hora real (Date.now), sin pedirle nada al servidor. Mientras tanto no cuentan la hora
+// fijada a mano ni dormir para saltar la noche.
+let horaEnLinea = false
+const horaComun = () => (Date.now() / 1000 / DIA + 0.33) % 1
+function horaCompartida(si) { horaEnLinea = si }
 function hora() { return vivo.h }
 const CLAVES = [[0, [74, 86, 150], 0.78], [0.21, [80, 92, 160], 0.75], [0.25, [210, 150, 150], 0.35], [0.28, [255, 205, 165], 0.15], [0.33, [255, 246, 232], 0], [0.42, [255, 255, 255], 0], [0.7, [255, 255, 255], 0], [0.74, [255, 210, 160], 0.1], [0.78, [210, 140, 140], 0.38], [0.82, [80, 92, 160], 0.75], [1, [74, 86, 150], 0.78]]
 function ambiente(p) { for (let i = 0; i < CLAVES.length - 1; i++) { const a = CLAVES[i], b = CLAVES[i + 1]; if (p >= a[0] && p <= b[0]) { const t = (p - a[0]) / (b[0] - a[0]); return { c: a[1].map((v, k) => Math.round(lerp(v, b[1][k], t))), oscuro: lerp(a[2], b[2], t) } } } return { c: [255, 255, 255], oscuro: 0 } }
 const estacion = () => vivo.est
 // avanza la hora y acerca estación / lluvia a lo elegido (corre aunque el fondo esté en pausa, para que los botones respondan)
 function transiciones(dt, corre) {
-  if (clima.hora === 'ciclo') { if (corre) vivo.h = (vivo.h + dt / DIA) % 1 }
+  if (horaEnLinea) { const meta = horaComun(), d = (meta - vivo.h + 1) % 1; vivo.h = calmo || d < 0.002 || d > 0.998 ? meta : (vivo.h + Math.min(d, (0.03 + d * 0.32) * dt)) % 1 }
+  else if (clima.hora === 'ciclo') { if (corre) vivo.h = (vivo.h + dt / DIA) % 1 }
   // hora elegida a mano: el tiempo siempre avanza (como un día de verdad) y tarda unos segundos, así se ve el atardecer o el amanecer
   else { const meta = FIJAS[clima.hora], d = (meta - vivo.h + 1) % 1; vivo.h = calmo || d < 0.002 || d > 0.998 ? meta : (vivo.h + Math.min(d, (0.03 + d * 0.32) * dt)) % 1 }
   const e = clima.est - vivo.est; vivo.est = calmo || Math.abs(e) < 0.01 ? clima.est : vivo.est + Math.sign(e) * Math.min(Math.abs(e), dt * 2.2)
@@ -942,6 +948,7 @@ function usa(accion, fn) { if (juego.uso) return; juego.uso = { accion, t: 0, du
 // dormir en el modo jugar: se acuesta, la pantalla se oscurece, amanece y se levanta junto a la cama
 const SUEÑO = { acostarse: 0.5, negro: 1.4, amanece: 2.2, claro: 3.4, despierta: 4.2 }
 function dormir() {
+  if (horaEnLinea) { avisa('mensaje', { titulo: 'Mi cama', texto: 'En línea la hora es la misma para todos, así que no puedo dormir para saltarme la noche.' }); return }
   if (!(esNoche() || vivo.h > 0.72)) { avisa('mensaje', { titulo: 'Mi cama', texto: 'Todavía es de día. Mejor duermo cuando oscurezca.' }); return }
   const g = gente[0]; juego.durmiendo = { t: 0, hecho: false }
   Object.assign(g, { duerme: true, alfa: 1, anda: false, corre: false, accion: '', camaX: CAMA.x - 16, camaY: CAMA.y - 2, x: 29.8 * T, y: 18.65 * T })
@@ -1151,7 +1158,7 @@ function actualizaRemotos(dt) {
     // sigue su trayectoria mientras llega el próximo mensaje (afuera no atraviesa paredes ni árboles)
     if (r.anda && (r.vx || r.vy) && r.pred < PREDICE_MAX) {
       const k = Math.min(dt, PREDICE_MAX - r.pred), nx = r.tx + r.vx * k, ny = r.ty + r.vy * k
-      if (r.z !== 'fuera' || libreFuera(nx, ny)) { r.tx = nx; r.ty = ny }
+      if (r.z === 'fuera' ? libreFuera(nx, ny) : r.z === 'bosque' ? !bosque || libreBosque(nx, ny) : true) { r.tx = nx; r.ty = ny }
       r.pred += k
     }
     const dx = r.tx - r.x, dy = r.ty - r.y, dist = Math.hypot(dx, dy)
@@ -1161,7 +1168,7 @@ function actualizaRemotos(dt) {
   }
 }
 // en qué zona estoy yo, y mi estado para mandarlo a los demás
-const miZona = () => (juego.modo === 'dentro' && casa ? casa.id : juego.modo === 'fuera' ? 'fuera' : null)
+const miZona = () => (juego.modo === 'dentro' && casa ? casa.id : juego.modo === 'fuera' ? 'fuera' : juego.modo === 'bosque' ? 'bosque' : null)
 function miEstado() {
   const g = gente[0], z = miZona(); if (!g || !z) return null
   return { z, x: Math.round(g.x * 10) / 10, y: Math.round(g.y * 10) / 10, d: g.dir, a: !!g.anda, c: !!g.corre, ac: g.accion || '' }
@@ -1181,7 +1188,7 @@ function aPantalla(x, y) {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), r = cv.getBoundingClientRect()
   return [r.left + ((x - cx) * r.width) / W, r.top + ((y - cy) * r.height) / H, r.width / W]
 }
-const online = { ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
+const online = { horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
 window.__granja = { online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
@@ -1384,6 +1391,7 @@ function dibujaZonaBosque() {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, g = gente[0]
   const parpadea = juego.invul > 0 && Math.floor(t * 14) % 2 === 0
   const extra = [{ y: g.y, dibuja: () => { if (!parpadea) dibujaPersona(g, t) } }]
+  for (const r of remotos.values()) if (r.z === 'bosque') extra.push({ y: r.y, dibuja: () => dibujaPersona(r, t) }) // jugadores en línea en el bosque
   dibujaBosque(ctx, bosque, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()) })
   lluvia(W, H, t, 0)
 }

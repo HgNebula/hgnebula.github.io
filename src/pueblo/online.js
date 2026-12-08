@@ -100,7 +100,7 @@ async function recibe(msg) {
   const g = G(); if (!g) return
   switch (msg.tipo) {
     case 'tu': {
-      yo = { id: msg.id, nombre: msg.nombre, dueno: msg.dueno }; ultimo = ''
+      yo = { id: msg.id, nombre: msg.nombre, dueno: msg.dueno }; ultimo = ''; g.horaCompartida?.(true) // todos con la misma hora del día
       for (const li of [...log.querySelectorAll('li.sis')]) if (/^(Conectando|Se cortó)/.test(li.textContent)) li.remove()
       const v = miVecino()
       if (!msg.dueno && v) { await g.ponYo(aCapas(v)); pintaHud(v) }
@@ -191,7 +191,7 @@ export function apaga(aviso = true) {
   limpiaJugadores(); yo = null; cierraRueda()
   boton.setAttribute('aria-pressed', 'false'); boton.textContent = 'En línea'
   panel.hidden = true; raiz.classList.remove('en-linea'); entrada.blur()
-  if (estaba && G()) { G().quitaYo(); pintaHud(null) }
+  if (estaba && G()) { G().quitaYo(); G().horaCompartida?.(false); pintaHud(null) }
   if (aviso && estaba) log.replaceChildren()
 }
 export const enLinea = () => activo
