@@ -3,6 +3,7 @@
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
 import { armaInterior } from './interior.js'
 import { armaBosque, mueveBosque, golpeaBosque, dibujaBosque } from './bosque.js'
+import { efecto } from '../voz.js'
 import { retocaSprite } from '../personajes.js'
 import { viste } from '../vecinos-arte.js'
 import { pixelesRuta, recorta } from '../png-datos.js'
@@ -404,12 +405,13 @@ const PJ = 'Character/Character/PNG/'
 const ANIMS = {
   quieto: { dir: '1. Idle', n: 4, vel: 5 },
   anda: { dir: '2. Walk', n: 6, vel: 10 },
-  corre: { dir: '3. Run', n: 8, vel: 15 },
-  riega: { dir: '7. Watering', n: 8, vel: 7, arma: 'Weapons/Watering/1.png' },
-  pesca: { dir: '12.1. Fishing - Wait', n: 4, vel: 3, arma: 'Weapons/1.png' },
-  azada: { dir: '4. Pickaxe, Hoe and Catching insects', n: 6, vel: 7, arma: 'Weapons/Hoe/1.png' },
-  hoz: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Sickle/1.png' },
-  hacha: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Axe/1.png' },
+  // molde: las capas que SÍ trae el pack para esa animación; con ellas se arma a cualquier personaje creado (ver adaptaCapas)
+  corre: { dir: '3. Run', n: 8, vel: 15, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  riega: { dir: '7. Watering', n: 8, vel: 7, arma: 'Weapons/Watering/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  pesca: { dir: '12.1. Fishing - Wait', n: 4, vel: 3, arma: 'Weapons/1.png', molde: { piel: 1, ropa: 'Blue', pelo: 'Standard/Ginger' } },
+  azada: { dir: '4. Pickaxe, Hoe and Catching insects', n: 6, vel: 7, arma: 'Weapons/Hoe/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  hoz: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Sickle/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  hacha: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Axe/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   // dormido: el pack solo trae cabeza, ojos cerrados, pelo y manos (la cobija de la cama tapa el resto); sin ropa ni retoque
   duerme: { dir: '19. Sleep', n: 2, vel: 1.1, dormir: true },
   sienta: { dir: '18. Setting', n: 1, vel: 1 }, // en casa, antes de dormir
@@ -448,6 +450,14 @@ async function arma(p) {
       if (!im && u.includes('Santa hat')) im = await cargar(PJ + a.dir + '/' + u.replace('Santa hat', 'Santa Hat')) // en algunas animaciones el pack lo escribe con mayúscula
       if (!im) return; const cc = lienzo(im.width, 32); cc.getContext('2d').drawImage(im, 0, 0); ims[k] = cc
     }))
+    // personajes creados (vecinos de los visitantes): el pack no trae correr ni herramientas con su piel, ropa o peinado;
+    // se arman con el molde de la animación (ver adaptaCapas). Si no se puede, se les ve caminando o quietos, como antes.
+    let exactos = null
+    if (a.molde && Object.entries(capas).some(([q, u]) => u && !ims[q])) {
+      exactos = await adaptaCapas(a, capas, ims)
+      if (!exactos) continue
+      for (const [q, D] of Object.entries(exactos)) { const cc = lienzo(D.width, 32); cc.getContext('2d').putImageData(D, 0, 0); ims[q] = cc }
+    }
     if (p.retoque && !a.dormir) retocaSprite(p.retoque, ims, a.n) // Darlan: gorro, lentes, ropa negra… (ver personajes.js)
     if (p.vecino && ims.piel) { // vecinos creados por visitantes: tintes, peinados, ropa y accesorios nuevos (vecinos-arte.js)
       // las capas se decodifican a mano y no se leen del canvas: con el ruido anti-rastreo de algunos navegadores los
@@ -455,7 +465,7 @@ async function arma(p) {
       const W = ims.piel.width, L = {}
       await Promise.all(Object.entries(capas).map(async ([k, u]) => {
         if (!u || !ims[k]) return
-        let D = await pixelesRuta(PACK, PJ + a.dir + '/' + u)
+        let D = exactos?.[k] || await pixelesRuta(PACK, PJ + a.dir + '/' + u)
         if (!D && u.includes('Santa hat')) D = await pixelesRuta(PACK, PJ + a.dir + '/' + u.replace('Santa hat', 'Santa Hat'))
         L[k] = D ? recorta(D, 0, 0, W, 32) : ims[k].getContext('2d').getImageData(0, 0, W, 32)
       }))
@@ -467,6 +477,75 @@ async function arma(p) {
     out[k] = { img: c, arma: a.arma ? await capasArma(a) : null }
   }
   return out
+}
+
+// ---------- correr y herramientas para cualquier personaje creado ----------
+// El pack trae esas animaciones solo con algunas capas (el «molde»: las de Darlan o del pescador). Para las demás:
+// · piel y ropa: el molde se recolorea con la paleta del personaje (comparando, píxel a píxel, el molde y su color en «quieto»,
+//   donde el pack sí trae todas las variantes);
+// · ojos, pelo y accesorios: se toman de su «quieto» (cuadro de frente, de espaldas o de lado) y se pegan donde está la cabeza
+//   en cada cuadro de la animación. La cabeza se mide con el pelo del molde (las manos, al alzar el hacha, taparían la piel).
+// Devuelve { capa: ImageData } solo con las capas que faltaban, o null si no se pudo (sin molde o sin su «quieto»).
+async function adaptaCapas(a, capas, ims) {
+  const Q = ANIMS.quieto, W = a.n * 4 * 32, m = a.molde
+  const lee = (dir, u) => pixelesRuta(PACK, PJ + dir + '/' + u)
+  const tiene = (q) => !!ims[q] // lo que sí trae el pack para esta animación (ya cargado en arma)
+  const out = {}
+  for (const [q, base] of [['piel', `Skins/${m.piel}.png`], ['ropa', `Clothers/Farm/${m.ropa}.png`]]) {
+    if (!capas[q] || tiene(q)) continue
+    const [molde, de, a_] = await Promise.all([lee(a.dir, base), lee(Q.dir, base), lee(Q.dir, capas[q])])
+    if (!molde || !de || !a_) return null
+    out[q] = recolorea(recorta(molde, 0, 0, W, 32), paleta(de, a_))
+  }
+  const cab = ['ojos', 'pelo', 'acc', 'acc2'].filter((q) => capas[q])
+  const faltan = cab.filter((q) => !tiene(q))
+  if (!faltan.length) return out
+  const [pa, pq] = await Promise.all([lee(a.dir, `Hair's/${m.pelo}.png`), lee(Q.dir, `Hair's/${m.pelo}.png`)])
+  if (!pa || !pq) return null
+  for (const q of faltan) {
+    let src = await lee(Q.dir, capas[q])
+    if (!src && capas[q].includes('Santa hat')) src = await lee(Q.dir, capas[q].replace('Santa hat', 'Santa Hat'))
+    if (!src) return null
+    const D = new ImageData(W, 32)
+    for (let f = 0; f < a.n * 4; f++) {
+      const vista = Math.floor(f / a.n); if (vista > 2) continue
+      const fq = vista * Q.n, ca = cabezaEn(pa, f), cq = cabezaEn(pq, fq); if (!ca || !cq) continue
+      pega(src, fq, D, f, Math.round(ca[0] - cq[0]), ca[1] - cq[1])
+    }
+    out[q] = D
+  }
+  return out
+}
+const rgba = (d, i) => ((d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3]) >>> 0
+// color del molde → color del personaje, comparando las dos hojas de «quieto» en el mismo píxel
+function paleta(de, a) {
+  const M = new Map(), n = Math.min(de.data.length, a.data.length)
+  for (let i = 0; i < n; i += 4) if (de.data[i + 3] && a.data[i + 3]) { const k = rgba(de.data, i); if (!M.has(k)) M.set(k, i) }
+  return { M, d: a.data }
+}
+function recolorea(D, { M, d }) {
+  const o = D.data
+  for (let i = 0; i < o.length; i += 4) { if (!o[i + 3]) continue; const j = M.get(rgba(o, i)); if (j != null) { o[i] = d[j]; o[i + 1] = d[j + 1]; o[i + 2] = d[j + 2]; o[i + 3] = d[j + 3] } }
+  return D
+}
+// [centro x, borde de arriba] del pelo en el cuadro f (null si el cuadro está vacío)
+function cabezaEn(D, f) {
+  const x0 = f * 32; if (x0 + 32 > D.width) return null
+  const op = (x, y) => D.data[(y * D.width + x0 + x) * 4 + 3] > 0
+  let arriba = -1
+  for (let y = 0; y < 32 && arriba < 0; y++) for (let x = 0; x < 32; x++) if (op(x, y)) { arriba = y; break }
+  if (arriba < 0) return null
+  let s = 0, n = 0 // centro: promedio de las 4 primeras filas del pelo
+  for (let y = arriba; y < Math.min(32, arriba + 4); y++) for (let x = 0; x < 32; x++) if (op(x, y)) { s += x; n++ }
+  return [s / n, arriba]
+}
+// copia el cuadro fs de S en el cuadro fd de D, corrido (dx, dy)
+function pega(S, fs, D, fd, dx, dy) {
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+    const i = (y * S.width + fs * 32 + x) * 4; if (!S.data[i + 3]) continue
+    const X = x + dx, Y = y + dy; if (X < 0 || X > 31 || Y < 0 || Y > 31) continue
+    const j = (Y * D.width + fd * 32 + X) * 4; D.data.set(S.data.subarray(i, i + 4), j)
+  }
 }
 
 // guion del granjero (losetas): sale de casa, riega, pasa por el corral, va a la plaza, al lago y vuelve
@@ -947,7 +1026,7 @@ function juega(dt) {
     control.accion = false
     const h = HERRAMIENTAS[inv.sel]
     // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
-    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1)); return }
+    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { efecto('zas', h.k === 'hacha' ? 1 : 0.5); golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1) }); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
     if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
     if (!cercaDe && juego.modo === 'fuera') { // sin nada delante: se usa la herramienta igual (el hacha mece el árbol que tenga enfrente)
@@ -1030,9 +1109,9 @@ function quitaVecino(id, cancela = true) {
 const remotos = new Map(), turnosR = new Map()
 let animsDarlan = null // las animaciones originales de Darlan, mientras juegas en línea con tu vecino
 const listaGranja = () => (gente.length ? Promise.resolve() : new Promise((ok) => addEventListener('granja:lista', ok, { once: true })))
-// el pack solo trae las capas de los vecinos para estar quieto y caminar (correr, regar, etc. existen solo para Darlan):
-// al correr o usar una herramienta se les ve caminando o quietos
-const usaTodo = () => ['quieto', 'anda']
+// el pack solo trae todas las variantes para estar quieto y caminar; correr y las herramientas se arman con el molde de cada
+// animación (adaptaCapas). Si alguna no se puede armar, en esa se les ve caminando o quietos.
+const usaTodo = () => ['quieto', 'anda', 'corre', 'riega', 'azada', 'hoz', 'hacha', 'pesca']
 async function ponRemoto(id, { capas, dueno, nombre, z, x, y, d }) {
   await listaGranja()
   const turno = (turnosR.get(id) || 0) + 1; turnosR.set(id, turno)
@@ -1120,10 +1199,11 @@ function actualizar(dt) {
     const g = gente[0], r = mueveBosque(bosque, dt, g, juego.invul > 0 || !!juego.cambio || g.desmayado)
     if (r.dano) {
       juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1
+      efecto(juego.vida <= 0 ? 'desmayo' : 'dolor')
       const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
       if (juego.vida <= 0) { g.desmayado = true; juego.uso = null; setTimeout(() => saleBosque(true), 500) }
     }
-    if (r.cura && juego.vida < 10) { juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
+    if (r.cura && juego.vida < 10) { efecto('cura'); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
     if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreBosque(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreBosque(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
   }
   const duermen = esNoche()

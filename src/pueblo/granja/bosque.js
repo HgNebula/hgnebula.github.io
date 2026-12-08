@@ -3,6 +3,7 @@
 // una meseta con pasos para subir, ruinas con un altar, un claro de hongos gigantes, un lago y enemigos.
 // granja.js maneja al personaje; este módulo da el suelo, los choques, los enemigos y su dibujo.
 import { aprendeBlob, pintaBlob, lienzo, T } from './teselas.js'
+import { efecto } from '../voz.js'
 
 export const AN = 110, AL = 80 // losetas
 const MW = AN * T, MH = AL * T
@@ -207,7 +208,7 @@ export async function armaBosque(cargar) {
     const q = r()
     if (q < 0.5) { if (!libreDe(x, y, 11)) continue; const c = r() < 0.5 ? 0 : 1, f = Math.floor(r() * 9); spr(I.arbusto, 9 + c * 48, f * 32, 32, 32, x, y, { ay: 29 }); choque(x - 9, y - 7, x + 9, y); ocupa(x, y, 11) }
     else if (q < 0.62) { if (!libreDe(x, y, 8)) continue; hongo(x, y, r() < 0.3 ? 1 : 0, Math.floor(r() * 6)) }
-    else if (q < 0.68) { if (!libreDe(x, y, 9)) continue; const f = Math.floor(r() * 4); spr(I.piedras2, 5 + (f % 2) * 32, 3 + (f >> 1) * 15, 22, 13, x, y); choque(x - 8, y - 5, x + 8, y); ocupa(x, y, 9) }
+    else if (q < 0.68) { if (!libreDe(x, y, 9)) continue; const f = Math.floor(r() * 2); spr(I.piedras2, 5, 3 + f * 15, 22, 13, x, y); /* solo la columna izquierda: la derecha de la hoja son siluetas blancas, no piedras */ choque(x - 8, y - 5, x + 8, y); ocupa(x, y, 9) }
   }
   // borde de la meseta: choque solo en la cara de roca (la mitad de abajo de la loseta del borde); los costados se pueden subir
   const caras = new Set()
@@ -269,6 +270,7 @@ export async function armaBosque(cargar) {
 export function mueveBosque(B, dt, yo, invulnerable) {
   let dano = 0, empuje = null
   const golpea = (n, desde) => { if (invulnerable || dano) return; dano = n; empuje = desde }
+  const oye = (tipo, d, alcance = 150) => { if (d < alcance) efecto(tipo, 1 - d / alcance) } // sonido de un enemigo: más fuerte cuanto más cerca
   for (const e of B.enemigos) {
     e.t += dt; e.cd = Math.max(0, e.cd - dt); e.golpeT = Math.max(0, e.golpeT - dt)
     if (e.est === 'muerto') { e.reaparece -= dt; if (e.reaparece <= 0 && Math.hypot(yo.x - e.x0, yo.y - e.y0) > 200) Object.assign(e, { est: e.tipo === 'pincho' ? 'oculto' : 'quieto', vida: e.E.vida, x: e.x0, y: e.y0, t: 0, alfa: 0 }); continue }
@@ -279,23 +281,28 @@ export function mueveBosque(B, dt, yo, invulnerable) {
     if (e.est === 'golpe') { e.x += e.vx * dt; e.y += e.vy * dt; if (B.choca(e.x, e.y)) { e.x -= e.vx * dt; e.y -= e.vy * dt } e.vx *= 1 - Math.min(1, dt * 8); e.vy *= 1 - Math.min(1, dt * 8); if (e.t >= 0.35) { e.est = e.tipo === 'pincho' ? 'quieto' : 'anda'; e.t = 0 } continue }
     const mira = () => { e.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba' }
     if (e.tipo === 'pincho') { // planta: sale de la tierra si te acercas, escupe y se esconde si te alejas
-      if (e.est === 'oculto') { if (d < 96) { e.est = 'sale'; e.t = 0 } continue }
+      if (e.est === 'oculto') { if (d < 96) { e.est = 'sale'; e.t = 0; oye('brota', d) } continue }
       if (e.est === 'sale') { if (e.t >= dur('sale')) { e.est = 'quieto'; e.t = 0; e.cd = 0.8 } continue }
       if (e.est === 'entra') { if (e.t >= dur('entra')) { e.est = 'oculto'; e.t = 0 } continue }
       mira()
-      if (d > 140) { e.est = 'entra'; e.t = 0; continue }
-      if (e.est === 'escupe') { if (!e.disparo && e.t > dur('escupe') * 0.5) { e.disparo = true; const v = 74; B.balas.push({ x: e.x, y: e.y - 8, vx: (dx / d) * v, vy: ((dy + 4) / d) * v, t: 0 }) } if (e.t >= dur('escupe')) { e.est = 'quieto'; e.t = 0; e.cd = 1.8 + Math.random() } continue }
+      if (d > 140) { e.est = 'entra'; e.t = 0; oye('brota', d, 200); continue }
+      if (e.est === 'escupe') { if (!e.disparo && e.t > dur('escupe') * 0.5) { e.disparo = true; efecto('escupe', 1 - d / 140); const v = 74; B.balas.push({ x: e.x, y: e.y - 8, vx: (dx / d) * v, vy: ((dy + 4) / d) * v, t: 0 }) } if (e.t >= dur('escupe')) { e.est = 'quieto'; e.t = 0; e.cd = 1.8 + Math.random() } continue }
       if (e.cd <= 0 && d < 120) { e.est = 'escupe'; e.t = 0; e.disparo = false }
       if (d < e.E.rad + 6) golpea(e.E.dano, e)
       continue
     }
     if (e.est === 'ataca') { mira(); if (!e.pego && e.t > dur('ataca') * 0.5) { e.pego = true; if (d < 24) golpea(e.E.dano, e) } if (e.t >= dur('ataca')) { e.est = 'anda'; e.t = 0; e.cd = 1.2 } continue }
     const caza = d < 92 && !yo.desmayado
+    if (caza && !e.caza) oye(e.tipo === 'hongo' ? 'alertaH' : 'alertaS', d) // te acaba de ver
+    e.caza = caza
     if (caza) {
       mira()
-      if (e.tipo === 'hongo' && d < 20 && e.cd <= 0) { e.est = 'ataca'; e.t = 0; e.pego = false; continue }
+      if (e.tipo === 'hongo' && d < 20 && e.cd <= 0) { e.est = 'ataca'; e.t = 0; e.pego = false; oye('embiste', d); continue }
       // los slimes avanzan a saltitos (solo en la mitad del cuadro en que se estiran)
       const salta = e.tipo === 'hongo' || Math.sin(e.t * 7) > -0.2
+      if (e.tipo === 'hongo') { e.pasoS = (e.pasoS || 0) + dt; if (e.pasoS > 0.32) { e.pasoS = 0; oye('pasito', d, 120) } }
+      else if (salta && !e.salto) oye(e.tipo === 'slimeG' ? 'saltitoG' : 'saltito', d)
+      e.salto = salta
       const v = e.E.caza * (salta ? 1 : 0.2)
       e.vx = (dx / d) * v; e.vy = (dy / d) * v
       if (d < e.E.rad + 5 && e.tipo !== 'hongo') golpea(e.E.dano, e)
@@ -303,7 +310,7 @@ export function mueveBosque(B, dt, yo, invulnerable) {
       e.espera -= dt
       if (e.espera <= 0) {
         if (e.vx || e.vy) { e.vx = e.vy = 0; e.espera = 1.5 + Math.random() * 3 }
-        else { const vuelta = Math.hypot(e.x - e.x0, e.y - e.y0) > 50, ang = vuelta ? Math.atan2(e.y0 - e.y, e.x0 - e.x) : Math.random() * 6.283; e.vx = Math.cos(ang) * e.E.vel; e.vy = Math.sin(ang) * e.E.vel; e.espera = 1 + Math.random() * 2 }
+        else { if (e.tipo !== 'hongo') oye(e.tipo === 'slimeG' ? 'saltitoG' : 'saltito', d, 120); const vuelta = Math.hypot(e.x - e.x0, e.y - e.y0) > 50, ang = vuelta ? Math.atan2(e.y0 - e.y, e.x0 - e.x) : Math.random() * 6.283; e.vx = Math.cos(ang) * e.E.vel; e.vy = Math.sin(ang) * e.E.vel; e.espera = 1 + Math.random() * 2 }
       }
       if (e.vx || e.vy) e.dir = Math.abs(e.vx) > Math.abs(e.vy) ? (e.vx < 0 ? 'izq' : 'der') : e.vy > 0 ? 'abajo' : 'arriba'
     }
@@ -321,7 +328,7 @@ export function mueveBosque(B, dt, yo, invulnerable) {
     if (b.choco) { if (b.t > 0.3) B.balas.splice(i, 1); continue }
     b.x += b.vx * dt; b.y += b.vy * dt
     if (Math.hypot(yo.x - b.x, yo.y - 8 - b.y) < 8) { golpea(1, b); b.choco = true; b.t = 0; continue }
-    if (b.t > 2.4 || B.choca(b.x, b.y + 8)) { b.choco = true; b.t = 0 }
+    if (b.t > 2.4 || B.choca(b.x, b.y + 8)) { b.choco = true; b.t = 0; oye('chof', Math.hypot(yo.x - b.x, yo.y - b.y)) }
   }
   // corazones que sueltan algunos enemigos: curan medio corazón… o uno entero
   let cura = 0
@@ -341,6 +348,7 @@ export function golpeaBosque(B, yo, fuerza) {
     n++; e.vida -= fuerza; e.t = 0; e.golpeT = 0.18
     const ang = Math.atan2(e.y - yo.y, e.x - yo.x), emp = e.tipo === 'pincho' ? 0 : e.tipo === 'slimeG' ? 70 : 150
     e.vx = Math.cos(ang) * emp; e.vy = Math.sin(ang) * emp
+    efecto(e.vida <= 0 ? 'derrota' : 'impacto', e.tipo.startsWith('slime') ? 1 : 0.5)
     if (e.vida <= 0) { e.est = 'muere'; if (Math.random() < (e.tipo === 'slimeG' ? 1 : 0.3)) B.corazones.push({ x: e.x, y: e.y, t: 0 }) }
     else e.est = 'golpe'
   }

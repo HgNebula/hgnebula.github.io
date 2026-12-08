@@ -110,6 +110,25 @@ export function efecto(tipo, fuerza = 1) {
   else if (tipo === 'reboteFuerte') { const n = Math.round(fuerza); tono('square', 300 + n * 160, 900 + n * 260, 0.11, 0.05 + n * 0.012); tono('triangle', 160, 50, 0.12, 0.14 + n * 0.03); if (n === 3) soplo(2500, 900, 0.07, 0.08, 2) } // «boing» metálico
   else if (tipo === 'derrumbe') { for (let i = 0; i < 9; i++) { const d = i * 0.11 + Math.random() * 0.06; tono('triangle', 120 + Math.random() * 80, 40, 0.18, 0.16, d); tono('square', 500 + Math.random() * 500, 150, 0.07, 0.025, d) } } // todo cayendo: golpes en cascada
   else if (tipo === 'arregla') { [0, 4, 7, 12, 16, 19, 24].forEach((st, i) => tono('square', 523 * 2 ** (st / 12), 523 * 2 ** (st / 12) * 1.01, 0.12, 0.035, i * 0.07)); tono('sine', 300, 1400, 0.6, 0.05) } // magia: arpegio que sube
+  // ---- combate en el bosque profundo ----
+  else if (tipo === 'zas') soplo(500 + 300 * f, 1600 + 900 * f, 0.13, 0.12 + 0.06 * f, 1.1) // la hoz (f bajo) o el hacha cortando el aire
+  else if (tipo === 'impacto') { // f = 1: slime (blandito, «splosh»); f < 1: hongo (golpe seco)
+    if (f >= 1) { tono('sine', 320, 90, 0.13, 0.22); soplo(1300, 300, 0.08, 0.12, 2) } else { tono('triangle', 190, 60, 0.1, 0.26); soplo(2200, 700, 0.05, 0.16, 1.5) }
+  }
+  else if (tipo === 'derrota') { soplo(900, 180, 0.28, 0.14, 0.8); tono('square', 660, 1320, 0.08, 0.035, 0.05); tono('square', 990, 1980, 0.1, 0.03, 0.12) } // «puf» y dos notitas
+  else if (tipo === 'dolor') { tono('square', 520, 170, 0.17, 0.055); tono('triangle', 170, 70, 0.14, 0.24); soplo(1600, 400, 0.08, 0.12) } // te pegan
+  else if (tipo === 'desmayo') [[494, 0], [440, 0.13], [392, 0.26], [262, 0.42]].forEach(([fr, d], i) => tono('square', fr, fr * 0.98, i === 3 ? 0.5 : 0.12, 0.045, d)) // melodía que baja
+  else if (tipo === 'cura') [0, 4, 7, 12].forEach((st, i) => tono('square', 660 * 2 ** (st / 12), 660 * 2 ** (st / 12) * 1.01, 0.1, 0.035, i * 0.06)) // recoges un corazón
+  // enemigos (f = qué tan cerca están: 1 al lado, poco a lo lejos)
+  else if (tipo === 'saltito') tono('sine', 180, 430, 0.09, 0.13 * f) // slime: «blup» al saltar
+  else if (tipo === 'saltitoG') tono('sine', 105, 250, 0.14, 0.17 * f) // slime grande: más grave
+  else if (tipo === 'alertaS') { tono('square', 700, 1100, 0.07, 0.03 * f); tono('square', 900, 1450, 0.07, 0.03 * f, 0.08) } // slime te ve: chillido
+  else if (tipo === 'alertaH') { tono('sawtooth', 150, 90, 0.2, 0.05 * f); soplo(500, 280, 0.16, 0.07 * f, 2) } // hongo te ve: gruñido
+  else if (tipo === 'pasito') { tono('triangle', 125, 70, 0.05, 0.1 * f); soplo(900, 500, 0.04, 0.04 * f, 2) } // pasos del hongo
+  else if (tipo === 'embiste') { soplo(300, 1200, 0.18, 0.12 * f, 1); tono('sawtooth', 115, 70, 0.2, 0.045 * f) } // el hongo toma impulso
+  else if (tipo === 'brota') { soplo(250, 900, 0.22, 0.12 * f, 1.5); tono('triangle', 90, 160, 0.15, 0.1 * f) } // planta sale o se mete en la tierra
+  else if (tipo === 'chof') soplo(1400, 500, 0.06, 0.08 * f, 2) // proyectil que cae
+  else if (tipo === 'escupe') { soplo(400, 1500, 0.09, 0.1 * f, 3); tono('sine', 220, 520, 0.06, 0.07 * f) } // la planta escupe (más fuerte si está cerca)
   else if (tipo === 'golpeFuerte') { // estrellón según el nivel: más grave, más largo y con eco de escombros
     const n = Math.round(fuerza); tono('triangle', 150, 32, 0.4 + n * 0.12, 0.34 + n * 0.03); soplo(1200, 120, 0.3 + n * 0.1, 0.36 + n * 0.04, 0.8); tono('sine', 70, 28, 0.5 + n * 0.15, 0.3)
     for (let i = 1; i < n + 1; i++) tono('square', 700 - i * 90, 200, 0.08, 0.03, 0.1 + i * 0.09) // pedacitos que caen
