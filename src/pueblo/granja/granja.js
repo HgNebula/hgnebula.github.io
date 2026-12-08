@@ -1012,6 +1012,9 @@ function juega(dt) {
     if (!cerca && enCamino && g.x < 30 * T) cerca = { id: 'puerta', titulo: 'Camino al bosque', texto: 'Sigue al oeste para entrar al bosque. ¡Cuidado con los slimes!' }
   } else if (juego.modo === 'bosque' && bosque) {
     if (g.x > bosque.MW - 8 && ix > 0) { saleBosque(); return }
+    // zonas dentro del bosque (para las tarjetas de título): entra cerca del estanque y sale un poco más lejos, así no parpadea en el borde
+    const enManantial = bosque.santuario(g.x, g.y, juego.zona === 'manantial' ? 1.2 : 0.95)
+    if (enManantial !== (juego.zona === 'manantial')) { juego.zona = enManantial ? 'manantial' : 'bosque'; avisa('zona', juego.zona) }
     if (g.x > bosque.MW - 6 * T) cerca = { id: 'puerta', titulo: 'Camino al pueblo', texto: 'Sigue al este para volver al pueblo.' }
     if (Math.hypot(g.x - bosque.altar.x, g.y - bosque.altar.y - 18) < 26) cerca = { id: 'cerrada', titulo: 'Altar antiguo', verbo: 'Mirar', texto: 'Una piedra con una nota musical grabada. Brilla un poco… como si esperara una melodía.' }
     if (bosque.orillaFuente(g.x, g.y) < 1.5 && bosque.santuario(g.x, g.y)) cerca = { id: 'cerrada', titulo: 'Manantial de las hadas', verbo: 'Mirar', texto: 'El agua brilla desde el fondo y unas lucecitas con alas giran sobre el estanque. Quédate junto a la orilla para recuperar corazones.' }
@@ -1050,7 +1053,8 @@ function juega(dt) {
       return
     }
     // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
-    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { efecto('zas', h.k === 'hacha' ? 1 : 0.5); golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1) }); return }
+    // (con la regadera solo se riega: no es un arma)
+    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { if (h.k === 'regadera') { usa('riega', null); return } usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { efecto('zas', h.k === 'hacha' ? 1 : 0.5); golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1) }); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
     if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
     if (!cercaDe && juego.modo === 'fuera') { // sin nada delante: se usa la herramienta igual (el hacha mece el árbol que tenga enfrente)
@@ -1139,12 +1143,16 @@ const usaTodo = () => ['quieto', 'anda', 'corre', 'riega', 'azada', 'hoz', 'hach
 // En dos tiempos, para que el personaje aparezca al instante: primero quieto y caminando (el pack los trae listos), y
 // enseguida, en segundo plano, correr, herramientas y sentarse (que hay que recolorear) se suman al mismo objeto.
 // Se guarda por aspecto: si ya se empezó a armar (p. ej. al pulsar «En línea»), se reutiliza.
-const armados = new Map()
+const armados = new Map(), ORDEN_EXTRA = ['corre', 'hoz', 'hacha', 'riega', 'azada', 'pesca', 'sienta']
 function armaVecino(capas) {
   const k = JSON.stringify(capas)
   if (!armados.has(k)) {
     const base = arma({ ...capas, usa: ['quieto', 'anda'] })
-    const todo = base.then(async (b) => { Object.assign(b, await arma({ ...capas, usa: usaTodo().filter((a) => !b[a]) })); return b }).catch(() => null)
+    // una por una y en orden de uso (correr primero): cada una se ve apenas está lista, sin esperar a las demás
+    const todo = base.then(async (b) => {
+      for (const an of ORDEN_EXTRA) { if (b[an]) continue; try { Object.assign(b, await arma({ ...capas, usa: [an] })) } catch (e) { console.warn('No se armó la animación', an, e) } }
+      return b
+    })
     armados.set(k, { base, todo })
   }
   return armados.get(k)

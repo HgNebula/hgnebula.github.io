@@ -119,6 +119,10 @@ export function efecto(tipo, fuerza = 1) {
   else if (tipo === 'dolor') { tono('square', 520, 170, 0.17, 0.055); tono('triangle', 170, 70, 0.14, 0.24); soplo(1600, 400, 0.08, 0.12) } // te pegan
   else if (tipo === 'desmayo') [[494, 0], [440, 0.13], [392, 0.26], [262, 0.42]].forEach(([fr, d], i) => tono('square', fr, fr * 0.98, i === 3 ? 0.5 : 0.12, 0.045, d)) // melodía que baja
   else if (tipo === 'cura') [0, 4, 7, 12].forEach((st, i) => tono('square', 660 * 2 ** (st / 12), 660 * 2 ** (st / 12) * 1.01, 0.1, 0.035, i * 0.06)) // recoges un corazón
+  // tarjetas de título de zona: un acorde corto con el timbre de cada lugar
+  else if (tipo === 'tituloPueblo') { [262, 330, 392, 523].forEach((fr, i) => tono('triangle', fr, fr * 1.002, 1.1, 0.05, i * 0.07)); tono('sine', 131, 131, 1.3, 0.06) } // cálido: Do mayor rasgueado
+  else if (tipo === 'tituloBosque') { [294, 440, 523, 659].forEach((fr, i) => tono('sine', fr, fr * 1.001, 1.5, 0.045, i * 0.13)); tono('triangle', 147, 147, 1.6, 0.05) } // misterioso: Re menor con novena, lento
+  else if (tipo === 'tituloManantial') { [659, 831, 988, 1245, 1319, 1661].forEach((fr, i) => tono('sine', fr, fr * 1.003, 1.2, 0.035, i * 0.05)); tono('sine', 330, 330, 1.6, 0.04) } // mágico: Mi mayor con séptima, en cascada
   else if (tipo === 'hada') { const base = [1568, 1760, 2093, 2349, 2637][Math.floor(Math.random() * 5)]; [0, 0.09, 0.2].forEach((d, i) => tono('sine', base * 2 ** (i * 4 / 12), base * 2 ** (i * 4 / 12) * 1.003, 0.35, 0.03 * f, d)) } // campanitas de hada en el manantial
   else if (tipo === 'manantial') [0, 7, 12, 16].forEach((st, i) => tono('sine', 880 * 2 ** (st / 12), 880 * 2 ** (st / 12) * 1.004, 0.4, 0.04, i * 0.07)) // las hadas te curan
   // enemigos (f = qué tan cerca están: 1 al lado, poco a lo lejos)

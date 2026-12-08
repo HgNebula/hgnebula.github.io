@@ -712,3 +712,22 @@ html.tipo-sencilla{--letra-sencilla:system-ui,-apple-system,'Segoe UI',Roboto,'H
 html.tipo-sencilla body,html.tipo-sencilla body :not(code,pre,kbd,samp){font-family:var(--letra-sencilla)!important;-webkit-font-smoothing:auto;-moz-osx-font-smoothing:auto;font-synthesis:weight style}
 [data-tipografia]::before{content:'';display:inline-block;width:12px;height:12px;margin:0 7px -1px 0;border:2px solid currentColor;background:transparent;box-shadow:inset 0 0 0 2px transparent}
 [data-tipografia][aria-pressed="true"]::before{background:currentColor;box-shadow:inset 0 0 0 2px #f6dfb3}
+
+/* ---------- tarjetas de título de zona (titulos.js): arriba al centro, sin tapar al personaje; no reciben clics ---------- */
+.titulo-zona{position:fixed;z-index:35;left:50%;top:clamp(72px,12vh,136px);transform:translateX(-50%);width:min(640px,calc(100vw - 16px));pointer-events:none;opacity:0;container-type:inline-size;--n1:#fff3c4;--n2:#e0a040;--n3:#7a3f12;--borde:#3a1d0c}
+.titulo-zona .tz-caja{position:relative;aspect-ratio:320/78}
+.titulo-zona .tz-arte{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;filter:drop-shadow(0 1.2cqi 0 rgba(0,0,0,.28))}
+.titulo-zona .tz-texto{position:absolute;display:grid;grid-template-rows:70% 30%;justify-items:center;text-align:center}
+.titulo-zona .tz-nombre{align-self:end;margin:0 0 1.2cqi;font-size:5.4cqi;font-weight:700;line-height:1;letter-spacing:.03em;white-space:nowrap;color:var(--n2);background:linear-gradient(180deg,var(--n1) 0 38%,var(--n2) 62%,var(--n3));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(.3cqi 0 0 var(--borde)) drop-shadow(-.3cqi 0 0 var(--borde)) drop-shadow(0 .3cqi 0 var(--borde)) drop-shadow(0 -.3cqi 0 var(--borde)) drop-shadow(0 .6cqi 0 rgba(0,0,0,.3))}
+.tz-bosque{--n1:#f4ffd0;--n2:#b6dc5a;--n3:#5e8a22;--borde:#0f2414}
+.tz-manantial{--n1:#e9fdff;--n2:#7fe0ff;--n3:#f0c45a;--borde:#251a5a}
+/* partículas de cada bioma: pétalos que caen, esporas que vagan, destellos que suben */
+.titulo-zona .tz-p{position:absolute;display:block;width:1.1cqi;height:1.1cqi;opacity:0;animation:tz-cae 3s linear infinite}
+.tz-petalo{background:#ffb6cf;box-shadow:.4cqi .4cqi 0 #f08aac}
+.tz-espora{width:.8cqi!important;height:.8cqi!important;background:#d8ff8a;box-shadow:0 0 1.4cqi #b6ff5a;animation-name:tz-vaga!important}
+.tz-destello{width:.8cqi!important;height:.8cqi!important;background:#dffaff;box-shadow:0 0 1.4cqi #7fe9ff;animation-name:tz-sube!important}.tz-destello:nth-of-type(2n){background:#ffe3f6;box-shadow:0 0 1.4cqi #ff9ad8}
+@keyframes tz-cae{0%{opacity:0;transform:translate(0,-3cqi) rotate(0)}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(3cqi,6cqi) rotate(200deg)}}
+@keyframes tz-vaga{0%,100%{opacity:0;transform:translate(0,0)}30%{opacity:.9;transform:translate(1.2cqi,-1.5cqi)}70%{opacity:.6;transform:translate(-1cqi,-3cqi)}}
+@keyframes tz-sube{0%{opacity:0;transform:translateY(2cqi)}40%{opacity:1}100%{opacity:0;transform:translateY(-6cqi)}}
+@media (prefers-reduced-motion:reduce){.titulo-zona .tz-p{display:none}}
+@media (max-width:760px){.titulo-zona{top:clamp(92px,15vh,132px)}}

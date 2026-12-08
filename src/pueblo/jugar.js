@@ -6,6 +6,7 @@ import { retrato } from './personajes.js'
 import { retratoVecino } from './vecinos-retrato.js'
 import { API, reporta } from './vecinos.js'
 import { hojaFR, recorte } from './ui.js'
+import { muestraTitulo, ocultaTitulo } from './titulos.js'
 import { apaga as apagaOnline, abreRueda, cierraRueda, ruedaAbierta, enfocaChat, enLinea } from './online.js'
 const raiz = document.documentElement
 const hud = document.getElementById('hud'), aviso = document.getElementById('aviso'), libro = document.getElementById('libro')
@@ -147,10 +148,11 @@ async function activar() {
   montaHud(); montaInv(); cancelAnimationFrame(rafHud); rafHud = requestAnimationFrame(pintaHud)
   await G().jugar(true)
   if (!dialogoAbierto()) { G().control.quieto = true; await conversa(bienvenida(matchMedia('(pointer: coarse)').matches)); if (activo) { G().control.quieto = false; pintaCerca() } }
+  if (activo) muestraTitulo('pueblo') // tarjeta del Pueblo: justo después del saludo de Darlan
 }
 async function desactivar() {
   if (!activo) return
-  activo = false; if (abierto) cierraLibro(); cierraDialogo(); apagaOnline()
+  activo = false; if (abierto) cierraLibro(); cierraDialogo(); apagaOnline(); ocultaTitulo()
   Object.assign(G().control, { x: 0, y: 0, accion: false, quieto: false, corre: false })
   await G().jugar(false)
   raiz.classList.remove('jugando'); hud.hidden = true; aviso.hidden = true
@@ -184,6 +186,12 @@ addEventListener('keydown', (e) => {
   if (/^Digit[1-8]$/.test(e.code)) { G().elige(Number(e.code.slice(5)) - 1); return }
   if (DIRS[e.code]) { e.preventDefault(); pulsadas.add(e.code); recalcula() }
   else if (['KeyE', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); G().control.accion = true }
+})
+// con el ratón, el clic izquierdo sobre el mundo también usa la herramienta (como la E); los botones y paneles siguen igual
+addEventListener('pointerdown', (e) => {
+  if (!activo || abierto || e.button !== 0 || e.pointerType !== 'mouse' || dialogoAbierto()) return
+  if (e.target.closest?.('button, a, input, textarea, select, label, dialog, form, [role="dialog"], [role="button"], [tabindex], canvas:not(#mundo)')) return // ni sobre la mascota
+  G().control.accion = true
 })
 addEventListener('keyup', (e) => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (G()) G().control.corre = false; return } if (pulsadas.delete(e.code)) recalcula() })
 addEventListener('blur', () => { pulsadas.clear(); stick.x = stick.y = 0; if (activo) { G().control.corre = false; recalcula() } })

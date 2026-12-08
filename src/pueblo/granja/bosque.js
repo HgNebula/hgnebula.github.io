@@ -183,10 +183,11 @@ export async function armaBosque(cargar) {
   }
   spr(I.piedras, 6, 1, 24, 31, (rx + 1.4) * T, (ry + 1.2) * T); choque((rx + 1.4) * T - 10, (ry + 1.2) * T - 8, (rx + 1.4) * T + 10, (ry + 1.2) * T)
   // portal de raíces al extremo oeste (cerrado: es un adorno con mensaje)
+  // la hoja trae el mismo arco en 5 colores (y abajo, con hongos y flores): se usa uno solo, el decorado
   const portal = { x: 6 * T, y: 49 * T }
-  spr(I.portal, 0, 0, 120, 47, portal.x, portal.y, { anim: [2, 120, 2] })
-  choque(portal.x - 58, portal.y - 18, portal.x - 36, portal.y); choque(portal.x + 36, portal.y - 18, portal.x + 58, portal.y); choque(portal.x - 36, portal.y - 30, portal.x + 36, portal.y - 6)
-  for (let dx = -3; dx <= 3; dx++) ocupa(portal.x + dx * T, portal.y - 8, 18)
+  spr(I.portal, 0, 48, 48, 48, portal.x, portal.y, { ay: 46, luz: 4, luzY: 22, luzR: 30 })
+  choque(portal.x - 22, portal.y - 12, portal.x + 22, portal.y)
+  for (let dx = -1; dx <= 1; dx++) ocupa(portal.x + dx * T, portal.y - 8, 18)
   // troncos caídos y tocones
   for (const [tx, ty, k] of [[42, 56, 0], [70, 30, 0], [96, 52, 1], [38, 30, 2], [76, 70, 2], [10, 36, 1], [100, 26, 2], [64, 66, 0]]) {
     const x = tx * T, y = ty * T
