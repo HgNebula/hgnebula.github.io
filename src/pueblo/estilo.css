@@ -262,9 +262,14 @@ html.jugando .cab .reloj{position:fixed;top:74px;right:14px;margin:0;z-index:31}
 .hp-vida i.medio{background-image:var(--corazon-m)}.hp-vida i.vacio{background-image:var(--corazon-v)}
 .hp-energia{position:relative;width:96px;height:32px;background:var(--barra-v) 0 0/100% 100%;image-rendering:pixelated}
 .hp-energia i{position:absolute;inset:0;background:var(--barra) 0 0/96px 32px;image-rendering:pixelated;clip-path:inset(0 calc(100% - var(--e, 1) * 75% - 4%) 0 0)}
+.hp-energia.agotado i{animation:hp-agotado .5s steps(2) infinite}@keyframes hp-agotado{50%{filter:brightness(1.6) saturate(.4)}}
 @media (max-width:760px){.hud-pj{top:56px;left:8px;transform:scale(.8);transform-origin:top left}}
 .ayuda{margin:0;color:#4a2a1c;text-shadow:none;border:calc(16px * var(--u,2) / 2) solid transparent;border-image:var(--dialogo-liso, none) 16 fill / 16px stretch;padding:0 6px;font-size:14px;max-width:46vw}
 .ayuda b{color:#a0461c}
+.ayuda{position:relative;padding-right:22px}
+.ayuda[hidden]{display:none}
+.ayuda-x{position:absolute;top:-4px;right:-2px;width:20px;height:20px;border:0;background:none;color:#7a3418;font:16px/1 'Pixelify',monospace;cursor:pointer;padding:0}
+.ayuda-x:hover,.ayuda-x:focus-visible{color:#fff;background:#a0461c;outline:0}
 .aviso{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);min-width:220px;max-width:min(520px,90vw);text-align:center;color:#4a2a1c;text-shadow:none;
   border:24px solid transparent;border-image:var(--dialogo, none) 16 fill / 24px stretch;padding:0 6px;display:flex;flex-direction:column;gap:2px;animation:sube .2s ease-out}
 .aviso b{font-size:17px;color:#a0461c}.aviso span{font-size:15px}
@@ -626,26 +631,39 @@ html.en-linea .solo-linea{display:inline}
 /* en línea: el botón morado del pack (un color de fondo se veía como un rectángulo detrás de sus bordes transparentes) */
 #boton-online[aria-pressed="true"]{--btn:var(--btn-b);--btn-h:var(--btn-b-h);--btn-p:var(--btn-b-p);color:#fff3c4}
 html:not(.gui-lista) #boton-online[aria-pressed="true"]{background:#2f7a58}
-.online{position:absolute;left:12px;bottom:12px;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;color:#4a2a1c;text-shadow:none;
-  border:18px solid transparent;border-image:var(--papel, none) 10 fill / 18px stretch;image-rendering:pixelated}
+/* chat transparente: solo nombres y mensajes (con contorno para leerse sobre el pueblo); la caja de escribir sale con «/» o T */
+.online{--borde:#1e0f08;position:absolute;left:12px;bottom:12px;width:min(340px,max(240px,calc(50vw - 210px)));display:flex;flex-direction:column;gap:4px;color:#fff6e0;
+  text-shadow:1px 0 var(--borde),-1px 0 var(--borde),0 1px var(--borde),0 -1px var(--borde),1px 1px var(--borde),-1px 1px var(--borde),1px -1px var(--borde),-1px -1px var(--borde);pointer-events:none}
+.online .ol-cab,.online form,.online.escribiendo .ol-log,.ol-log li.sis:has(button){pointer-events:auto}
+.online:not(.escribiendo) form{display:none}
+.online:not(.escribiendo) .ol-log{overflow:hidden;scrollbar-width:none}
+.ol-log li{transition:opacity .8s}
+.online:not(.escribiendo) .ol-log li.sale:not(:has(button)){opacity:0}
+.online:not(.escribiendo) .ol-log li.visto:not(:has(button)){display:none}
+.online.oculto:not(.escribiendo) .ol-log{display:none}
+.ol-ver{margin-left:auto;border:0;background:#1e0f0899;color:#fff6e0;font:inherit;font-size:12px;padding:1px 6px;cursor:pointer;text-shadow:none}
+.ol-ver:hover,.ol-ver:focus-visible{background:#a0461c;outline:0}
 .online[hidden]{display:none}
-.ol-cab{margin:-6px 0 0;display:flex;justify-content:space-between;align-items:baseline;font-size:14px}
-.ol-cab b{color:#2f7a58;font-size:16px}
-.ol-cuenta{color:#7a5a44}
-.ol-log{list-style:none;margin:0;padding:0 4px 0 0;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.25;scrollbar-color:#a0461c #f0d6a8;overflow-wrap:anywhere}
-.ol-log li b{color:#7a3418}
-.ol-log li b.dueno{color:#2f7a58}
-.ol-log li.sis{color:#7a5a44;font-style:italic;font-size:13px}
+.ol-cab{margin:0;display:flex;gap:8px;align-items:baseline;font-size:13px;width:max-content;max-width:100%}
+.ol-cab b{color:#8ff0b8;font-size:14px}
+.ol-cuenta{color:#e8d8c0}
+.ol-log{list-style:none;margin:0;padding:0 4px 0 0;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.25;scrollbar-color:#a0461c transparent;overflow-wrap:anywhere}
+.ol-log li b{color:#ffd75e}
+.ol-log li b.dueno{color:#8ff0b8}
+.ol-log li.sis{color:#e8d8c0;font-style:italic;font-size:13px}
+.ol-log li.sis .boton{text-shadow:none}
 .ol-log li.sis .boton{font-style:normal;margin-top:4px}
 .ol-acc{display:none;gap:4px;margin-left:6px}
 .ol-log li:hover .ol-acc,.ol-log li:focus-within .ol-acc{display:inline-flex}
 .ol-acc button{border:2px solid #c48a4a;background:#fff3d6;color:#7a3418;font:inherit;font-size:12px;padding:0 4px;cursor:pointer}
 .ol-acc button:hover,.ol-acc button:focus-visible{background:#ffd75e;outline:0}
 .online form{display:flex;gap:4px;align-items:center}
+.online form .boton{display:none} /* Enter envía; sin el botón la caja tiene sitio */
 .online form[hidden]{display:none}
-.online input{flex:1;min-width:0;height:34px;border:3px solid #6b3a22;background:#fff8e6;color:#4a2a1c;font:15px 'Pixelify',monospace;padding:0 8px}
-.online input:focus{outline:0;border-color:#a0461c;background:#fffdf4}
-.ol-emo{width:34px;height:34px;flex:none;border:3px solid #6b3a22;background:#f6dfb3;padding:0;display:grid;place-items:center;cursor:pointer}
+.online input{flex:1;min-width:0;height:34px;border:2px solid #fff6e066;background:#1e0f08b3;color:#fff6e0;text-shadow:none;font:15px 'Pixelify',monospace;padding:0 8px}
+.online input:focus{outline:0;border-color:#ffd75e}
+.online input::placeholder{color:#e8d8c0aa}
+.ol-emo{width:34px;height:34px;flex:none;border:2px solid #fff6e066;background:#1e0f08b3;padding:0;display:grid;place-items:center;cursor:pointer}
 .ol-emo:hover,.ol-emo:focus-visible{background:#ffd75e;outline:0}
 .ol-emo canvas{width:22px;height:22px;image-rendering:pixelated}
 /* rueda: doce caras del pack en círculo, en el centro de la pantalla */
@@ -667,7 +685,7 @@ html:not(.gui-lista) #boton-online[aria-pressed="true"]{background:#2f7a58}
 .globo-pj::after{content:'';position:absolute;left:50%;bottom:-9px;margin-left:-6px;border:6px solid transparent;border-top-color:#6b3a22}
 .globo-pj.sale{opacity:0}
 /* en pantallas táctiles: bajo el retrato, entre el borde izquierdo y la columna del inventario; se envía con la tecla «Enviar» del teclado */
-@media (pointer:coarse){.online{left:8px;right:62px;width:auto;bottom:auto;top:146px;border-width:14px;border-image-width:14px}.ol-log{max-height:66px;font-size:13px}.online form .boton{display:none}.ol-cab{font-size:13px}}
+@media (pointer:coarse){.online{left:8px;right:62px;width:auto;bottom:auto;top:146px}.online:not(.escribiendo) form{display:flex}.ol-log{max-height:66px;font-size:13px}.online form .boton{display:none}.ol-cab{font-size:13px}}
 /* mientras juegas en línea, la mascota (y su caja que grita) se esconde para no tapar el chat */
 html.en-linea .yo{display:none}
 

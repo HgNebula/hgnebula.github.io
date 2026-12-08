@@ -2,7 +2,7 @@
 // Cada estación usa sus propias losetas y árboles del paquete (primavera → verano → otoño → invierno con el scroll) y el día pasa solo.
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
 import { armaInterior } from './interior.js'
-import { armaBosque, mueveBosque, golpeaBosque, dibujaBosque } from './bosque.js'
+import { armaBosque, mueveBosque, golpeaBosque, dibujaBosque, fotoBosque, aplicaFoto } from './bosque.js'
 import { efecto } from '../voz.js'
 import { retocaSprite } from '../personajes.js'
 import { viste } from '../vecinos-arte.js'
@@ -642,20 +642,30 @@ function etapa(c, u) {
 const cosechable = (c) => { const u = cultivoDe(c); if (!u) return false; const L = A.fases[u]?.crece.length || 0; return !(c.rebrote > 0) && etapa(c, u) >= L - 2 }
 const frente = (g, d = 13) => [g.x + (g.dir === 'izq' ? -d : g.dir === 'der' ? d : 0), g.y + (g.dir === 'abajo' ? d * 0.6 : g.dir === 'arriba' ? -d * 0.8 : 0)]
 function cultivoCerca(x, y, dm = 18) { let m = null; for (const c of cultivos) { const d = Math.hypot(c.x - x, c.y - y); if (d < dm) { dm = d; m = c } } return m }
-function soltar(k, x, y, z, dueño = null) { A.caidas.push({ k, x, y, z, vz: 30 + Math.random() * 40, vx: (Math.random() - 0.5) * 34, t: 0, dueño }) }
+function soltar(k, x, y, z, dueño = null, id = null) { const d = { id, k, x, y, z, vz: 30 + Math.random() * 40, vx: (Math.random() - 0.5) * 34, t: 0, dueño }; A.caidas.push(d); return d }
 // corta con la hoz lo que tenga delante (si ya está listo suelta su producto)
 function corta(g) {
   const [fx, fy] = frente(g), c = cultivoCerca(fx, fy, 20)
   if (!c || !cosechable(c)) return false
-  const u = cultivoDe(c); c.rebrote = REBROTE; soltar(u, c.x, c.y - 2, 6, g.yo ? null : g); return true
+  const u = cultivoDe(c); c.rebrote = REBROTE
+  if (g === gente[0] && juego.modo !== 'fondo') { const d = soltar(u, c.x, c.y - 2, 6, null, idCaida()); mandaEv({ k: 'corta', i: cultivos.indexOf(c), id: d.id }) } // en línea los demás lo ven
+  else soltar(u, c.x, c.y - 2, 6, g.yo ? null : g)
+  return true
 }
 // sacude un árbol: los frutales sueltan su fruta en su estación; los demás solo se mecen
-function sacude(o) {
+// frutas: lo que soltó el árbol en el navegador de otro jugador (llega por la red); sin ellas, lo sacudes tú y se avisa a los demás
+function sacude(o, frutas = null) {
   o.golpe = 1
-  if (o.tipo !== 'frutal') return
+  const r = (v) => Math.round(v * 10) / 10
+  if (o.tipo !== 'frutal') { if (!frutas) mandaEv({ k: 'arbol', x: o.x, y: o.y }); return }
   const F = FRUTALES[o.f]
-  if (estAhora() === F.fruta && !(o.cosechado > 0)) { o.cosechado = 90; for (let i = 0; i < 3; i++) A.caidas.push({ k: F.item, x: o.x + (Math.random() - 0.5) * 22, y: o.y + 3 + Math.random() * 7, z: 18 + Math.random() * 14, vz: 0, vx: (Math.random() - 0.5) * 16, t: 0 }) }
-  else avisa('mensaje', { titulo: F.nombre, texto: estAhora() === F.fruta ? 'Ya no le queda fruta. Vuelve a crecer en un rato.' : `Da fruta en ${['primavera', 'verano', 'otoño', 'invierno'][F.fruta]}.` })
+  if (frutas) { if (frutas.length) { o.cosechado = 90; for (const [id, x, y, z, vx] of frutas) A.caidas.push({ id, k: F.item, x, y, z, vz: 0, vx, t: 0 }) } return }
+  if (estAhora() === F.fruta && !(o.cosechado > 0)) {
+    o.cosechado = 90; const lista = []
+    for (let i = 0; i < 3; i++) { const d = { id: idCaida(), k: F.item, x: o.x + (Math.random() - 0.5) * 22, y: o.y + 3 + Math.random() * 7, z: 18 + Math.random() * 14, vz: 0, vx: (Math.random() - 0.5) * 16, t: 0 }; A.caidas.push(d); lista.push([d.id, r(d.x), r(d.y), r(d.z), r(d.vx)]) }
+    mandaEv({ k: 'arbol', x: o.x, y: o.y, f: lista })
+  } else { mandaEv({ k: 'arbol', x: o.x, y: o.y }); avisa('mensaje', { titulo: F.nombre, texto: estAhora() === F.fruta ? 'Ya no le queda fruta. Vuelve a crecer en un rato.' : `Da fruta en ${['primavera', 'verano', 'otoño', 'invierno'][F.fruta]}.` })
+}
 }
 const inv = { sel: 0, items: {}, orden: [] }
 function guarda(k) { if (!inv.items[k]) { inv.items[k] = 0; inv.orden.push(k) } inv.items[k]++; avisa('inv', inv); avisa('recoge', { k, nombre: ITEMS[k]?.nombre || k, n: inv.items[k] }) }
@@ -678,7 +688,7 @@ function mueveCaidas(dt) {
     if (d.z > 0 || d.vz > 0) { d.vz -= 420 * dt; d.z += d.vz * dt; if (d.z <= 0) { d.z = 0; d.vz = Math.abs(d.vz) > 50 ? -d.vz * 0.35 : 0 } }
     d.x += d.vx * dt; d.vx *= Math.max(0, 1 - 4 * dt)
     if (d.dueño) { if (d.t > 1.1) d.va = d.dueño }
-    else if (juego.modo === 'fuera' && d.t > 0.45 && Math.hypot(yo.x - d.x, yo.y - d.y) < 20) d.va = yo
+    else if (juego.modo === 'fuera' && d.t > 0.45 && Math.hypot(yo.x - d.x, yo.y - d.y) < 20) { d.va = yo; if (d.id) mandaEv({ k: 'recoge', id: d.id }) } // los demás la ven volar hacia ti
     if (d.t > 120) A.caidas.splice(i, 1)
   }
 }
@@ -784,6 +794,39 @@ function entra(id = 'darlan') {
     if (c.ella) { const yaDentro = nathaly()?.est === 'dentro'; Object.assign(c.ella, { est: yaDentro ? 'sentada' : 'fuera', x: 4 * T, y: 7.7 * T, alfa: yaDentro ? 1 : 0, dir: 'abajo' }) }
     const g = gente[0]; juego.modo = 'dentro'; g.x = c.entrada.x; g.y = c.entrada.y - 8; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro')
   }))
+}
+// ---------- mundo compartido en el modo en línea ----------
+// online.js llama conectaRed({ yo, manda }) al entrar y conectaRed(null) al salir. Lo que cambia el mundo (sacudir un árbol, cosechar,
+// recoger algo, golpear enemigos…) se avisa con mandaEv y llega a los demás por recibeEv. En el bosque, el jugador de id menor
+// es el «anfitrión»: simula a los enemigos y manda su foto 10 veces por segundo (ver fotoBosque/aplicaFoto en bosque.js)
+let red = null
+function conectaRed(r) { red = r?.yo ? r : null; juego.anfitrionB = true }
+const mandaEv = (e) => { if (red) try { red.manda(e) } catch { /* sin conexión */ } }
+const idCaida = () => (red?.yo || 'yo').slice(0, 12) + ':' + Math.random().toString(36).slice(2, 8)
+const otrosEnBosque = () => red ? [...remotos.entries()].filter(([, r]) => r.z === 'bosque').map(([id, r]) => ({ id, x: r.x, y: r.y })) : []
+const DIRS_RED = ['abajo', 'arriba', 'izq', 'der']
+function recibeEv(id, e) {
+  if (!e || typeof e !== 'object' || typeof e.k !== 'string') return
+  const num = (v) => typeof v === 'number' && Number.isFinite(v), txt = (v) => typeof v === 'string' && v.length <= 40
+  const quien = remotos.get(id)
+  if (e.k === 'arbol') {
+    if (!num(e.x) || !num(e.y)) return
+    const o = objetos.find((o) => (o.tipo === 'arbol' || o.tipo === 'frutal') && Math.abs(o.x - e.x) < 1 && Math.abs(o.y - e.y) < 1); if (!o) return
+    const frutas = Array.isArray(e.f) ? e.f.filter((a) => Array.isArray(a) && txt(a[0]) && a.slice(1, 5).every(num)).slice(0, 6) : []
+    sacude(o, frutas)
+  } else if (e.k === 'corta') {
+    const c = cultivos[e.i]; if (!c || !txt(e.id)) return
+    const u = cultivoDe(c); c.rebrote = REBROTE; if (u) soltar(u, c.x, c.y - 2, 6, null, e.id)
+  } else if (e.k === 'recoge') { // otro jugador la tomó: vuela hacia él (y no entra a tu inventario)
+    const i = A.caidas.findIndex((d) => d.id === e.id); if (i < 0) return
+    const d = A.caidas[i]; if (d.va) return
+    if (quien) { d.va = quien; d.t = 0 } else A.caidas.splice(i, 1)
+  } else if (e.k === 'golpe') { // un jugador espejo golpeó: lo aplica el anfitrión
+    if (!bosque || !juego.anfitrionB || juego.modo !== 'bosque' || !num(e.x) || !num(e.y) || !DIRS_RED.includes(e.dir)) return
+    const yo = gente[0], cerca = Math.max(0, 1 - Math.hypot(e.x - yo.x, e.y - yo.y) / 260)
+    golpeaBosque(bosque, { x: e.x, y: e.y, dir: e.dir }, e.f === 2 ? 2 : 1, cerca)
+  } else if (e.k === 'corazon') { if (bosque && txt(e.id)) { const i = bosque.corazones.findIndex((c) => c.id === e.id); if (i >= 0) bosque.corazones.splice(i, 1) } }
+  else if (e.k === 'ene') { if (bosque && juego.modo === 'bosque' && juego.esperaFoto) { juego.ultFoto = juego.t; aplicaFoto(bosque, e) } }
 }
 // ---------- bosque profundo (bosque.js): se entra por el oeste del camino principal ----------
 let bosque = null, armandoBosque = null, bosqueVisto = false
@@ -1024,8 +1067,10 @@ function juega(dt) {
   let ix = parado ? 0 : control.x, iy = parado ? 0 : control.y
   const n = Math.hypot(ix, iy); g.anda = n > 0.15
   // correr: Shift en teclado; en pantallas táctiles, con el joystick empujado hasta el borde
-  g.corre = g.anda && juego.energia > 0.02 && control.corre
-  // energía: se gasta corriendo y se recupera caminando o quieto (si se agota, hay que soltar Shift un momento)
+  // energía: se gasta corriendo y se recupera caminando o quieto. Si se agota, queda «agotado» y solo camina hasta
+  // recuperar un 35 % (antes se alternaba correr/caminar cuadro a cuadro y la animación se veía rara)
+  if (juego.energia <= 0) juego.agotado = true; else if (juego.energia >= 0.35) juego.agotado = false
+  g.corre = g.anda && !juego.agotado && control.corre
   juego.energia = Math.max(0, Math.min(1, juego.energia + (g.corre ? -0.11 : 0.16) * dt))
   if (g.anda) {
     ix /= Math.max(1, n); iy /= Math.max(1, n)
@@ -1099,7 +1144,7 @@ function juega(dt) {
     }
     // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
     // (con la regadera solo se riega: no es un arma)
-    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { if (h.k === 'regadera') { usa('riega', null); return } usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { efecto('zas', h.k === 'hacha' ? 1 : 0.5); golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1) }); return }
+    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { if (h.k === 'regadera') { usa('riega', null); return } usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { const f = h.k === 'hacha' ? 2 : 1; efecto('zas', f === 2 ? 1 : 0.5); golpeaBosque(bosque, g, f); if (!juego.anfitrionB) mandaEv({ k: 'golpe', x: Math.round(g.x), y: Math.round(g.y), dir: g.dir, f }) }); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
     if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
     if (!cercaDe && juego.modo === 'fuera') { // sin nada delante: se usa la herramienta igual (el hacha mece el árbol que tenga enfrente)
@@ -1272,9 +1317,9 @@ function aPantalla(x, y) {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), r = cv.getBoundingClientRect()
   return [r.left + ((x - cx) * r.width) / W, r.top + ((y - cy) * r.height) / H, r.width / W]
 }
-const online = { precarga, horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
+const online = { conectaRed, recibeEv, precarga, horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
-window.__granja = { online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
+window.__granja = { conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
@@ -1287,7 +1332,12 @@ function actualizar(dt) {
   if (juego.modo !== 'fondo') juega(dt)
   juego.invul = Math.max(0, (juego.invul || 0) - dt)
   if (juego.modo === 'bosque' && bosque) {
-    const g = gente[0], r = mueveBosque(bosque, dt, g, juego.invul > 0 || !!juego.cambio || g.desmayado)
+    const g = gente[0], otros = otrosEnBosque(), ids = otros.map((o) => o.id)
+    // en línea, uno solo simula a los enemigos (el de id menor entre los que están en el bosque) y los demás copian su «foto»
+    juego.esperaFoto = !!red?.yo && ids.length > 0 && [red.yo, ...ids].some((x) => x < red.yo) // hay otro con id menor: él manda
+    juego.anfitrionB = !juego.esperaFoto || juego.t - (juego.ultFoto ?? -1e9) > 1.5 // si su foto no llega (servidor viejo, corte), simulas tú
+    const r = mueveBosque(bosque, dt, g, juego.invul > 0 || !!juego.cambio || g.desmayado, { otros, espejo: !juego.anfitrionB, alRecoger: (id) => { if (!juego.anfitrionB) { (bosque.recogidos ??= new Set()).add(id); mandaEv({ k: 'corazon', id }) } } })
+    if (juego.anfitrionB && ids.length && (juego.fotoT = (juego.fotoT || 0) + dt) > 0.1) { juego.fotoT = 0; mandaEv(fotoBosque(bosque, [g, ...otros])) }
     if (r.dano) {
       juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1
       efecto(juego.vida <= 0 ? 'desmayo' : 'dolor')
@@ -1334,7 +1384,7 @@ function actualizar(dt) {
     b.anda = true; b.x += (dx / d) * Math.min(d, b.vel * dt); b.y += (dy / d) * Math.min(d, b.vel * dt); b.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba'
   }
   // al regar, la tierra bajo la planta queda mojada un rato
-  { const yo = gente[0]; if (yo.accion === 'riega') { let m = null, dm = 22; for (const c of cultivos) { const d = Math.hypot(c.x - (yo.x + (yo.dir === 'izq' ? -14 : yo.dir === 'der' ? 14 : 0)), c.y - yo.y); if (d < dm) { dm = d; m = c } } if (m) m.moja = 45 } }
+  for (const yo of [gente[0], ...[...remotos.values()].filter((r) => r.z === 'fuera')]) if (yo.accion === 'riega') { let m = null, dm = 22; for (const c of cultivos) { const d = Math.hypot(c.x - (yo.x + (yo.dir === 'izq' ? -14 : yo.dir === 'der' ? 14 : 0)), c.y - yo.y); if (d < dm) { dm = d; m = c } } if (m) m.moja = 45 } // también lo que riegan los demás jugadores
   { const k = gente.filter((g) => g.grupo === 'cuerda'); A.cuerdaJunta = k.length > 0 && k.every((g) => (g.est ?? 'fuera') === 'fuera' && !g.anda && Math.hypot(g.x - g.en[0] * T, g.y - g.en[1] * T) < 3) }
   for (const c of cultivos) { if (c.moja > 0) c.moja -= dt; if (c.rebrote > 0) c.rebrote -= dt }
   for (const o of objetos) if (o.golpe > 0) o.golpe = Math.max(0, o.golpe - dt * 2.4)

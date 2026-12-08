@@ -209,7 +209,8 @@ export async function armaBosque(cargar) {
   const cristal = { x: fx * T, y: (ISLA[1] + 0.1) * T }
   spr(I.decor, 16 * 4, 0, 16, 32, cristal.x, cristal.y, { ay: 28, luz: 2 }); ocupa(cristal.x, cristal.y, 14)
   // columnas antiguas a los lados de la cascada, con la base en la orilla
-  for (const lado of [-1, 1]) { const x = (fx + lado * 2.6) * T, y = 65.6 * T; spr(I.columna, 8, 13, 17, 49, x, y); choque(x - 7, y - 7, x + 7, y); ocupa(x, y, 14) }
+  const columnas = []
+  for (const lado of [-1, 1]) { const x = (fx + lado * 2.6) * T, y = 65.6 * T; spr(I.columna, 8, 13, 17, 49, x, y); choque(x - 7, y - 7, x + 7, y); ocupa(x, y, 14); columnas.push([x, y]) }
   // banco de madera en la orilla oeste, de lado, mirando al agua (para sentarse a escuchar la música)
   let banco = null
   { let bx = fx - ISLA[2] - 1; while (bx > fx - FUENTE[2] - 4 && esAgua(bx, fy)) bx -= 0.25 // primera tierra al oeste del estanque
@@ -218,7 +219,7 @@ export async function armaBosque(cargar) {
     banco = { x: x + 2, y: y + 1, dir: 'der' } }
   // enredaderas con flores que crecen dentro del agua (animadas) y en tierra junto a la orilla
   const raices = [[fx - 5.6, fy - 1.2, 3, 0], [fx + 5.4, fy - 1.6, 3, 2], [fx - 4.2, fy + 2.6, 2, 4], [fx + 4.6, fy + 2.2, 1, 1], [fx - 6.4, fy + 1, 1, 3], [fx + 6.3, fy + 0.6, 2, 0]]
-  for (const [tx, ty, t, c] of raices) { if (!esAgua(tx, ty)) continue; spr(I['raizA' + t], 0, c * 48, 32, 48, tx * T, ty * T, { ay: 45, anim: [4, 32, 3 + c % 2] }) }
+  for (const [tx, ty, t, c] of raices) { if (!esAgua(tx, ty)) continue; spr(I['raizA' + t], 0, c * 48, 32, 48, tx * T, ty * T, { ay: 45, anim: [4, 32, 3 + c % 2] }); ocupa(tx * T, ty * T, 10) }
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + 0.2, k = 1.25 + r() * 0.25, tx = fx + Math.cos(a) * FUENTE[2] * k, ty = fy + Math.sin(a) * FUENTE[3] * k, x = tx * T, y = ty * T
     if (!sueloOk(tx, ty, 1) || enRisco(tx, ty) || !libreDe(x, y, 10)) continue
@@ -238,6 +239,7 @@ export async function armaBosque(cargar) {
     if (((tx - hx) / hw) ** 2 + ((ty - hy) / hh) ** 2 > 1 || !sueloOk(tx, ty, 1)) continue
     const dentro = enSantuario(tx, ty, 0.82), tam = dentro ? 0 : r() < 0.45 ? 2 : r() < 0.6 ? 1 : 0, x = tx * T, y = ty * T
     if ((dentro && r() < 0.6) || !libreDe(x, y, tam === 2 ? 15 : 8)) continue
+    if (dentro && [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.5], [0.6, 0.6], [-0.6, 0.6]].some(([a, b]) => esAgua(tx + a, ty + b))) continue // no pegados al agua (taparían las hierbas de la orilla)
     hongo(x, y, tam, Math.floor(r() * 6), dentro)
   }
   // sobre el risco: hongos y raíces enmarcando la cascada
@@ -254,6 +256,8 @@ export async function armaBosque(cargar) {
     if (!quieta(tx, ty) || !esAgua(tx, ty) || flotantes.some((f) => Math.abs(f.tx - tx) < 1.5 && Math.abs(f.ty - ty) < 1.5)) continue
     const orilla = !esAgua(tx + 1, ty) || !esAgua(tx - 1, ty) || !esAgua(tx, ty + 1) || !esAgua(tx, ty - 1)
     if (Math.abs(tx - fx) < 2.2 && ty < fy && enFuente(tx, ty)) continue // la caída de la cascada queda libre
+    const px = tx * T, py = ty * T
+    if (!libreDe(px, py, 6) || columnas.some(([cx, cy]) => Math.abs(px - cx) < 16 && py > cy - 54 && py < cy + 14)) continue // nada flotando bajo una columna, un hongo o una piedra
     let pieza
     if (orilla) pieza = r() < 0.5 ? [9, 0, 16] : r() < 0.5 ? [6, 4, 16] : [7, 4, 16] // juncos (totoras) y hierbas de orilla
     else { const q = r(); pieza = q < 0.3 ? [3 + Math.floor(r() * 3), 0, 16] : q < 0.55 ? [[0, 1, 2, 6][Math.floor(r() * 4)], 0, 16] : q < 0.75 ? [Math.floor(r() * 3), 4, 16] : q < 0.92 ? [3 + Math.floor(r() * 3), 4, 16] : [7, 0, 32] }
@@ -373,51 +377,71 @@ export async function armaBosque(cargar) {
 
 // ---------- simulación de los enemigos ----------
 // devuelve el daño que recibe el personaje en este cuadro (0 si nada)
-export function mueveBosque(B, dt, yo, invulnerable) {
+// otros: jugadores en línea que están en el bosque ({ x, y, desmayado }). Con varios, cada enemigo persigue al más cercano.
+// espejo: este navegador no es el anfitrión del bosque (otro jugador simula a los enemigos y manda dónde están, ver fotoBosque):
+// aquí solo se suavizan sus posiciones y se calcula el daño que te hacen a ti. alRecoger(id): tomaste un corazón compartido
+export function mueveBosque(B, dt, yo, invulnerable, { otros = [], espejo = false, alRecoger = null } = {}) {
   let dano = 0, empuje = null
   const golpea = (n, desde) => { if (invulnerable || dano) return; dano = n; empuje = desde }
   const oye = (tipo, d, alcance = 150) => { if (d < alcance) efecto(tipo, 1 - d / alcance) } // sonido de un enemigo: más fuerte cuanto más cerca
   const refugio = B.santuario(yo.x, yo.y)
+  const jugadores = [yo, ...otros]
+  // a quién persigue: el jugador más cercano que no esté desmayado ni en el manantial
+  const objetivo = (e) => { let m = null, dm = Infinity; for (const p of jugadores) { if (p.desmayado || B.santuario(p.x, p.y)) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < dm) { dm = d; m = p } } return m }
   for (const e of B.enemigos) {
+    const H = e.hojas, dur = (a) => (H[a]?.n || 4) / VEL_ANIM[a]
+    if (espejo) { // lo mueve el anfitrión: aquí solo se acerca suave a lo último que mandó y se revisa si te toca
+      e.t += dt; e.golpeT = Math.max(0, e.golpeT - dt)
+      if (e.est === 'muerto') continue
+      e.alfa = Math.min(1, (e.alfa ?? 1) + dt * 2)
+      if (e.sx != null) { const k = Math.min(1, dt * 12); e.x += (e.sx - e.x) * k; e.y += (e.sy - e.y) * k }
+      if (e.est === 'muere') { if (e.t >= dur('muere') + 0.3) e.est = 'muerto'; continue }
+      const dYo = Math.hypot(yo.x - e.x, yo.y - e.y)
+      if (e.tipo === 'pincho') { if ((e.est === 'quieto' || e.est === 'escupe') && dYo < e.E.rad + 6) golpea(e.E.dano, e); continue }
+      if (e.est === 'ataca') { if (!e.pego && e.t > dur('ataca') * 0.5) { e.pego = true; if (dYo < 24) golpea(e.E.dano, e) } continue }
+      if (e.caza && e.tipo !== 'hongo' && e.est !== 'golpe' && dYo < e.E.rad + 5) golpea(e.E.dano, e)
+      continue
+    }
+    e.sx = null // si este navegador pasa a ser espejo, la primera foto lo coloca de golpe
     e.t += dt; e.cd = Math.max(0, e.cd - dt); e.golpeT = Math.max(0, e.golpeT - dt)
-    if (e.est === 'muerto') { e.reaparece -= dt; if (e.reaparece <= 0 && Math.hypot(yo.x - e.x0, yo.y - e.y0) > 200) Object.assign(e, { est: e.tipo === 'pincho' ? 'oculto' : 'quieto', vida: e.E.vida, x: e.x0, y: e.y0, t: 0, alfa: 0 }); continue }
+    if (e.est === 'muerto') { e.reaparece -= dt; if (e.reaparece <= 0 && jugadores.every((p) => Math.hypot(p.x - e.x0, p.y - e.y0) > 200)) Object.assign(e, { est: e.tipo === 'pincho' ? 'oculto' : 'quieto', vida: e.E.vida, x: e.x0, y: e.y0, t: 0, alfa: 0 }); continue }
     e.alfa = Math.min(1, (e.alfa ?? 1) + dt * 2)
-    const dx = yo.x - e.x, dy = yo.y - e.y, d = Math.hypot(dx, dy), H = e.hojas
-    const dur = (a) => (H[a]?.n || 4) / VEL_ANIM[a]
+    const p = objetivo(e), q = p || yo, dx = q.x - e.x, dy = q.y - e.y, d = Math.hypot(dx, dy) || 1, dYo = Math.hypot(yo.x - e.x, yo.y - e.y)
     if (e.est === 'muere') { if (e.t >= dur('muere') + 0.3) { e.est = 'muerto'; e.reaparece = 60 } continue }
     if (e.est === 'golpe') { e.x += e.vx * dt; e.y += e.vy * dt; if (B.choca(e.x, e.y)) { e.x -= e.vx * dt; e.y -= e.vy * dt } e.vx *= 1 - Math.min(1, dt * 8); e.vy *= 1 - Math.min(1, dt * 8); if (e.t >= 0.35) { e.est = e.tipo === 'pincho' ? 'quieto' : 'anda'; e.t = 0 } continue }
     const mira = () => { e.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba' }
-    if (e.tipo === 'pincho') { // planta: sale de la tierra si te acercas, escupe y se esconde si te alejas
-      if (e.est === 'oculto') { if (d < 96) { e.est = 'sale'; e.t = 0; oye('brota', d) } continue }
+    if (e.tipo === 'pincho') { // planta: sale de la tierra si alguien se acerca, le escupe y se esconde si se alejan todos
+      const dp = Math.min(...jugadores.map((j) => Math.hypot(j.x - e.x, j.y - e.y)))
+      if (e.est === 'oculto') { if (dp < 96) { e.est = 'sale'; e.t = 0; oye('brota', dYo) } continue }
       if (e.est === 'sale') { if (e.t >= dur('sale')) { e.est = 'quieto'; e.t = 0; e.cd = 0.8 } continue }
       if (e.est === 'entra') { if (e.t >= dur('entra')) { e.est = 'oculto'; e.t = 0 } continue }
       mira()
-      if (d > 140) { e.est = 'entra'; e.t = 0; oye('brota', d, 200); continue }
-      if (e.est === 'escupe') { if (!e.disparo && e.t > dur('escupe') * 0.5) { e.disparo = true; efecto('escupe', 1 - d / 140); const v = 74; B.balas.push({ x: e.x, y: e.y - 8, vx: (dx / d) * v, vy: ((dy + 4) / d) * v, t: 0 }) } if (e.t >= dur('escupe')) { e.est = 'quieto'; e.t = 0; e.cd = 1.8 + Math.random() } continue }
-      if (e.cd <= 0 && d < 120) { e.est = 'escupe'; e.t = 0; e.disparo = false }
-      if (d < e.E.rad + 6) golpea(e.E.dano, e)
+      if (dp > 140) { e.est = 'entra'; e.t = 0; oye('brota', dYo, 200); continue }
+      if (e.est === 'escupe') { if (!e.disparo && e.t > dur('escupe') * 0.5) { e.disparo = true; efecto('escupe', Math.max(0, 1 - dYo / 140)); const v = 74; B.balas.push({ x: e.x, y: e.y - 8, vx: (dx / d) * v, vy: ((dy + 4) / d) * v, t: 0 }) } if (e.t >= dur('escupe')) { e.est = 'quieto'; e.t = 0; e.cd = 1.8 + Math.random() } continue }
+      if (e.cd <= 0 && p && d < 120) { e.est = 'escupe'; e.t = 0; e.disparo = false }
+      if (dYo < e.E.rad + 6) golpea(e.E.dano, e)
       continue
     }
-    if (e.est === 'ataca') { mira(); if (!e.pego && e.t > dur('ataca') * 0.5) { e.pego = true; if (d < 24) golpea(e.E.dano, e) } if (e.t >= dur('ataca')) { e.est = 'anda'; e.t = 0; e.cd = 1.2 } continue }
-    const caza = d < 92 && !yo.desmayado && !refugio // en el manantial no te persiguen
-    if (caza && !e.caza) oye(e.tipo === 'hongo' ? 'alertaH' : 'alertaS', d) // te acaba de ver
+    if (e.est === 'ataca') { mira(); if (!e.pego && e.t > dur('ataca') * 0.5) { e.pego = true; if (dYo < 24) golpea(e.E.dano, e) } if (e.t >= dur('ataca')) { e.est = 'anda'; e.t = 0; e.cd = 1.2 } continue }
+    const caza = !!p && d < 92 // en el manantial no persiguen a nadie
+    if (caza && !e.caza) oye(e.tipo === 'hongo' ? 'alertaH' : 'alertaS', dYo) // acaba de ver a alguien
     e.caza = caza
     if (caza) {
       mira()
-      if (e.tipo === 'hongo' && d < 20 && e.cd <= 0) { e.est = 'ataca'; e.t = 0; e.pego = false; oye('embiste', d); continue }
+      if (e.tipo === 'hongo' && d < 20 && e.cd <= 0) { e.est = 'ataca'; e.t = 0; e.pego = false; oye('embiste', dYo); continue }
       // los slimes avanzan a saltitos (solo en la mitad del cuadro en que se estiran)
       const salta = e.tipo === 'hongo' || Math.sin(e.t * 7) > -0.2
-      if (e.tipo === 'hongo') { e.pasoS = (e.pasoS || 0) + dt; if (e.pasoS > 0.32) { e.pasoS = 0; oye('pasito', d, 120) } }
-      else if (salta && !e.salto) oye(e.tipo === 'slimeG' ? 'saltitoG' : 'saltito', d)
+      if (e.tipo === 'hongo') { e.pasoS = (e.pasoS || 0) + dt; if (e.pasoS > 0.32) { e.pasoS = 0; oye('pasito', dYo, 120) } }
+      else if (salta && !e.salto) oye(e.tipo === 'slimeG' ? 'saltitoG' : 'saltito', dYo)
       e.salto = salta
       const v = e.E.caza * (salta ? 1 : 0.2)
       e.vx = (dx / d) * v; e.vy = (dy / d) * v
-      if (d < e.E.rad + 5 && e.tipo !== 'hongo') golpea(e.E.dano, e)
+      if (dYo < e.E.rad + 5 && e.tipo !== 'hongo') golpea(e.E.dano, e) // a los demás jugadores el daño se lo calcula su propio navegador
     } else {
       e.espera -= dt
       if (e.espera <= 0) {
         if (e.vx || e.vy) { e.vx = e.vy = 0; e.espera = 1.5 + Math.random() * 3 }
-        else { if (e.tipo !== 'hongo') oye(e.tipo === 'slimeG' ? 'saltitoG' : 'saltito', d, 120); const vuelta = Math.hypot(e.x - e.x0, e.y - e.y0) > 50, ang = vuelta ? Math.atan2(e.y0 - e.y, e.x0 - e.x) : Math.random() * 6.283; e.vx = Math.cos(ang) * e.E.vel; e.vy = Math.sin(ang) * e.E.vel; e.espera = 1 + Math.random() * 2 }
+        else { if (e.tipo !== 'hongo') oye(e.tipo === 'slimeG' ? 'saltitoG' : 'saltito', dYo, 120); const vuelta = Math.hypot(e.x - e.x0, e.y - e.y0) > 50, ang = vuelta ? Math.atan2(e.y0 - e.y, e.x0 - e.x) : Math.random() * 6.283; e.vx = Math.cos(ang) * e.E.vel; e.vy = Math.sin(ang) * e.E.vel; e.espera = 1 + Math.random() * 2 }
       }
       if (e.vx || e.vy) e.dir = Math.abs(e.vx) > Math.abs(e.vy) ? (e.vx < 0 ? 'izq' : 'der') : e.vy > 0 ? 'abajo' : 'arriba'
     }
@@ -426,8 +450,8 @@ export function mueveBosque(B, dt, yo, invulnerable) {
     if (!veda(e.x, ny)) e.y = ny; else e.vy = -e.vy
     e.est = e.vx || e.vy ? 'anda' : 'quieto'
   }
-  // separa a los enemigos que se encimen
-  const vivos = B.enemigos.filter((e) => e.est !== 'muerto' && e.est !== 'oculto' && e.tipo !== 'pincho')
+  // separa a los enemigos que se encimen (lo hace quien los simula)
+  const vivos = espejo ? [] : B.enemigos.filter((e) => e.est !== 'muerto' && e.est !== 'oculto' && e.tipo !== 'pincho')
   for (let i = 0; i < vivos.length; i++) for (let j = i + 1; j < vivos.length; j++) { const a = vivos[i], b = vivos[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, m = a.E.rad + b.E.rad; if (d < m) { const p = (m - d) / 2; if (!B.choca(a.x - (dx / d) * p, a.y - (dy / d) * p)) { a.x -= (dx / d) * p; a.y -= (dy / d) * p } if (!B.choca(b.x + (dx / d) * p, b.y + (dy / d) * p)) { b.x += (dx / d) * p; b.y += (dy / d) * p } } }
   // balas de las plantas
   for (let i = B.balas.length - 1; i >= 0; i--) {
@@ -439,7 +463,7 @@ export function mueveBosque(B, dt, yo, invulnerable) {
   }
   // corazones que sueltan algunos enemigos: curan medio corazón… o uno entero
   let cura = 0
-  for (let i = B.corazones.length - 1; i >= 0; i--) { const c = B.corazones[i]; c.t += dt; if (Math.hypot(yo.x - c.x, yo.y - c.y) < 13) { cura += 2; B.corazones.splice(i, 1) } else if (c.t > 25) B.corazones.splice(i, 1) }
+  for (let i = B.corazones.length - 1; i >= 0; i--) { const c = B.corazones[i]; c.t += dt; if (Math.hypot(yo.x - c.x, yo.y - c.y) < 13) { cura += 2; B.corazones.splice(i, 1); alRecoger?.(c.id) } else if (c.t > 25 && !espejo) B.corazones.splice(i, 1) }
   for (const l of B.luciernagas) { l.f += dt; l.x += Math.sin(l.f * 0.7) * l.v * dt; l.y += Math.cos(l.f * 0.5) * l.v * dt }
   // manantial: junto al agua las hadas curan medio corazón cada poco (y salen chispas alrededor del personaje)
   let manantial = 0
@@ -471,7 +495,7 @@ export function mueveBosque(B, dt, yo, invulnerable) {
 }
 
 // golpe del personaje con la herramienta: daña a los enemigos que tenga delante; devuelve cuántos alcanzó
-export function golpeaBosque(B, yo, fuerza) {
+export function golpeaBosque(B, yo, fuerza, vol = 1) { // vol: volumen del sonido (golpes de otros jugadores, más bajito si están lejos)
   const fx = yo.x + (yo.dir === 'izq' ? -12 : yo.dir === 'der' ? 12 : 0), fy = yo.y - 4 + (yo.dir === 'abajo' ? 10 : yo.dir === 'arriba' ? -12 : 0)
   let n = 0
   for (const e of B.enemigos) {
@@ -481,11 +505,36 @@ export function golpeaBosque(B, yo, fuerza) {
     n++; e.vida -= fuerza; e.t = 0; e.golpeT = 0.18
     const ang = Math.atan2(e.y - yo.y, e.x - yo.x), emp = e.tipo === 'pincho' ? 0 : e.tipo === 'slimeG' ? 70 : 150
     e.vx = Math.cos(ang) * emp; e.vy = Math.sin(ang) * emp
-    efecto(e.vida <= 0 ? 'derrota' : 'impacto', e.tipo.startsWith('slime') ? 1 : 0.5)
-    if (e.vida <= 0) { e.est = 'muere'; if (Math.random() < (e.tipo === 'slimeG' ? 1 : 0.3)) B.corazones.push({ x: e.x, y: e.y, t: 0 }) }
+    if (vol > 0.02) efecto(e.vida <= 0 ? 'derrota' : 'impacto', (e.tipo.startsWith('slime') ? 1 : 0.5) * vol)
+    if (e.vida <= 0) { e.est = 'muere'; if (Math.random() < (e.tipo === 'slimeG' ? 1 : 0.3)) B.corazones.push({ id: Math.random().toString(36).slice(2, 10), x: e.x, y: e.y, t: 0 }) }
     else e.est = 'golpe'
   }
   return n
+}
+
+// ---------- bosque compartido en línea: el anfitrión manda una «foto» de los enemigos cercanos y los demás la aplican ----------
+const ESTADOS = ['quieto', 'anda', 'golpe', 'ataca', 'muere', 'muerto', 'oculto', 'sale', 'entra', 'escupe'], DIRS_E = ['abajo', 'arriba', 'izq', 'der']
+const r1 = (v) => Math.round(v * 10) / 10
+export function fotoBosque(B, jugadores) {
+  const l = []
+  B.enemigos.forEach((e, i) => { if (e.est !== 'muerto' && l.length < 40 && jugadores.some((p) => Math.hypot(p.x - e.x, p.y - e.y) < 420)) l.push([i, r1(e.x), r1(e.y), ESTADOS.indexOf(e.est), DIRS_E.indexOf(e.dir), e.vida, e.caza ? 1 : 0]) })
+  return { k: 'ene', l, b: B.balas.filter((b) => !b.choco).slice(0, 12).map((b) => [r1(b.x), r1(b.y), r1(b.vx), r1(b.vy)]), c: B.corazones.slice(0, 12).map((c) => [c.id, r1(c.x), r1(c.y)]) }
+}
+export function aplicaFoto(B, f) {
+  const num = (v) => typeof v === 'number' && Number.isFinite(v)
+  if (!Array.isArray(f?.l)) return
+  for (const a of f.l) {
+    if (!Array.isArray(a) || !a.slice(0, 7).every(num)) continue
+    const [i, x, y, es, di, vida, caza] = a, e = B.enemigos[i]; if (!e) continue
+    const est = ESTADOS[es] || 'quieto'
+    if (e.est !== est) { e.est = est; e.t = 0; e.pego = false }
+    if (vida < e.vida) e.golpeT = 0.18
+    e.vida = vida; e.dir = DIRS_E[di] || e.dir; e.caza = !!caza
+    if (e.sx == null || Math.hypot(x - e.x, y - e.y) > 80) { e.x = x; e.y = y } // primera foto o salto grande: directo
+    e.sx = x; e.sy = y
+  }
+  if (Array.isArray(f.b)) B.balas = f.b.filter((b) => Array.isArray(b) && b.slice(0, 4).every(num)).map(([x, y, vx, vy]) => ({ x, y, vx, vy, t: 0 }))
+  if (Array.isArray(f.c)) { B.recogidos ??= new Set(); B.corazones = f.c.filter((c) => Array.isArray(c) && typeof c[0] === 'string' && num(c[1]) && num(c[2]) && !B.recogidos.has(c[0])).map(([id, x, y]) => B.corazones.find((c) => c.id === id) || { id, x, y, t: 0 }) }
 }
 
 // ---------- dibujo ----------

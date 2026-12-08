@@ -9,6 +9,11 @@ import { hojaFR, recorte } from './ui.js'
 import { muestraTitulo, ocultaTitulo } from './titulos.js'
 import { apaga as apagaOnline, abreRueda, cierraRueda, ruedaAbierta, enfocaChat, enLinea } from './online.js'
 const raiz = document.documentElement
+// las instrucciones del modo jugar se cierran con su × o con H (y se recuerda en este navegador)
+const ayuda = document.getElementById('ayuda')
+function ponAyuda(ver) { ayuda.hidden = !ver; try { localStorage.setItem('pueblo.ayudaOculta', ver ? '' : '1') } catch { /* sin almacenamiento */ } }
+ayuda.querySelector('.ayuda-x').addEventListener('click', () => ponAyuda(false))
+try { if (localStorage.getItem('pueblo.ayudaOculta')) ayuda.hidden = true } catch { /* sin almacenamiento */ }
 const hud = document.getElementById('hud'), aviso = document.getElementById('aviso'), libro = document.getElementById('libro')
 const libroT = document.getElementById('libro-t'), libroC = libro.querySelector('.libro-c')
 let activo = false, abierto = false, cerca = null, volverA = 0, tAviso = 0
@@ -97,7 +102,7 @@ function pintaHud() {
     v.replaceChildren(...Array.from({ length: 5 }, (_, i) => { const e = document.createElement('i'); if (vida < i * 2 + 1) e.className = 'vacio'; else if (vida < i * 2 + 2) e.className = 'medio'; return e }))
     v.setAttribute('aria-label', `Vida: ${vida / 2} de 5 corazones`)
   }
-  hudPj.querySelector('.hp-energia').style.setProperty('--e', (J.energia ?? 1).toFixed(3))
+  const barraE = hudPj.querySelector('.hp-energia'); barraE.style.setProperty('--e', (J.energia ?? 1).toFixed(3)); barraE.classList.toggle('agotado', !!J.agotado) // agotado: solo camina hasta recuperar
   if (activo) rafHud = requestAnimationFrame(pintaHud)
 }
 
@@ -176,7 +181,8 @@ addEventListener('keydown', (e) => {
   if (ruedaAbierta()) { if (e.code === 'Escape' || e.code === 'KeyQ') { e.preventDefault(); cierraRueda() } return }
   if (e.code === 'Escape') { e.preventDefault(); abierto ? cierraLibro() : desactivar(); return }
   // modo online: T para escribir, Q para la rueda de emojis
-  if (!abierto && enLinea() && !e.repeat && e.code === 'KeyT' && enfocaChat()) { e.preventDefault(); return }
+  if (!abierto && enLinea() && !e.repeat && (e.code === 'KeyT' || e.key === '/' || e.code === 'NumpadDivide') && enfocaChat()) { e.preventDefault(); return }
+  if (!e.repeat && e.code === 'KeyH') { e.preventDefault(); ponAyuda(ayuda.hidden); return }
   if (!abierto && enLinea() && !e.repeat && e.code === 'KeyQ') { e.preventDefault(); abreRueda(); return }
   if (abierto) { if (e.code === 'KeyE') { e.preventDefault(); cierraLibro() } return }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G().control.corre = true; return }

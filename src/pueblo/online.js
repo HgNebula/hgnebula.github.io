@@ -34,7 +34,12 @@ const MOTIVOS = {
 const panel = document.getElementById('online'), boton = document.getElementById('boton-online')
 const log = panel.querySelector('.ol-log'), form = panel.querySelector('form'), entrada = form.querySelector('input')
 const cuenta = panel.querySelector('.ol-cuenta'), rueda = document.getElementById('rueda'), capa = document.getElementById('etiquetas')
-const botonRueda = panel.querySelector('.ol-emo')
+const botonRueda = panel.querySelector('.ol-emo'), botonVer = panel.querySelector('.ol-ver')
+// chat limpio: transparente; la caja de escribir solo aparece con «/» o T (en táctil, siempre) y los mensajes se desvanecen solos
+const VISTO_MS = 12000
+const ponOculto = (si) => { panel.classList.toggle('oculto', si); botonVer.setAttribute('aria-pressed', String(si)); botonVer.textContent = si ? 'Mostrar chat' : 'Ocultar chat'; try { localStorage.setItem('pueblo.chatOculto', si ? '1' : '') } catch { /* sin almacenamiento */ } }
+botonVer.addEventListener('click', () => ponOculto(!panel.classList.contains('oculto')))
+try { if (localStorage.getItem('pueblo.chatOculto')) ponOculto(true) } catch { /* sin almacenamiento */ }
 
 let como = null // 'darlan' | 'vecino': con quién entra quien tiene las dos cosas (se vuelve a preguntar al salir de línea)
 let ws = null, yo = null, activo = false, espera = 2000, ping = 0, tMov = 0, ultimo = '', raf = 0, reintento = 0
@@ -62,7 +67,7 @@ function agrega({ id, nombre, texto, sistema: sis, dueno }) {
       acc.append(sil, rep); li.append(acc); li.dataset.id = id
     }
   }
-  log.append(li)
+  log.append(li); setTimeout(() => li.classList.add('sale'), VISTO_MS - 800); setTimeout(() => li.classList.add('visto'), VISTO_MS)
   while (log.children.length > LOG_MAX) log.firstElementChild.remove()
   log.scrollTop = log.scrollHeight
 }
@@ -102,6 +107,8 @@ async function recibe(msg) {
   switch (msg.tipo) {
     case 'tu': {
       yo = { id: msg.id, nombre: msg.nombre, dueno: msg.dueno }; ultimo = ''; g.horaCompartida?.(true) // todos con la misma hora del día
+      // mundo compartido: lo que haces (sacudir árboles, cosechar, recoger, pelear en el bosque) les llega a los demás
+      g.conectaRed?.({ yo: msg.id, manda: (e) => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'ev', e })) } })
       for (const li of [...log.querySelectorAll('li.sis')]) if (/^(Conectando|Se cortó)/.test(li.textContent)) li.remove()
       const v = miVecino()
       if (!msg.dueno && v) { await g.ponYo(aCapas(v)); pintaHud(v) }
@@ -113,6 +120,7 @@ async function recibe(msg) {
     }
     case 'llega': if (!silenciados.has(msg.j.id)) { await llega(msg.j); sistema(`${msg.j.nombre} entró al pueblo.`) } break
     case 'mov': if (jugadores.has(msg.id)) g.mueveRemoto(msg.id, msg); break
+    case 'ev': if (msg.id !== yo?.id) g.recibeEv?.(msg.id, msg.e); break // cambios en el mundo que hizo otro jugador
     case 'se-va': { const j = jugadores.get(msg.id); if (j) { sistema(`${j.nombre} salió del pueblo.`); quitaJugador(msg.id) } break }
     case 'emo': { const e = RUEDA[msg.e]; if (!e || silenciados.has(msg.id)) break; g.emoRemoto(msg.id === yo?.id ? null : msg.id, [e[0], e[1] + 7]); break }
     case 'di': {
@@ -141,7 +149,7 @@ async function llega(j) {
   pintaCuenta()
 }
 function quitaJugador(id) { const j = jugadores.get(id); if (!j) return; j.nodo.remove(); jugadores.delete(id); G()?.quitaRemoto(id); pintaCuenta() }
-function limpiaJugadores() { for (const id of [...jugadores.keys()]) quitaJugador(id); quitaGlobo('@yo') }
+function limpiaJugadores() { G()?.conectaRed?.(null); for (const id of [...jugadores.keys()]) quitaJugador(id); quitaGlobo('@yo') }
 function pintaCuenta() { cuenta.textContent = yo ? `${jugadores.size + 1} en línea` : 'Sin conexión' }
 
 // ---------- globos de texto sobre la cabeza (HTML encima del canvas, para que el texto se lea nítido) ----------
@@ -227,11 +235,14 @@ form.addEventListener('submit', (e) => {
   if (!texto || !yo || ws?.readyState !== 1) return
   if (!yo.dueno && !PERMITIDOS.test(texto)) { sistema(MOTIVOS.caracteres); return }
   ws.send(JSON.stringify({ t: 'di', texto })); entrada.value = ''
+  if (!tactil) cierraChat() // como en los juegos: Enter envía y cierra la caja
 })
-entrada.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); entrada.blur() } e.stopPropagation() })
+entrada.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !entrada.value.trim())) { e.preventDefault(); cierraChat() } e.stopPropagation() })
+function cierraChat() { panel.classList.remove('escribiendo'); entrada.blur() }
+entrada.addEventListener('blur', () => panel.classList.remove('escribiendo'))
 entrada.addEventListener('keyup', (e) => e.stopPropagation())
 // al escribir, el personaje se queda quieto (las teclas que estaban pulsadas se sueltan)
-entrada.addEventListener('focus', () => dispatchEvent(new Event('blur')))
+entrada.addEventListener('focus', () => { panel.classList.add('escribiendo'); dispatchEvent(new Event('blur')) })
 boton.addEventListener('click', () => { if (activo) { apaga(); sistema('Saliste de línea.') } else { form.hidden = false; log.replaceChildren(); conecta() } })
 
 // ---------- rueda de emojis ----------
@@ -265,8 +276,9 @@ rueda.addEventListener('keydown', (e) => {
 })
 botonRueda.addEventListener('click', () => (ruedaAbierta() ? cierraRueda() : abreRueda()))
 // para escribir: T (o Intro sin nada cerca es «usar», así que se deja la T)
-export function enfocaChat() { if (activo && yo && !form.hidden) { entrada.focus(); return true } return false }
+export function enfocaChat() { if (activo && yo && !form.hidden) { panel.classList.add('escribiendo'); entrada.focus(); return true } return false }
 // el botón de la rueda lleva una carita del pack
 hojaFR('speech bubble, emojis, reaction.png').then((h) => { const cv = recorte(h, 0, 0, 16, 16); cv.setAttribute('aria-hidden', 'true'); botonRueda.querySelector('i').replaceWith(cv) }).catch(() => { botonRueda.textContent = 'Emo' })
 // en pantallas táctiles no hay tecla T
-if (matchMedia('(pointer: coarse)').matches) { entrada.placeholder = 'Escribe algo'; botonRueda.title = 'Emojis'; botonRueda.setAttribute('aria-label', 'Emojis') }
+const tactil = matchMedia('(pointer: coarse)').matches
+if (tactil) { entrada.placeholder = 'Escribe algo'; botonRueda.title = 'Emojis'; botonRueda.setAttribute('aria-label', 'Emojis') }

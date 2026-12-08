@@ -369,7 +369,7 @@ html.cargando{overflow:hidden}
     <div class="hp-datos"><b>Darlan</b><span class="hp-vida" role="img" aria-label="Vida completa"></span><span class="hp-energia" role="img" aria-label="Energía"><i></i></span></div>
   </div>
   <div class="hud-arriba">
-    <p class="ayuda"><b>Modo jugar</b> <span class="solo-teclado">WASD · Shift corre · E usar · 1-3 herramienta · +/− zoom · Esc salir</span><span class="solo-linea"> · T escribir · Q emojis</span></p>
+    <p class="ayuda" id="ayuda"><b>Modo jugar</b> <span class="solo-teclado">WASD · Shift corre · E usar · 1-3 herramienta · +/− zoom · Esc salir · H ocultar</span><span class="solo-linea"> · / chat · Q emojis</span><button class="ayuda-x" type="button" aria-label="Ocultar instrucciones (H)" title="Ocultar (H)">×</button></p>
     <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
     <button class="boton chico" id="boton-online" type="button" aria-pressed="false" aria-controls="online">En línea</button>
     <button class="boton chico" id="salir" type="button">Salir del juego</button>
@@ -378,11 +378,11 @@ html.cargando{overflow:hidden}
   <div class="aviso" id="aviso" role="status" aria-live="polite" hidden><b></b><span></span></div>
   <div class="etiquetas" id="etiquetas" aria-hidden="true"></div>
   <section class="online" id="online" aria-label="Chat del pueblo en línea" hidden>
-    <p class="ol-cab"><b>En línea</b> <span class="ol-cuenta">Sin conexión</span></p>
+    <p class="ol-cab"><b>En línea</b> <span class="ol-cuenta">Sin conexión</span><button class="ol-ver" type="button" aria-pressed="false">Ocultar chat</button></p>
     <ul class="ol-log" aria-live="polite"></ul>
     <form autocomplete="off">
       <button class="ol-emo" type="button" aria-label="Emojis (Q)" title="Emojis (Q)"><i aria-hidden="true"></i></button>
-      <input type="text" maxlength="80" placeholder="Escribe algo (T)" aria-label="Mensaje para el pueblo" enterkeyhint="send" />
+      <input type="text" maxlength="80" placeholder="Escribe y pulsa Enter (Esc cierra)" aria-label="Mensaje para el pueblo" enterkeyhint="send" />
       <button class="boton chico" type="submit">Enviar</button>
     </form>
   </section>
