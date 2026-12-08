@@ -13,6 +13,7 @@
 <meta name="description" content="Ingeniero en Sistemas en Guayaquil. Páginas web, sistemas a medida y apps móviles para negocios y equipos de campo." />
 <link rel="preload" href="/pueblo/pixelify.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/src/pueblo/estilo.css" />
+<script>/* «Tipografía sencilla»: se aplica antes de pintar para que no parpadee la letra pixelada */try{if(localStorage.getItem('portafolio:tipografia')==='sencilla')document.documentElement.classList.add('tipo-sencilla')}catch(e){}</script>
 <style>
 /* pantalla de carga: va en la página misma para verse al instante, antes que los scripts y el arte */
 html.cargando{overflow:hidden}
@@ -181,9 +182,11 @@ html.cargando{overflow:hidden}
 
   <section class="escena" id="proyectos" aria-labelledby="t-proyectos">
     <h2 class="cinta" id="t-proyectos">Proyectos</h2>
-    <p class="marco intro">Mercaderismo es un proyecto personal con código abierto. MintakaRQ se muestra como una versión de demostración con datos de ejemplo. ChineseWithOri es mi app Android para estudiar chino, en camino a Google Play. Los demás nacieron en un entorno de trabajo real; por confidencialidad no publico datos ni nombres de clientes, y puedo mostrarte una demostración con datos de ejemplo.</p>
+    <p class="marco intro">Elige un proyecto para ver el detalle. Los que dicen «Demo en vivo» se prueban en tu navegador, sin instalar nada y con datos de ejemplo. Los de trabajo nacieron en un entorno real: por confidencialidad no publico datos ni nombres de clientes.</p>
 
-    <article class="marco proyecto">
+    <article class="marco proyecto" data-proyecto="mercaderismo" data-nombre="Mercaderismo" data-lema="Visitas de campo con GPS, sin conexión" data-sellos="Personal|Demo en vivo|Código abierto">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
       <p class="etiqueta">Proyecto personal · código abierto</p>
       <h3>Mercaderismo · .NET + Angular</h3>
       <p>Sistema de visitas con geolocalización para equipos de campo: el mercaderista ve su plan del día, llega al punto con un mapa que lo guía, marca con cámara y GPS aunque no tenga señal, y el analista revisa lo dudoso desde un panel web.</p>
@@ -194,6 +197,7 @@ html.cargando{overflow:hidden}
         <li><b>Calidad:</b> Clean Architecture, 138 pruebas del backend y 30 del frontend, integración continua en GitHub Actions y Docker.</li>
       </ul>
       <ul class="tec"><li>C#</li><li>ASP.NET Core</li><li>SQL Server</li><li>Entity Framework</li><li>Angular</li><li>TypeScript</li><li>PWA</li><li>Docker</li></ul>
+      </div>
       <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de Mercaderismo">
         <div class="car-pista" tabindex="0">
           <figure><img src="/proyectos/mercaderismo-hoy.webp" width="240" height="516" loading="lazy" alt="Pantalla Plan de hoy" /><figcaption>Plan de hoy</figcaption></figure>
@@ -204,11 +208,14 @@ html.cargando{overflow:hidden}
         <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
         <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 3" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 3"></button><button type="button" aria-label="Ver captura 3 de 3"></button></div></div>
       </div>
+      </div>
       <p class="demo-nota"><b>Demo en vivo:</b> la app real corriendo entera en tu navegador, con datos de ejemplo. La API se simula con una base SQLite compilada a WebAssembly; entra como analista o como mercaderista y marca una visita. Al entrar, ORI te ofrece un recorrido guiado y responde tus preguntas.</p>
       <div class="acciones"><a class="boton" href="/demos/mercaderismo/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/mercaderismo-dotnet" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
 
-    <article class="marco proyecto">
+    <article class="marco proyecto" data-proyecto="mintakarq" data-nombre="MintakaRQ" data-lema="Requerimientos con Kanban y roles" data-sellos="Demostración|Demo en vivo|Código abierto">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
       <p class="etiqueta">Versión de demostración · datos de ejemplo</p>
       <h3>MintakaRQ · gestor de requerimientos</h3>
       <p>Plataforma web para gestionar los requerimientos de un equipo de desarrollo en lugar de una hoja de cálculo: grilla, flujo de estados controlado por rol, tablero Kanban, cronograma, editor de documentos e indicadores.</p>
@@ -219,6 +226,7 @@ html.cargando{overflow:hidden}
         <li><b>Dos implementaciones de la API</b> (Spring Boot y PHP) sobre la misma base MySQL.</li>
       </ul>
       <ul class="tec"><li>React</li><li>TypeScript</li><li>Tailwind CSS</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li><li>Azure</li></ul>
+      </div>
       <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de MintakaRQ">
         <div class="car-pista" tabindex="0">
           <figure><img src="/proyectos/mintaka-tabla.webp" width="550" height="344" loading="lazy" alt="Tabla de requerimientos" /><figcaption>Tabla de requerimientos</figcaption></figure>
@@ -228,11 +236,14 @@ html.cargando{overflow:hidden}
         <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
         <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 2" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 2"></button></div></div>
       </div>
+      </div>
       <p class="demo-nota"><b>Demo en vivo:</b> la API PHP real del proyecto corriendo dentro de tu navegador, con PHP 8.3 compilado a WebAssembly y una base SQLite. Entra con cualquier rol (coordinador, desarrollador, analista…) y mueve un requerimiento. ORI te ofrece un recorrido guiado y responde tus preguntas. La primera carga descarga unos 7 MB.</p>
       <div class="acciones"><a class="boton" href="/demos/mintakarq/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
 
-    <article class="marco proyecto">
+    <article class="marco proyecto" data-proyecto="chinesewithori" data-nombre="ChineseWithOri" data-lema="App Android para estudiar chino" data-sellos="Personal|Demo en vivo|Código abierto">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
       <p class="etiqueta">Proyecto personal · Android nativo</p>
       <h3>ChineseWithOri · app para estudiar chino</h3>
       <p>App Android que hice para mis propias clases de chino: mezcla práctica tipo juego, lecturas graduadas y escritura de caracteres trazo a trazo, todo en español. La uso a diario en mi teléfono y la estoy preparando para Google Play.</p>
@@ -244,6 +255,7 @@ html.cargando{overflow:hidden}
         <li><b>Calidad:</b> Kotlin y Jetpack Compose, pruebas con Robolectric que recorren todas las sesiones y sacan capturas sin emulador, y versión optimizada con R8 de 2,5 MB.</li>
       </ul>
       <ul class="tec"><li>Kotlin</li><li>Jetpack Compose</li><li>Material 3</li><li>Android</li><li>Compose Multiplatform</li><li>WebAssembly</li><li>kotlinx.serialization</li><li>Robolectric</li></ul>
+      </div>
       <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de ChineseWithOri">
         <div class="car-pista" tabindex="0">
           <figure><img src="/proyectos/chinesewithori-inicio.webp" width="240" height="516" loading="lazy" alt="Inicio con la semana como un tramo de muralla" /><figcaption>Tu semana en la muralla</figcaption></figure>
@@ -257,15 +269,50 @@ html.cargando{overflow:hidden}
         <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
         <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 6" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 6"></button><button type="button" aria-label="Ver captura 3 de 6"></button><button type="button" aria-label="Ver captura 4 de 6"></button><button type="button" aria-label="Ver captura 5 de 6"></button><button type="button" aria-label="Ver captura 6 de 6"></button></div></div>
       </div>
+      </div>
       <p class="demo-nota"><b>Demo en vivo:</b> la misma app Android, con su código Kotlin y Jetpack Compose, compilada a WebAssembly con Compose Multiplatform. Corre entera en tu navegador dentro de un teléfono, con el contenido de ejemplo que escribí (diálogos, la novela «ORI en Pekín» y artículos cortos). ORI, con su traje Tang, te da la bienvenida y te muestra la app paso a paso. La primera carga descarga unos 6 MB. La versión que uso en clase trae el material de mis libros de chino, que no publico por derechos de autor.</p>
       <div class="acciones"><a class="boton" href="/demos/chinesewithori/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/ChineseWithOri" target="_blank" rel="noopener">Ver código en GitHub</a></div>
     </article>
 
     <h3 class="cinta chica">Proyectos de trabajo</h3>
-    <div class="rejilla dos">
-      <article class="marco"><h3>App de marcación de visitas</h3><p>App móvil para que el personal de campo registre su llegada a un punto de venta: la ubicación se valida en el servidor, toma una foto y funciona sin conexión.</p><ul class="tec"><li>React Native</li><li>Expo</li><li>SQLite</li><li>Spring Boot</li></ul></article>
-      <article class="marco"><h3>RigelTrace · monitoreo de errores</h3><p>Panel que reúne los errores de varias apps móviles, los agrupa, muestra su tendencia y sugiere qué revisar. Incluye una librería Android propia.</p><ul class="tec"><li>PHP</li><li>MySQL</li><li>JavaScript</li><li>Java / Android</li></ul></article>
-    </div>
+
+    <article class="marco proyecto" data-proyecto="rigeltrace" data-nombre="RigelTrace" data-lema="Errores de apps Android, en un panel" data-sellos="Trabajo|Demo en vivo">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
+      <p class="etiqueta">Proyecto de trabajo · demo con datos de ejemplo</p>
+      <h3>RigelTrace · monitoreo de errores de apps Android</h3>
+      <p>En el trabajo no había un control de los errores de las apps móviles que usa el personal de campo: un cierre o un congelamiento se conocía solo cuando alguien se quejaba, y sin datos para reproducirlo. Creé RigelTrace: una librería Android y una API propias que registran cada fallo, y un panel web donde el equipo los ve agrupados, con su tendencia y una sugerencia de qué revisar.</p>
+      <ul class="puntos">
+        <li><b>Librería Android propia.</b> Se agrega a una app con tres líneas en el manifiesto, sin tocar su código. Captura cierres, congelamientos (ANR), cierres del sistema por memoria o ahorro de batería y errores atrapados, y los envía cuando hay internet.</li>
+        <li><b>API receptora propia.</b> Valida cada reporte, descarta el mismo error repetido en el mismo minuto (una app que se cierra en ciclo no inunda la base) y separa los datos de cada app. Desde el panel se puede pausar la captura de una app a distancia.</li>
+        <li><b>Errores agrupados por huella</b>, al estilo de Sentry: reportes, usuarios afectados, versiones, tendencia de 14 días, la pila con el código de la app resaltado, las últimas pantallas antes del fallo y los datos del equipo.</li>
+        <li><b>Seguimiento en equipo:</b> cada error tiene estado, responsable y nota, con usuarios por rol (administrador, editor y lector) y permisos por app.</li>
+      </ul>
+      <ul class="tec"><li>PHP</li><li>MySQL</li><li>JavaScript</li><li>Java</li><li>Android</li><li>WebAssembly</li><li>SQLite</li></ul>
+      </div>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de RigelTrace">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/rigeltrace-demo.webp" width="550" height="307" loading="lazy" alt="Demo con el teléfono de prueba enviando un error y el panel al lado" /><figcaption>Un error enviado desde el teléfono</figcaption></figure>
+          <figure><img src="/proyectos/rigeltrace-resumen.webp" width="550" height="354" loading="lazy" alt="Resumen con los reportes por día y por app" /><figcaption>Resumen de los últimos días</figcaption></figure>
+          <figure><img src="/proyectos/rigeltrace-ficha.webp" width="550" height="354" loading="lazy" alt="Detalle de un error con su estado, responsable y nota" /><figcaption>Detalle del error y seguimiento</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 3" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 3"></button><button type="button" aria-label="Ver captura 3 de 3"></button></div></div>
+      </div>
+      </div>
+      <p class="demo-nota"><b>Demo en vivo:</b> el panel PHP real del proyecto corriendo dentro de tu navegador, con PHP 8.3 compilado a WebAssembly y una base SQLite. Al lado hay un teléfono de prueba con una app ficticia: provoca un fallo, mira cómo lo recibe la API y ábrelo en el panel. Entra como administrador, editor o lector. Al entrar, ORI te ofrece un recorrido guiado que sigue un error desde el teléfono hasta el panel, y responde tus preguntas. La primera carga descarga unos 7 MB. Las apps, usuarios y errores son de ejemplo: el sistema se usa con apps de clientes que no puedo nombrar por confidencialidad, y por eso su código no es público.</p>
+      <div class="acciones"><a class="boton" href="/demos/rigeltrace/index.html" target="_blank" rel="noopener">Probar demo en vivo</a></div>
+    </article>
+
+    <article class="marco proyecto" data-proyecto="marcacion" data-nombre="App de marcación" data-lema="Llegada a puntos de venta, con foto" data-sellos="Trabajo|App móvil">
+      <div class="pr-texto">
+      <p class="etiqueta">Proyecto de trabajo · sin demo por confidencialidad</p>
+      <h3>App de marcación de visitas</h3>
+      <p>App móvil para que el personal de campo registre su llegada a un punto de venta: la ubicación se valida en el servidor, toma una foto y funciona sin conexión.</p>
+      <ul class="tec"><li>React Native</li><li>Expo</li><li>SQLite</li><li>Spring Boot</li></ul>
+      </div>
+    </article>
   </section>
 
   <section class="escena" id="sobre-mi" aria-labelledby="t-sobre">
@@ -306,6 +353,7 @@ html.cargando{overflow:hidden}
   <button class="boton chico" type="button" data-creador>Tu vecino</button>
   <button class="boton chico morado" type="button" data-jugar>Modo jugar</button>
   <button class="boton chico" id="pausa" type="button" aria-pressed="false">Pausar fondo</button>
+  <button class="boton chico" type="button" data-tipografia aria-pressed="false" title="Cambia la letra pixelada por una más fácil de leer">Tipografía sencilla</button>
 </div>
 <div class="panel-sonido" id="panel-sonido" popover aria-label="Volumen">
   <p class="ps-titulo">Volumen</p>
@@ -352,7 +400,9 @@ html.cargando{overflow:hidden}
 
 <script type="module" src="/src/pueblo/ui.js"></script>
 <script type="module" src="/src/pueblo/carrusel.js"></script>
+<script type="module" src="/src/pueblo/proyectos.js"></script>
 <script type="module" src="/src/pueblo/menu.js"></script>
+<script type="module" src="/src/pueblo/tipografia.js"></script>
 <script type="module" src="/src/pueblo/granja/granja.js"></script>
 <script type="module" src="/src/pueblo/escena.js"></script>
 <script type="module" src="/src/pueblo/mascota.js"></script>

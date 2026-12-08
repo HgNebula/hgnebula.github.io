@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "demo:mercaderismo": "node scripts/demo-mercaderismo.mjs",
     "demo:mintakarq": "node scripts/demo-mintakarq.mjs",
-    "demo:chinesewithori": "node scripts/demo-chinesewithori.mjs"
+    "demo:chinesewithori": "node scripts/demo-chinesewithori.mjs",
+    "demo:rigeltrace": "node scripts/demo-rigeltrace.mjs"
   },
   "dependencies": {
     "@fontsource-variable/pixelify-sans": "^5.3.0",

@@ -53,7 +53,7 @@
       "tamano": 1,
       "proyecto": {
         "nombre": "RigelTrace",
-        "resumen": "Panel que reúne los errores de varias apps móviles: agrupa los fallos, muestra su tendencia y sugiere qué revisar. Incluye una librería Android propia que captura cierres y bloqueos.",
+        "resumen": "Panel que reúne los errores de varias apps móviles: agrupa los fallos, muestra su tendencia y sugiere qué revisar. Una librería Android y una API propias capturan cierres y bloqueos y los envían al panel.",
         "estado": "en construcción",
         "tecnologia": [
           "PHP",
@@ -63,7 +63,8 @@
         ],
         "brillo": 0.7,
         "privada": true,
-        "enlaces": []
+        "enlaces": [],
+        "imagen": "proyectos/rigeltrace-resumen.webp"
       }
     },
     {

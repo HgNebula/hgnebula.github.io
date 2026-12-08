@@ -7,11 +7,22 @@ const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
 const DICHOS = {
   inicio: ['¡Hola! Soy ORI, la versión pixelada de Darlan. Te acompaño en el recorrido.'],
   servicios: ['Aquí está lo que hago: webs, sistemas a medida y apps móviles.', '¿Tienes todo en hojas de Excel? De eso se encarga la tarjeta de en medio.'],
-  proyectos: ['Mercaderismo funciona sin conexión: guarda las marcaciones y las envía al volver la señal.', 'La ubicación se valida en el servidor, no en la app. Así no se puede falsear.'],
+  proyectos: ['Aquí están los proyectos de Darlan. Toca una ficha de arriba y te cuento de qué trata.', 'Los que dicen «Demo en vivo» se abren en tu navegador, sin instalar nada. ¡Y adentro también estoy yo para guiarte!', 'Los de trabajo no muestran datos reales: por confidencialidad, las demos usan datos de ejemplo.'],
   'sobre-mi': ['Darlan es Ingeniero en Sistemas por la Universidad de Guayaquil.', 'Le gusta explicar las cosas sin tecnicismos.'],
   contacto: ['¿Hablamos? Responde por WhatsApp de 18:00 a 21:00, lunes a viernes.', 'La cotización es sin compromiso.'],
   tecnologias: ['¿Por qué todo parece un videojuego? ¡Porque me encantan! Así que armé mi portafolio como uno.', 'Estas son mis herramientas. Pasa el cursor por una casilla y te cuento dónde la uso.', 'Mi fuerte es .NET con Angular, pero también uso React, Spring Boot y PHP.', 'Con las flechas de abajo me giras. ¡Igual sigo caminando!', 'Las cintas debajo del libro cambian el clima del pueblo. ¡Ponle lluvia!', 'Los botones de abajo llevan a mi LinkedIn, GitHub, WhatsApp y correo.'],
 }
+// al elegir una ficha en Proyectos, o al tocarme mientras está a la vista, comento ese proyecto
+const POR_PROYECTO = {
+  mercaderismo: ['Mercaderismo funciona sin conexión: guarda las marcaciones y las envía al volver la señal.', 'En Mercaderismo la ubicación se valida en el servidor, no en la app. Así no se puede falsear.', 'Mercaderismo tiene 138 pruebas en el backend. Darlan duerme tranquilo gracias a eso.'],
+  mintakarq: ['MintakaRQ reemplaza una hoja de cálculo por un sistema con roles: cada uno solo mueve lo que le toca.', 'Los mismos requerimientos de MintakaRQ se ven en tabla, Kanban, calendario y cronograma.', 'MintakaRQ tiene dos APIs, una en Spring Boot y otra en PHP. La demo usa la de PHP, corriendo en tu navegador.'],
+  chinesewithori: ['¡ChineseWithOri! Ahí también salgo yo, enseñando chino. Darlan la usa todos los días.', 'En ChineseWithOri la app revisa cada trazo que dibujas con el dedo. ¡Ni el profe es tan estricto!', 'La demo de ChineseWithOri es la app Android de verdad, compilada para correr en el navegador.'],
+  rigeltrace: ['RigelTrace nació porque nadie se enteraba de los errores de las apps hasta que alguien se quejaba.', 'En la demo de RigelTrace hay un teléfono de prueba: provoca un fallo y míralo llegar al panel.', 'RigelTrace agrupa los errores repetidos, así el equipo ve cuáles afectan a más gente.'],
+  marcacion: ['Con esta app el personal de campo marca su llegada a cada punto de venta, con foto y aunque no haya señal.', 'Esta no tiene demo: es del trabajo y por confidencialidad no se publica.'],
+}
+// recordatorio de la letra sencilla (solo mientras sigue la pixelada)
+const TIP_LETRA = '¿Te cuesta leer esta letra pixelada? En el menú de arriba a la derecha puedes activar «Tipografía sencilla».'
+const letraPixel = () => !document.documentElement.classList.contains('tipo-sencilla')
 const TRAS_FOTO = ['Sí, el gorro y los lentes son los de verdad.', 'En persona soy un poquito más alto. Solo un poquito.', 'Hasta el bolso cruzado es el mismo, ¿viste?', 'Me tomé esa foto en el súper. ¡Por eso la luz!']
 const AL_AZAR = ['¿Sabes por qué aparecí en una caja? Fue estrategia: los navegadores no dejan sonar nada hasta que tocas la página. Me escondí para que hicieras clic… ¡y así puedes oír mi voz! Ingenioso, ¿no?', 'El pueblo del fondo está armado por código, loseta por loseta. ¡Saluda a los vecinos!', 'Debajo del libro de «Mi equipo» hay cintas: cambian la estación, la hora y el clima del pueblo.', 'Si el fondo te distrae, usa el botón «Pausar fondo».', '¿Quieres verme caminar? Vuelve a «Mi equipo» y salto para allá.', 'Puedes agarrarme y llevarme a otro lado. ¡Prueba!', 'Haz clic en mí: a veces bailo, a veces te enseño una foto.', 'Si me sueltas encima de una ventana, me siento en ella. Si caigo junto a una esquina, me agarro.']
 // girándolo en círculos: gritos a nivel máximo (en cualquier parte de la pantalla) y quejas tras el estrellón fuerte
@@ -700,7 +711,12 @@ async function iniciar() {
 
   // ---------- comentarios por sección ----------
   const sec = [...document.querySelectorAll('main section[id]')], vistas = new Set()
-  let actual = ''
+  let actual = '', tipDicho = false
+  // lo que ORI sabe del proyecto elegido (solo mientras la sección Proyectos está a la vista)
+  const delProyecto = () => (actual === 'proyectos' && POR_PROYECTO[window.__proyectoActual?.()]) || []
+  const vuelta = {}
+  const siguienteDe = (id) => { const l = POR_PROYECTO[id]; if (!l) return ''; const i = vuelta[id] = ((vuelta[id] ?? -1) + 1) % l.length; return l[i] }
+  addEventListener('proyecto:elegido', (e) => { const t = siguienteDe(e.detail.id); if (t && puedeActuar()) { ultimaCharla = Date.now(); despierta(); habla(t) } })
   const mira = () => {
     const mid = innerHeight * 0.45; let id = ''
     for (const s of sec) { const r = s.getBoundingClientRect(); if (r.top < mid && r.bottom > mid) id = s.id }
@@ -718,7 +734,7 @@ async function iniciar() {
     if (toques.length >= 3) { toques = []; cosquillas(); return }
     if (percha) { if (percha.tipo === 'sentado') habla(fraseDe(elige([...CLIC_SENTADO, ...SENTADO]), percha.el)); return } // en una ventana solo conversa
     clics++
-    const enLibro = modo === 'ancla', propias = enLibro ? DICHOS.tecnologias : [...(DICHOS[actual] ?? []).slice(1), ...AL_AZAR]
+    const enLibro = modo === 'ancla', propias = enLibro ? DICHOS.tecnologias : [...(DICHOS[actual] ?? []).slice(1), ...delProyecto(), ...AL_AZAR, ...(letraPixel() ? [TIP_LETRA] : [])]
     const m = propias[Math.floor(Math.random() * propias.length)]
     if (clics === 2 && !fotoVista) { foto(); return } // la segunda vez siempre enseña la foto
     const r = Math.random()
@@ -731,7 +747,7 @@ async function iniciar() {
     if (modo !== 'rincon' || arrastre || caida || bola) return
     const quieto = Date.now() - ultimaActividad
     if (!ocupado && act !== 'duerme' && quieto > 60000) duerme()
-    else if (!ocupado && act !== 'duerme' && quieto > 14000 && Date.now() - ultimaCharla > 20000) { ultimaCharla = Date.now(); if (cola++ % 2 === 0) musica(22000); else habla(AL_AZAR[Math.floor(cola / 2) % AL_AZAR.length]) }
+    else if (!ocupado && act !== 'duerme' && quieto > 14000 && Date.now() - ultimaCharla > 20000) { ultimaCharla = Date.now(); if (cola++ % 2 === 0) musica(22000); else if (letraPixel() && !tipDicho) { tipDicho = true; habla(TIP_LETRA) } else if (delProyecto().length) habla(siguienteDe(window.__proyectoActual?.())); else habla(AL_AZAR[Math.floor(cola / 2) % AL_AZAR.length]) }
   }, 4000)
 
   // ---------- arranque ----------

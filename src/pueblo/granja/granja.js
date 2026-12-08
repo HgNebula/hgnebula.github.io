@@ -2,6 +2,7 @@
 // Cada estación usa sus propias losetas y árboles del paquete (primavera → verano → otoño → invierno con el scroll) y el día pasa solo.
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
 import { armaInterior } from './interior.js'
+import { armaBosque, mueveBosque, golpeaBosque, dibujaBosque } from './bosque.js'
 import { retocaSprite } from '../personajes.js'
 import { viste } from '../vecinos-arte.js'
 import { pixelesRuta, recorta } from '../png-datos.js'
@@ -154,8 +155,8 @@ async function cargarTodo() {
   // cultivos: cuadros con dibujo; el primero es la semilla y el último el producto cosechado (sale al cortarlo)
   const fases = {}
   for (const u of CULTIVOS.flat()) { const im = I[u]; if (!im) continue; const d = datos(im), W = im.width, n = W / 16, llenos = []; for (let f = 0; f < n; f++) { let hay = false; for (let y = 0; y < im.height && !hay; y++) for (let x = f * 16; x < f * 16 + 16; x++) if (d[(y * W + x) * 4 + 3] > 20) { hay = true; break } if (hay) llenos.push(f) } fases[u] = { crece: llenos.slice(1, -1), producto: llenos[llenos.length - 1] } }
-  // venado: el pack trae caminar y quieto en hojas aparte; se juntan en una (fila 0 lado, 1 abajo, 2 arriba, 3 quieto de lado)
-  if (I.venadoAnda && I.venadoQuieto) { const c = lienzo(128, 128), g = c.getContext('2d'); g.drawImage(I.venadoAnda, 0, 64, 128, 32, 0, 0, 128, 32); g.drawImage(I.venadoAnda, 0, 0, 128, 64, 0, 32, 128, 64); g.drawImage(I.venadoQuieto, 0, 64, 64, 32, 0, 96, 64, 32); I.venado0 = c }
+  // venado: el pack trae caminar (fila 0 lado, 1 abajo, 2 arriba) y quieto en hojas aparte; se juntan en una con el quieto de lado en la fila 3
+  if (I.venadoAnda && I.venadoQuieto) { const c = lienzo(128, 128), g = c.getContext('2d'); g.drawImage(I.venadoAnda, 0, 0, 128, 96, 0, 0, 128, 96); g.drawImage(I.venadoQuieto, 0, 0, 64, 32, 0, 96, 64, 32); I.venado0 = c }
   // autoteselado: pasto (islas sobre transparente) y orilla del agua; la tierra llena sale de las losetas limpias del bloque de tierra
   const opaco = (r, g, b, a) => a > 128, macizo = (r, g, b, a) => a > 250
   const capas = ES.map((s, e) => {
@@ -699,6 +700,26 @@ function entra(id = 'darlan') {
     const g = gente[0]; juego.modo = 'dentro'; g.x = c.entrada.x; g.y = c.entrada.y - 8; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro')
   }))
 }
+// ---------- bosque profundo (bosque.js): se entra por el oeste del camino principal ----------
+let bosque = null, armandoBosque = null, bosqueVisto = false
+const CAMINO_Y = 25 // fila del camino principal (losetas)
+function entraBosque() {
+  if (juego.entrando) return
+  juego.entrando = true
+  ;(armandoBosque ||= armaBosque(cargar)).then((b) => cambia(() => {
+    bosque = b; juego.entrando = false
+    const g = gente[0]; juego.modo = 'bosque'; g.x = b.entrada.x; g.y = b.entrada.y; g.dir = 'izq'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'bosque')
+    if (!bosqueVisto) { bosqueVisto = true; setTimeout(() => avisa('mensaje', { titulo: 'Bosque profundo', texto: 'Aquí hay slimes y hongos. Ataca con la hoz o el hacha (' + (matchMedia('(pointer: coarse)').matches ? 'botón A' : 'tecla E') + ') y cuida tus corazones.' }), 700) }
+  })).catch((e) => { juego.entrando = false; console.warn('Bosque sin armar', e) })
+}
+function saleBosque(desmayo = false) {
+  cambia(() => {
+    const g = gente[0]
+    if (desmayo) { g.x = bosque.entrada.x - 10; g.y = bosque.entrada.y; g.dir = 'izq'; g.desmayado = false; juego.vida = 10; juego.invul = 1.5; avisa('mensaje', { titulo: 'Te desmayaste…', texto: 'Despiertas en la entrada del bosque, con todos tus corazones.' }); return }
+    juego.modo = 'fuera'; g.x = 12 * T; g.y = CAMINO_Y * T + 4; g.dir = 'der'; juego.vida = 10; juego.invul = 0; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
+  })
+}
+const libreBosque = (x, y) => { for (const [dx, dy] of PIES) if (bosque.choca(x + dx, y + dy)) return false; return true }
 function sale() {
   cambia(() => {
     const g = gente[0], deN = casa?.id === 'nathaly', [px, py] = deN ? puertaNathaly() : puertaGranja()
@@ -859,7 +880,8 @@ function juega(dt) {
   if (juego.durmiendo) { control.accion = false; return sueña(g, dt) }
   g.t += dt; g.accion = ''; g.charla = false; g.alfa = 1
   if (juego.uso) { const u = juego.uso; u.t += dt; g.accion = u.accion; g.pasoT = u.t; if (!u.hecho && u.t >= u.dur * 0.55) { u.hecho = true; u.fn?.() } if (u.t >= u.dur) juego.uso = null; control.accion = false; return }
-  let ix = control.quieto || juego.cambio ? 0 : control.x, iy = control.quieto || juego.cambio ? 0 : control.y
+  const parado = control.quieto || juego.cambio || g.desmayado
+  let ix = parado ? 0 : control.x, iy = parado ? 0 : control.y
   const n = Math.hypot(ix, iy); g.anda = n > 0.15
   // correr: Shift en teclado; en pantallas táctiles, con el joystick empujado hasta el borde
   g.corre = g.anda && juego.energia > 0.02 && control.corre
@@ -868,7 +890,7 @@ function juega(dt) {
   if (g.anda) {
     ix /= Math.max(1, n); iy /= Math.max(1, n)
     g.dir = Math.abs(ix) > Math.abs(iy) ? (ix < 0 ? 'izq' : 'der') : iy > 0 ? 'abajo' : 'arriba'
-    const v = (g.corre ? 118 : 66) * dt, libre = juego.modo === 'dentro' ? libreDentro : libreFuera
+    const v = (g.corre ? 118 : 66) * dt, libre = juego.modo === 'dentro' ? libreDentro : juego.modo === 'bosque' ? libreBosque : libreFuera
     if (libre(g.x + ix * v, g.y)) g.x += ix * v
     if (libre(g.x, g.y + iy * v)) g.y += iy * v
   }
@@ -889,6 +911,15 @@ function juega(dt) {
       if (c && (h.k === 'regadera' || (h.k === 'hoz' && cosechable(c)))) cerca = { id: 'cultivo', titulo: ITEMS[cultivoDe(c)]?.nombre || 'Cultivo', verbo: h.k === 'regadera' ? 'Regar' : 'Cosechar', c }
     }
     const nn = nathaly(); if (nn && nn.alfa > 0.5) ella = nn
+    // al final del camino, hacia el oeste, empieza el bosque
+    const enCamino = Math.abs(g.y - CAMINO_Y * T) < 2.4 * T
+    if (enCamino && g.x < 2 * T && ix < 0) entraBosque()
+    if (!cerca && enCamino && g.x < 30 * T) cerca = { id: 'puerta', titulo: 'Camino al bosque', texto: 'Sigue al oeste para entrar al bosque. ¡Cuidado con los slimes!' }
+  } else if (juego.modo === 'bosque' && bosque) {
+    if (g.x > bosque.MW - 8 && ix > 0) { saleBosque(); return }
+    if (g.x > bosque.MW - 6 * T) cerca = { id: 'puerta', titulo: 'Camino al pueblo', texto: 'Sigue al este para volver al pueblo.' }
+    if (Math.hypot(g.x - bosque.altar.x, g.y - bosque.altar.y - 18) < 26) cerca = { id: 'cerrada', titulo: 'Altar antiguo', verbo: 'Mirar', texto: 'Una piedra con una nota musical grabada. Brilla un poco… como si esperara una melodía.' }
+    if (Math.hypot(g.x - bosque.portal.x, g.y - bosque.portal.y - 4) < 34) cerca = { id: 'cerrada', titulo: 'Portal de raíces', verbo: 'Mirar', texto: 'Las raíces están cerradas. Quizá algún día se abran hacia otra parte del bosque.' }
   } else if (casa) {
     if (g.y > (casa.AL - 1) * T - 2) { sale(); return }
     let dm = 1.5 * T
@@ -915,6 +946,8 @@ function juega(dt) {
   if (control.accion) {
     control.accion = false
     const h = HERRAMIENTAS[inv.sel]
+    // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
+    if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1)); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
     if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
     if (!cercaDe && juego.modo === 'fuera') { // sin nada delante: se usa la herramienta igual (el hacha mece el árbol que tenga enfrente)
@@ -931,7 +964,7 @@ async function jugar(si) {
   // si se pulsa «Modo jugar» antes de que la granja termine de cargar, se espera a que esté lista en vez de romper
   if (!gente.length) await new Promise((ok) => addEventListener('granja:lista', ok, { once: true }))
   const g = gente[0]
-  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null
+  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null; juego.vida = 10; juego.invul = 0; g.empuje = null; g.desmayado = false
   if (si) {
     await interior('darlan')
     const [px, py] = puertaGranja()
@@ -1071,7 +1104,7 @@ function aPantalla(x, y) {
 }
 const online = { ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
-window.__granja = { online, agregaVecino, quitaVecino, control, jugar, entra, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
+window.__granja = { online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
@@ -1082,6 +1115,17 @@ function actualizar(dt) {
   actualizaRemotos(dt)
   for (const g of gente) { if (g.entra != null) { g.alfa = Math.min(1, (g.entra += dt) / 0.8); if (g.alfa >= 1) g.entra = null } if (g.emote && (g.emote.t -= dt) <= 0) g.emote = null; if (g === gente[0] && juego.modo === 'fondo') rutinaYo(g, dt); else if (g !== gente[0]) { if (!(g.casa && hogar(g, dt))) mueve(g, dt) } }
   if (juego.modo !== 'fondo') juega(dt)
+  juego.invul = Math.max(0, (juego.invul || 0) - dt)
+  if (juego.modo === 'bosque' && bosque) {
+    const g = gente[0], r = mueveBosque(bosque, dt, g, juego.invul > 0 || !!juego.cambio || g.desmayado)
+    if (r.dano) {
+      juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1
+      const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
+      if (juego.vida <= 0) { g.desmayado = true; juego.uso = null; setTimeout(() => saleBosque(true), 500) }
+    }
+    if (r.cura && juego.vida < 10) { juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
+    if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreBosque(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreBosque(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
+  }
   const duermen = esNoche()
   for (const a of animales) {
     a.espera -= dt; a.f += dt * 6; if (a.emote && (a.emote.t -= dt) <= 0) a.emote = null
@@ -1134,7 +1178,7 @@ function actualizar(dt) {
   if (Q.get('cam') && !jugando) [tx, ty] = Q.get('cam').split(',').map(Number)
   const k = Math.min(1, dt * (jugando ? 6 : 1.4))
   juego.camx += (tx - juego.camx) * k; juego.camy += (ty - juego.camy) * k
-  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : [MW, MH]
+  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : juego.modo === 'bosque' && bosque ? [bosque.MW, bosque.MH] : [MW, MH]
   // en el fondo, dentro de la casa, la cámara puede pasar del borde izquierdo (margen oscuro) para que Darlan no quede bajo el panel
   const margen = juego.modo === 'fondo' && juego.enCasa && innerWidth > 900 ? W * 0.5 : 0
   juego.camx = mw + margen <= W ? (mw - margen) / 2 : Math.min(Math.max(juego.camx, W / 2 - margen), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
@@ -1256,8 +1300,15 @@ function dibujaDentro() {
   const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75)
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.35)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
 }
+function dibujaZonaBosque() {
+  const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, g = gente[0]
+  const parpadea = juego.invul > 0 && Math.floor(t * 14) % 2 === 0
+  const extra = [{ y: g.y, dibuja: () => { if (!parpadea) dibujaPersona(g, t) } }]
+  dibujaBosque(ctx, bosque, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()) })
+  lluvia(W, H, t, 0)
+}
 function dibuja() {
-  if (adentro()) dibujaDentro(); else dibujaFuera()
+  if (juego.modo === 'bosque' && bosque) dibujaZonaBosque(); else if (adentro()) dibujaDentro(); else dibujaFuera()
   if (juego.fundido > 0) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(10,6,12,${juego.fundido})`; ctx.fillRect(0, 0, cv.width, cv.height) }
 }
 function dibujaFuera() {

@@ -471,7 +471,7 @@ html:not(.gui-lista) .foto-yo figcaption{background:#f6dfb3;border:3px solid #6b
 .menu-btn[aria-expanded="true"]{background:#e0b443;color:#1c2340;border-color:#fff3d6}
 .menu-btn:hover,.menu-btn:focus-visible{outline:3px solid #fff3d6;outline-offset:2px}
 .menu-movil{display:none}
-.menu-movil:not([hidden]){display:flex;flex-direction:column;gap:12px;position:fixed;top:var(--menu-top,64px);right:max(8px,var(--menu-der,8px));width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - var(--menu-top,64px) - 16px);overflow:auto;padding:6px;background-color:var(--azul);z-index:25}
+.menu-movil:not([hidden]){display:flex;flex-direction:column;gap:12px;position:fixed;top:var(--menu-top,64px);right:max(8px,var(--menu-der,8px));width:min(340px,calc(100vw - 16px));max-height:calc(100dvh - var(--menu-top,64px) - 16px);overflow:auto;padding:6px;background-color:var(--azul);z-index:25}
 .menu-movil nav,.mm-ajustes{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .menu-movil .boton{--u:1.3;width:100%;white-space:nowrap;text-align:center}
 .mm-ajustes{padding-top:12px;border-top:2px dashed #e0b44366}
@@ -668,3 +668,45 @@ html.en-linea .solo-linea{display:inline}
 @media (pointer:coarse){.online{left:8px;right:62px;width:auto;bottom:auto;top:146px;border-width:14px;border-image-width:14px}.ol-log{max-height:66px;font-size:13px}.online form .boton{display:none}.ol-cab{font-size:13px}}
 /* mientras juegas en línea, la mascota (y su caja que grita) se esconde para no tapar el chat */
 html.en-linea .yo{display:none}
+
+/* ---- Proyectos: fichas para elegir y detalle a dos columnas (proyectos.js) ---- */
+.pr-elige{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 22px}
+.pr-ficha{display:flex;flex-direction:column;gap:4px;min-width:0;padding:0 0 10px;text-align:left;font:inherit;color:#4a2a1c;text-shadow:none;background:#f6dfb3;border:3px solid #6b3a22;box-shadow:0 4px 0 #2e1a12;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.pr-ficha:hover{transform:translateY(-2px);box-shadow:0 6px 0 #2e1a12}
+.pr-ficha:focus-visible{outline:3px dashed var(--oro);outline-offset:3px}
+.pr-ficha[aria-selected="true"]{background:#ffe9a8;border-color:var(--oro);box-shadow:0 0 0 3px #6b3a22,0 6px 0 3px #2e1a12;transform:translateY(-2px)}
+.pr-mini{display:block;aspect-ratio:16/10;overflow:hidden;background:#0a0d1c;border-bottom:3px solid #6b3a22}
+.pr-mini img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center}
+.pr-mini.alta img{object-fit:contain;background:#0a0d1c}
+.pr-mini.icono{display:grid;place-items:center;background:#2f4a3a}
+.pr-mini.icono svg{width:44%;height:auto;image-rendering:pixelated}
+.pr-nombre{padding:4px 10px 0;font-size:17px;font-weight:700;line-height:1.15;color:#7a3418}
+.pr-lema{padding:0 10px;font-size:13px;line-height:1.3;color:#6b4a36}
+.pr-sellos{display:flex;flex-wrap:wrap;gap:4px;padding:4px 10px 0;margin-top:auto}
+.pr-sellos i{font-style:normal;font-size:11px;line-height:1;padding:3px 5px;border:2px solid #c48a4a;background:#fff3d6;color:#7a3418}
+.pr-sellos i.vivo{border-color:#2f7a58;background:#d9f2e3;color:#1f5a40}
+.pr-sellos i.trabajo{border-color:#5a5fa8;background:#e3e4f7;color:#33377a}
+#proyectos.con-fichas .proyecto:not(.activo),#proyectos.con-fichas .cinta.chica{display:none}
+#proyectos.con-fichas .proyecto.activo{animation:pr-entra .25s ease-out}
+@keyframes pr-entra{from{opacity:0;transform:translateY(8px)}}
+@media (min-width:900px){
+  /* texto a la izquierda, capturas a la derecha; el carrusel acompaña al leer pero se queda dentro de .pr-cuerpo (no tapa la nota de la demo) */
+  #proyectos .pr-cuerpo{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:0 26px;align-items:start}
+  #proyectos .pr-cuerpo>.carrusel{margin-top:4px;position:sticky;top:100px}
+  #proyectos .pr-texto>:first-child{margin-top:0}
+  #proyectos .proyecto:not(:has(.carrusel)) .pr-texto{max-width:760px}
+}
+@media (max-width:1060px){.pr-elige{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* en el celular las fichas se deslizan de lado, para no llenar la pantalla antes del detalle */
+@media (max-width:760px){
+  .pr-elige{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;padding:4px 4px 12px;margin:0 -4px 16px;scrollbar-width:thin}
+  .pr-ficha{flex:0 0 min(62vw,230px);scroll-snap-align:start}
+}
+@media (prefers-reduced-motion:reduce){.pr-ficha{transition:none}#proyectos.con-fichas .proyecto.activo{animation:none}}
+.libro-c .proyecto{display:block}
+
+/* ---- «Tipografía sencilla» (tipografia.js): la letra del sistema en todo el portafolio ---- */
+html.tipo-sencilla{--letra-sencilla:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif}
+html.tipo-sencilla body,html.tipo-sencilla body :not(code,pre,kbd,samp){font-family:var(--letra-sencilla)!important;-webkit-font-smoothing:auto;-moz-osx-font-smoothing:auto;font-synthesis:weight style}
+[data-tipografia]::before{content:'';display:inline-block;width:12px;height:12px;margin:0 7px -1px 0;border:2px solid currentColor;background:transparent;box-shadow:inset 0 0 0 2px transparent}
+[data-tipografia][aria-pressed="true"]::before{background:currentColor;box-shadow:inset 0 0 0 2px #f6dfb3}

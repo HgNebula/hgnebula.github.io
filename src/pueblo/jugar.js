@@ -21,10 +21,10 @@ const limpia = (n) => {
 }
 const CONTENIDO = {
   servicios: () => { const d = document.createElement('div'); d.className = 'menu'; document.querySelectorAll('#servicios article').forEach((a) => d.append(limpia(a))); return ['Recetario de servicios', d] },
-  'proyecto-0': () => ['Proyecto', limpia(document.querySelectorAll('#proyectos .proyecto')[0])],
-  'proyecto-1': () => ['Proyecto', limpia(document.querySelectorAll('#proyectos .proyecto')[1])],
-  'proyecto-2': () => ['Proyecto de trabajo', limpia(document.querySelectorAll('#proyectos .rejilla.dos article')[0])],
-  'proyecto-3': () => ['Proyecto de trabajo', limpia(document.querySelectorAll('#proyectos .rejilla.dos article')[1])],
+  'proyecto-0': () => ['Proyecto', limpia(document.querySelector('#proyectos [data-proyecto="mercaderismo"]'))],
+  'proyecto-1': () => ['Proyecto', limpia(document.querySelector('#proyectos [data-proyecto="mintakarq"]'))],
+  'proyecto-2': () => ['Proyecto de trabajo', limpia(document.querySelector('#proyectos [data-proyecto="marcacion"]'))],
+  'proyecto-3': () => ['Proyecto de trabajo', limpia(document.querySelector('#proyectos [data-proyecto="rigeltrace"]'))],
   'sobre-mi': () => ['Sobre mí', limpia(document.querySelectorAll('#sobre-mi .marco')[0])],
   tecnologias: () => ['Mi equipo', limpia(document.querySelectorAll('#sobre-mi .marco')[1])],
   contacto: () => ['Contacto', limpia(document.querySelector('#contacto .marco'))],

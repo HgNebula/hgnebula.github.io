@@ -4,9 +4,11 @@ Objetivo: que cada proyecto del portafolio tenga un botón **«Probar demo»** q
 
 Este documento explica la idea, los conceptos (WebAssembly, SQLite en el navegador, carga bajo demanda, Lua) y el plan concreto empezando por **Mercaderismo**.
 
-> **Estado (dic-2026):** hay dos demos hechas.
+> **Estado (dic-2026):** hay cuatro demos hechas.
 > - **Mercaderismo**, en `/demos/mercaderismo/`: API simulada en TypeScript con SQLite en WebAssembly. Ver la [sección 3.5](#35-lo-que-se-implementó-mercaderismo).
 > - **MintakaRQ**, en `/demos/mintakarq/`: la API **PHP real** corriendo en el navegador con php-wasm. Ver la [sección 3.6](#36-mintakarq-la-api-php-real-dentro-del-navegador-php-wasm).
+> - **ChineseWithOri**, en `/demos/chinesewithori/`: la app Android compilada a WebAssembly. Ver la sección 3.7.
+> - **RigelTrace**, en `/demos/rigeltrace/`: el panel PHP multipágina con php-wasm dentro de un iframe, más un teléfono de prueba. Ver la sección 3.8.
 >
 > Las secciones 3.1 a 3.4 quedan como el plan original. Para practicar estos conceptos desde cero: la guía en `ProyectoMint/guia-webassembly/`.
 
@@ -282,6 +284,7 @@ app React ──fetch / <img>──▶ sw-demo.js (service worker) ──▶ pes
 | `vacio.ts` + `vite.config.ts` | php-wasm trae 8 versiones de PHP con 2 variantes cada una. Con alias de Vite queda solo **PHP 8.3 asyncify**: un `.wasm` de 18 MB (unos 7 MB comprimido) en vez de cientos de MB |
 
 - El build normal de MintakaRQ no cambia. La demo es el modo `demo` de Vite (`npm run build:demo`, archivo `.env.demo`), y `main.tsx` solo importa la demo si `VITE_DEMO=1`.
+- `.env.demo` no está en el repositorio (el `.gitignore` excluye `.env.*`). Al clonar MintakaDemo hay que crearlo en `frontend/` con dos líneas: `VITE_DEMO=1` y `VITE_MODO_PHP=1` (la demo llama a la API por `api/index.php?_r=…`). Sin él, el build sale sin PHP ni ORI.
 - En el build normal no hay `.wasm` ni código de demo. Está comprobado.
 
 **Peso y tiempos**
@@ -339,13 +342,83 @@ ChineseWithOri es una app Android nativa (Kotlin + Jetpack Compose). Un navegado
 
 **Peso:** unos 15 MB en disco y unos 6 MB comprimidos en la primera visita (Skia ocupa 3 MB y la app 1,5 MB).
 
+### 3.8 RigelTrace: el panel PHP multipágina dentro del navegador (php-wasm + iframe)
+
+RigelTrace es un panel PHP clásico, con páginas que se renderizan en el servidor (`resumen.php`, `errores_app.php`…), y un receptor (`api/insert_error_app.php`) al que la librería Android envía los errores. La demo usa el mismo motor que MintakaRQ (PHP 8.3 en WebAssembly con SQLite), con dos diferencias.
+
+**1. El panel es multipágina: PHP vive en la página de afuera.** En MintakaRQ la app es una SPA y la pestaña nunca se recarga, así que el worker de PHP puede vivir en ella. Aquí cada clic carga otra página PHP, y una recarga mataría al worker y con él la sesión. Por eso:
+
+```
+index.html (no se recarga) ── Web Worker: PHP 8.3 + SQLite + el panel real
+   ├── iframe: el panel ──navegación / formularios──▶ sw-demo.js ──▶ index.html ──▶ worker
+   └── «teléfono de prueba» ──fetch api/insert_error_app.php──▶ sw-demo.js ──▶ index.html ──▶ worker
+```
+
+- El service worker atrapa todo lo que va a `…/web/` y `…/api/`: páginas, POST de formularios, CSS y JS. Se lo pasa a la página de afuera, nunca al iframe, que no tiene el puente.
+- Las redirecciones de PHP (`header('Location: …')`) se devuelven con `Response.redirect()`, para que el iframe las siga.
+- La sesión de PHP (login) funciona sin tocar el código. php-wasm guarda la cookie `rigeltrace_sid` en su propio almacén y la reenvía en cada petición.
+
+**2. mysqli en vez de PDO: se reemplaza `DataSource.php`.** Todo el panel pasa por la clase `Phppot\DataSource` (select, insert, execute…). La demo la sustituye por `demo/php/DataSource.php`, que tiene la misma interfaz sobre PDO SQLite:
+
+- traduce lo propio de MySQL: `SHOW COLUMNS … LIKE`, `SHOW TABLES LIKE`, `INSERT IGNORE`, `ON DUPLICATE KEY UPDATE … VALUES(x)` → `ON CONFLICT DO UPDATE SET x = excluded.x`, `GROUP_CONCAT(DISTINCT … SEPARATOR '||')`, `NOW() - INTERVAL n DAY`, `DATE_ADD`;
+- registra en PHP lo que SQLite no tiene: `NOW`, `CURDATE`, `DATEDIFF` y `CONCAT`;
+- lanza los errores como `\mysqli_sql_exception`, porque el código los atrapa así;
+- un `auto_prepend_file` la carga antes de cada página, así `mysqli_report()` existe aunque php-wasm no traiga mysqli;
+- `demo/php/esquema-sqlite.sql` es el esquema final (`sql/10` + 30 + 40 + 50 + 60) escrito para SQLite. Las fechas usan `datetime('now','localtime')` y PHP recibe la zona horaria del visitante, para que las dos horas coincidan.
+
+**Confidencialidad.** RigelTrace se hizo para apps de clientes reales, y el código fuente, privado, los nombra en comentarios, ejemplos y valores por defecto.
+
+- Al compilar, un plugin de Vite (`limpiar-nombres` en `demo/vite.config.js`) los cambia por nombres ficticios.
+- `demo/revisar-nombres.mjs` revisa `dist/` y **hace fallar la compilación** si queda alguno.
+- Los datos de ejemplo (`demo/src/catalogo.js`) son inventados: tres apps («ventas», «pedidos», «visitas»), 13 errores típicos de Android y unos 400 reportes en 30 días.
+- El código de RigelTrace no tiene repositorio público.
+
+**El teléfono de prueba** (`demo/src/telefono.js`) hace lo mismo que `Capturador.escribirReporte` de la librería:
+
+- arma el reporte con los mismos campos y la misma huella (MD5 de la excepción más las 4 primeras líneas de la pila);
+- consulta `api/config.php` (el interruptor remoto de Ajustes);
+- envía el reporte por POST al receptor real.
+
+**ORI, la guía** (`demo/src/ori-rigeltrace.js`, con ori-guia 1.2.0 copiada en `demo/src/ori/`):
+
+- hace un recorrido de 19 pasos: entrar, el Resumen, provocar un error en el teléfono, verlo llegar a la API, abrirlo en el panel, el detalle y el seguimiento, la pila, los pasos previos, Issues, Ajustes y la guía;
+- responde preguntas frecuentes, igual que en las otras demos.
+
+ORI solo ve la página de afuera, no el iframe. Para señalar algo del panel se usa un **reflejo**:
+
+- es un recuadro invisible (`.ori-reflejo`, `position: fixed`, sin eventos de puntero) en la página de afuera;
+- en cada cuadro copia la posición del elemento dentro del iframe, recortada al área visible;
+- si el elemento está fuera de vista, primero se centra dentro del iframe;
+- cuando el iframe cambia de página, el reflejo desaparece.
+
+Los pasos que esperan una acción dentro del panel usan `esperar.hasta()` en vez de `clic`, porque los clics del iframe no llegan a la página de afuera. En celular, los pasos cambian solos entre las pestañas «Panel web» y «Teléfono de prueba».
+
+**Comprobado:**
+
+- el recorrido de ORI completo (19 pasos, sin errores en consola), en escritorio y en celular;
+- con `@php-wasm/node`, todas las páginas del panel sin avisos de PHP, más el login, el receptor, el duplicado del mismo minuto, el cambio de estado y Ajustes;
+- en Edge sin ventana, de punta a punta en escritorio y en celular.
+
+Arranca en unos 1,5 s. Al recargar, los datos vuelven desde IndexedDB y la sesión se pierde: con «Entrar como» se vuelve a entrar en un clic.
+
+**Regenerarla:** `npm run demo:rigeltrace`. Compila `../RigelTrace/demo` (instala sus dependencias la primera vez) y copia `dist/` a `public/demos/rigeltrace/`.
+
+**Peso:** unos 18 MB en disco y unos 7 MB comprimidos en la primera visita, casi todo PHP 8.3 (`.wasm`).
+
+### 3.9 «Tipografía sencilla» también dentro de las demos
+
+- En el portafolio, el botón «Tipografía sencilla» (menú ☰) guarda `portafolio:tipografia = sencilla` en `localStorage` y pone la clase `tipo-sencilla` en `<html>` (un script en el `<head>` la aplica antes de pintar).
+- Las demos viven en el mismo dominio (`/demos/...`), así que leen la misma clave. ori-guia 1.2.0 la mira al montarse y con el evento `storage`, y cambia su variable `--ori-fuente` por la letra del sistema. Solo cambia la letra de ORI: cada app conserva la suya.
+- Al actualizar ori-guia hay que copiarla (`node copiar.mjs`) a las tres demos que la usan (Mercaderismo, MintakaRQ y RigelTrace) y volver a compilarlas con `npm run demo:*`. ChineseWithOri tiene su propio ORI en Compose y usa las letras de la app.
+
 ## 4. Los demás proyectos
 
 | Proyecto | Plan |
 |---|---|
 | **Mercaderismo** | ✅ Hecho (sección 3.5) |
 | **MintakaRQ** (copia limpia `MintakaDemo`) | ✅ Hecho con **php-wasm**: la API PHP real corre en el navegador (sección 3.6) |
-| **Proyectos del trabajo** (app de marcación, RigelTrace) | **No se publica su código ni sus datos**, ni como demo. Opciones: capturas y video, o una **maqueta interactiva** con datos inventados y diseño propio, sin código de la empresa |
+| **RigelTrace** | ✅ Hecho con **php-wasm** y un iframe: el panel PHP real con datos inventados y los nombres de clientes cambiados al compilar (sección 3.8). Sin repositorio público |
+| **App de marcación** (trabajo) | **No se publica su código ni sus datos**, ni como demo. Opciones: capturas y video, o una **maqueta interactiva** con datos inventados y diseño propio, sin código de la empresa |
 
 ---
 
