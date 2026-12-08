@@ -749,3 +749,4 @@ html.tipo-sencilla body,html.tipo-sencilla body :not(code,pre,kbd,samp){font-fam
 @keyframes tz-sube{0%{opacity:0;transform:translateY(2cqi)}40%{opacity:1}100%{opacity:0;transform:translateY(-6cqi)}}
 @media (prefers-reduced-motion:reduce){.titulo-zona .tz-p{display:none}}
 @media (max-width:760px){.titulo-zona{top:clamp(92px,15vh,132px)}}
+.ol-log li.pendiente{opacity:.6}

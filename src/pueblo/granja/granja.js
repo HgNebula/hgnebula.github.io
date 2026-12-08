@@ -753,6 +753,8 @@ function mueve(g, dt) {
 const avisa = (tipo, detail) => dispatchEvent(new CustomEvent('granja:' + tipo, { detail }))
 const PIES = [[-4, -3], [4, -3], [-4, 0], [4, 0]]
 const aguaEn = (px, py) => { const cx = Math.floor(px / T), cy = Math.floor(py / T); return esAgua(cx + 0.5, cy + 0.5) }
+// pies de un animal dentro de algo sólido (con un margen para que no se pegue a las paredes)
+const enSolido = (x, y) => solidos.some((s) => x > s[0] - 3 && x < s[2] + 3 && y > s[1] - 2 && y < s[3] + 3)
 function libreFuera(x, y) {
   if (x < 6 || y < 10 || x > MW - 6 || y > MH - 2) return false
   for (const [dx, dy] of PIES) {
@@ -826,6 +828,12 @@ function recibeEv(id, e) {
     const yo = gente[0], cerca = Math.max(0, 1 - Math.hypot(e.x - yo.x, e.y - yo.y) / 260)
     golpeaBosque(bosque, { x: e.x, y: e.y, dir: e.dir }, e.f === 2 ? 2 : 1, cerca)
   } else if (e.k === 'corazon') { if (bosque && txt(e.id)) { const i = bosque.corazones.findIndex((c) => c.id === e.id); if (i >= 0) bosque.corazones.splice(i, 1) } }
+  else if (e.k === 'dano' || e.k === 'cura') { // golpe o curación de otro jugador: se ve (parpadeo / destellos) y se oye según la distancia
+    if (!quien || quien.z !== miZona()) return
+    const vol = Math.max(0, 1 - Math.hypot(quien.x - gente[0].x, quien.y - gente[0].y) / 300)
+    if (e.k === 'dano') { quien.invul = 1.1; if (vol > 0.05) efecto(e.f ? 'desmayo' : 'dolor', vol * 0.8) }
+    else if (bosque && quien.z === 'bosque') { for (let i = 0; i < 8; i++) bosque.chispas.push({ x: quien.x + (Math.random() - 0.5) * 16, y: quien.y - Math.random() * 20, vy: -12 - Math.random() * 14, t: 0, vida: 0.8 + Math.random() * 0.6, c: Math.floor(Math.random() * 5) }); if (vol > 0.05) efecto('cura', vol * 0.6) }
+  }
   else if (e.k === 'ene') { if (bosque && juego.modo === 'bosque' && juego.esperaFoto) { juego.ultFoto = juego.t; aplicaFoto(bosque, e) } }
 }
 // ---------- bosque profundo (bosque.js): se entra por el oeste del camino principal ----------
@@ -1284,6 +1292,7 @@ function actualizaRemotos(dt) {
     r.t += dt; r.pasoT += dt
     if (r.entra != null) { r.alfa = Math.min(1, (r.entra += dt) / 0.5); if (r.alfa >= 1) r.entra = null }
     if (r.emote && (r.emote.t -= dt) <= 0) r.emote = null
+    if (r.invul > 0) r.invul -= dt // recibió un golpe: parpadea como tú
     // sigue su trayectoria mientras llega el próximo mensaje (afuera no atraviesa paredes ni árboles)
     if (r.anda && (r.vx || r.vy) && r.pred < PREDICE_MAX) {
       const k = Math.min(dt, PREDICE_MAX - r.pred), nx = r.tx + r.vx * k, ny = r.ty + r.vy * k
@@ -1339,13 +1348,13 @@ function actualizar(dt) {
     const r = mueveBosque(bosque, dt, g, juego.invul > 0 || !!juego.cambio || g.desmayado, { otros, espejo: !juego.anfitrionB, alRecoger: (id) => { if (!juego.anfitrionB) { (bosque.recogidos ??= new Set()).add(id); mandaEv({ k: 'corazon', id }) } } })
     if (juego.anfitrionB && ids.length && (juego.fotoT = (juego.fotoT || 0) + dt) > 0.1) { juego.fotoT = 0; mandaEv(fotoBosque(bosque, [g, ...otros])) }
     if (r.dano) {
-      juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1
+      juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1; mandaEv({ k: 'dano', f: juego.vida <= 0 ? 1 : 0 }) // los demás te ven parpadear
       efecto(juego.vida <= 0 ? 'desmayo' : 'dolor')
       const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
       if (juego.vida <= 0) { g.desmayado = true; juego.uso = null; setTimeout(() => saleBosque(true), 500) }
     }
-    if (r.manantial && juego.vida < 10) { efecto('manantial'); juego.vida = Math.min(10, juego.vida + r.manantial); if (!juego.vioManantial) { juego.vioManantial = true; avisa('mensaje', { titulo: 'Manantial de las hadas', texto: 'Las hadas te curan mientras descansas junto al agua. Aquí los enemigos no se acercan.' }) } }
-    if (r.cura && juego.vida < 10) { efecto('cura'); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
+    if (r.manantial && juego.vida < 10) { efecto('manantial'); mandaEv({ k: 'cura' }); juego.vida = Math.min(10, juego.vida + r.manantial); if (!juego.vioManantial) { juego.vioManantial = true; avisa('mensaje', { titulo: 'Manantial de las hadas', texto: 'Las hadas te curan mientras descansas junto al agua. Aquí los enemigos no se acercan.' }) } }
+    if (r.cura && juego.vida < 10) { efecto('cura'); mandaEv({ k: 'cura' }); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
     if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreBosque(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreBosque(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
   } else if (enEscenaBosque()) mueveBosque(bosque, dt, LEJOS, true) // corte del fondo: el bosque sigue vivo (hadas, mariposas, enemigos paseando)
   const duermen = esNoche()
@@ -1361,7 +1370,7 @@ function actualizar(dt) {
     }
     if (a.vx) a.volteo = a.vx > 0
     const z = a.zona, nx = a.x + a.vx * dt, ny = a.y + a.vy * dt
-    const ok = (x, y) => x > (z.x + 0.8) * T && x < (z.x + z.w - 0.8) * T && y > (z.y + 1) * T && y < (z.y + z.h - 0.4) * T && (BESTIARIO[a.tipo].nada ? esAgua(Math.round(x / T), Math.round(y / T)) && esAgua(Math.round(x / T) + 1, Math.round(y / T)) : true)
+    const ok = (x, y) => x > (z.x + 0.8) * T && x < (z.x + z.w - 0.8) * T && y > (z.y + 1) * T && y < (z.y + z.h - 0.4) * T && (BESTIARIO[a.tipo].nada ? esAgua(Math.round(x / T), Math.round(y / T)) && esAgua(Math.round(x / T) + 1, Math.round(y / T)) : !enSolido(x, y) || enSolido(a.x, a.y)) // en tierra no se meten en casas, cercas ni carritos (si ya están dentro, pueden salir)
     if (ok(nx, a.y)) a.x = nx; else a.vx = -a.vx
     if (ok(a.x, ny)) a.y = ny; else a.vy = -a.vy
   }
@@ -1531,7 +1540,7 @@ function dibujaZonaBosque() {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, g = gente[0]
   const parpadea = juego.invul > 0 && Math.floor(t * 14) % 2 === 0
   const extra = [{ y: g.y, dibuja: () => { if (!parpadea) dibujaPersona(g, t) } }]
-  for (const r of remotos.values()) if (r.z === 'bosque') extra.push({ y: r.y, dibuja: () => dibujaPersona(r, t) }) // jugadores en línea en el bosque
+  for (const r of remotos.values()) if (r.z === 'bosque') extra.push({ y: r.y, dibuja: () => { if (!(r.invul > 0 && Math.floor(t * 14) % 2 === 0)) dibujaPersona(r, t) } }) // jugadores en línea en el bosque (parpadean si los golpean)
   dibujaBosque(ctx, bosque, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()) })
   lluvia(W, H, t, 0)
 }
@@ -1554,6 +1563,9 @@ function dibujaFuera() {
   else for (const d of A.caidas) if (vis(d.x, d.y)) lista.push({ y: d.y, tipo: 'caida', d })
   for (const b of A.bichitos) if ((b.k === 'oruga' ? eo < 2 : eo === 0 || eo === 2) && vis(b.x, b.y)) lista.push({ y: b.y - 1, tipo: 'bichito', b })
   if (eo < 3) for (const c of cultivos) if (vis(c.x, c.y)) lista.push({ y: c.y, tipo: 'cult', c })
+  // ranas y grillos van en el suelo: se ordenan por profundidad con personas y animales (antes salían encima de todo)
+  if (eo < 2 && I.rana) for (const n of A.ranas) if (vis(n.x, n.y, 20)) lista.push({ y: n.y - 2, tipo: 'rana', n })
+  if (eo < 3 && I.grillo) for (const q of A.grillos || []) if (vis(q.x, q.y)) lista.push({ y: q.y - 2, tipo: 'grillo', q })
   for (const o of objetos) if (vis(o.x, o.y)) { if (o.tipo === 'muneco' && eo !== 3) continue; lista.push(o) }
   for (const a of animales) if (vis(a.x, a.y)) lista.push({ y: a.y - (BESTIARIO[a.tipo].nada ? 8 : 0), tipo: 'animal', a })
   for (const g of gente) if (!g.enLinea && vis(g.x, g.y)) lista.push({ y: g.y, tipo: 'persona', g })
@@ -1585,6 +1597,12 @@ function dibujaFuera() {
           const k = Math.min(1, c.moja / 8); ctx.fillStyle = `rgba(58,30,22,${0.42 * k})`; ctx.beginPath(); ctx.ellipse(c.x, c.y - 1, 8, 4.5, 0, 0, 7); ctx.fill()
           ctx.fillStyle = `rgba(58,30,22,${0.25 * k})`; ctx.beginPath(); ctx.ellipse(c.x + 2, c.y, 10, 5.5, 0, 0, 7); ctx.fill() } if (!im) break; const u = CULTIVOS[eo][c.fila], k = etapa(c, u); if (k < 0) break; ctx.drawImage(im, A.fases[u].crece[k] * 16, 0, 16, im.height, c.x - 8, c.y - im.height + 2, 16, im.height); break }
       case 'animal': dibujaAnimal(o.a); break
+      case 'rana': { const n = o.n, fr = calmo ? 0 : (Math.floor(t * 3 + n.f) % 12 < 4 ? Math.floor(t * 6) % 4 : 0); ctx.drawImage(I.rana, fr * 16, 0, 16, 16, n.x - 8, n.y - 12, 16, 16); break }
+      case 'grillo': { // salta en el pasto (no en invierno)
+        const q = o.q, ciclo = (t * 0.5 + q.f) % 4, salto = ciclo < 0.5 ? Math.sin(ciclo / 0.5 * Math.PI) * 6 : 0, fr = ciclo < 0.5 ? 1 + Math.floor(ciclo * 6) % 3 : 0
+        const dx = Math.floor((t * 0.5 + q.f) / 4) % 2 ? 1 : -1
+        ctx.save(); ctx.translate(Math.round(q.x + dx * (ciclo < 0.5 ? ciclo * 12 : 6)), Math.round(q.y - salto)); if (dx > 0) ctx.scale(-1, 1); ctx.drawImage(I.grillo, fr * 16, 0, 16, 16, -8, -12, 16, 16); ctx.restore(); break
+      }
       case 'persona': if (!(o.g.grupo === 'cuerda' && A.cuerdaJunta)) dibujaPersona(o.g, t); break
       case 'cuerda': if (A.cuerdaJunta && I.cuerda) { const fr = calmo ? 0 : Math.floor(t * 8) % 8; sombra(o.x - 22, o.y, 5); sombra(o.x, o.y, 5); sombra(o.x + 22, o.y, 5); ctx.drawImage(I.cuerda, fr * 80, 0, 80, 32, o.x - 40, o.y - 27, 80, 32) } break
     }
@@ -1593,20 +1611,12 @@ function dibujaFuera() {
   if (eo === 0) for (let i = 0; i < 40; i++) { const u = (t * 0.05 + i * 0.137) % 1, x = cx + ((i * 97.3 + t * 18) % (W + 20)) - 10, y = cy + u * H; ctx.fillStyle = i % 3 ? '#ffd6e8' : '#fff'; ctx.fillRect(Math.round(x + Math.sin(t + i) * 6), Math.round(y), 2, 1) }
   if (eo === 2) for (let i = 0; i < 46; i++) { const u = (t * 0.07 + i * 0.173) % 1, x = cx + ((i * 61.7 + t * 22) % (W + 20)) - 10, y = cy + u * H; ctx.fillStyle = ['#e0662a', '#c23a2a', '#f2a33a'][i % 3]; ctx.fillRect(Math.round(x + Math.sin(t * 1.5 + i) * 8), Math.round(y), 2, 2) }
   if (eo === 3) for (const s of copos) { const y = cy + ((s.y * H + t * 14 * s.v) % H), x = cx + ((s.x * W + Math.sin(t * 0.8 + s.f) * 10 + t * 4) % W); ctx.fillStyle = s.c > 0.7 ? '#fff' : 'rgba(255,255,255,.75)'; ctx.fillRect(Math.round(x), Math.round(y), s.c > 0.85 ? 2 : 1, s.c > 0.85 ? 2 : 1) }
-  if (eo < 2 && I.rana) for (const n of A.ranas) { if (!vis(n.x, n.y, 20)) continue; const fr = calmo ? 0 : (Math.floor(t * 3 + n.f) % 12 < 4 ? Math.floor(t * 6) % 4 : 0); ctx.drawImage(I.rana, fr * 16, 0, 16, 16, n.x - 8, n.y - 12, 16, 16) }
   if (juego.modo === 'fuera') { const [px, py] = puertaGranja(); marca(px, py - 30, t, cercaDe?.id === 'puerta') }
   // colmenas colgando y abejas zumbando alrededor de algunos árboles (primavera y verano, de día)
   if (eo < 2 && deDia) for (const a of A.abejas || []) {
     if (!vis(a.x, a.y)) continue
     if (a.colmena && I.colmena) ctx.drawImage(I.colmena, (Math.floor(t * 4 + a.f) % 7) * 16, 0, 16, 32, a.x + 3, a.y - 34, 16, 32)
     if (I.abejas) for (let k = 0; k < 3; k++) { const u = t * (1.6 + k * 0.4) + a.f + k * 2.1, bx = a.x + Math.cos(u) * (10 + k * 3), by = a.y - 28 + Math.sin(u * 1.7) * 6; ctx.drawImage(I.abejas, (Math.floor(t * 12 + k) % 4) * 16, 0, 16, 16, Math.round(bx) - 8, Math.round(by) - 8, 16, 16) }
-  }
-  // grillos que saltan en el pasto (no en invierno)
-  if (eo < 3 && I.grillo) for (const q of A.grillos || []) {
-    if (!vis(q.x, q.y)) continue
-    const ciclo = (t * 0.5 + q.f) % 4, salto = ciclo < 0.5 ? Math.sin(ciclo / 0.5 * Math.PI) * 6 : 0, fr = ciclo < 0.5 ? 1 + Math.floor(ciclo * 6) % 3 : 0
-    const dx = Math.floor((t * 0.5 + q.f) / 4) % 2 ? 1 : -1
-    ctx.save(); ctx.translate(Math.round(q.x + dx * ((t * 0.5 + q.f) % 4 < 0.5 ? ciclo * 12 : 6)), Math.round(q.y - salto)); if (dx > 0) ctx.scale(-1, 1); ctx.drawImage(I.grillo, fr * 16, 0, 16, 16, -8, -12, 16, 16); ctx.restore()
   }
   if (eo < 2 && I.mariposa0 && vivo.lluvia < 0.3) for (const m of mariposas) { if (m.x < cx - 10 || m.x > cx + W || m.y < cy - 10 || m.y > cy + H) continue; const fr = Math.floor(t * 10 + m.f) % 7; ctx.drawImage(I.mariposa0, fr * 16, m.fila * 16, 16, 16, Math.round(m.x) - 8, Math.round(m.y) - 8, 16, 16) }
   ctx.restore()

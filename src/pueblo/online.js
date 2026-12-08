@@ -70,7 +70,10 @@ function agrega({ id, nombre, texto, sistema: sis, dueno }) {
   log.append(li); setTimeout(() => li.classList.add('sale'), VISTO_MS - 800); setTimeout(() => li.classList.add('visto'), VISTO_MS)
   while (log.children.length > LOG_MAX) log.firstElementChild.remove()
   log.scrollTop = log.scrollHeight
+  return li
 }
+// tus mensajes salen al instante en tu pantalla (tenues) mientras el servidor los revisa; al aprobarse quedan normales y si no, se quitan
+const pendientes = []
 
 // ---------- conexión ----------
 function conecta() {
@@ -127,11 +130,13 @@ async function recibe(msg) {
       if (silenciados.has(msg.id)) break
       const mio = msg.id === yo?.id, j = jugadores.get(msg.id)
       if (!mio && !j) break
+      if (mio && pendientes.length) { const i = Math.max(0, pendientes.findIndex((p) => p.texto === msg.texto)), [p] = pendientes.splice(i, 1); p.li.classList.remove('pendiente'); break }
       agrega({ id: msg.id, nombre: mio ? yo.nombre : j.nombre, texto: msg.texto, dueno: mio ? yo.dueno : j.dueno })
       ponGlobo(mio ? '@yo' : msg.id, msg.texto)
       break
     }
     case 'no': {
+      if (pendientes.length) { pendientes.shift().li.remove(); quitaGlobo('@yo') } // el mensaje que ya se veía no pasó la revisión
       sistema(MOTIVOS[msg.motivo] || 'No se pudo enviar.')
       if (['vecino', 'clave', 'lleno', 'otra-pestana'].includes(msg.motivo)) apaga(false)
       break
@@ -149,7 +154,7 @@ async function llega(j) {
   pintaCuenta()
 }
 function quitaJugador(id) { const j = jugadores.get(id); if (!j) return; j.nodo.remove(); jugadores.delete(id); G()?.quitaRemoto(id); pintaCuenta() }
-function limpiaJugadores() { G()?.conectaRed?.(null); for (const id of [...jugadores.keys()]) quitaJugador(id); quitaGlobo('@yo') }
+function limpiaJugadores() { G()?.conectaRed?.(null); pendientes.length = 0; for (const id of [...jugadores.keys()]) quitaJugador(id); quitaGlobo('@yo') }
 function pintaCuenta() { cuenta.textContent = yo ? `${jugadores.size + 1} en línea` : 'Sin conexión' }
 
 // ---------- globos de texto sobre la cabeza (HTML encima del canvas, para que el texto se lea nítido) ----------
@@ -235,6 +240,7 @@ form.addEventListener('submit', (e) => {
   if (!texto || !yo || ws?.readyState !== 1) return
   if (!yo.dueno && !PERMITIDOS.test(texto)) { sistema(MOTIVOS.caracteres); return }
   ws.send(JSON.stringify({ t: 'di', texto })); entrada.value = ''
+  const li = agrega({ id: yo.id, nombre: yo.nombre, texto, dueno: yo.dueno }); li.classList.add('pendiente'); pendientes.push({ texto, li }); ponGlobo('@yo', texto)
   if (!tactil) cierraChat() // como en los juegos: Enter envía y cierra la caja
 })
 entrada.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !entrada.value.trim())) { e.preventDefault(); cierraChat() } e.stopPropagation() })
