@@ -29,12 +29,22 @@ const fichas = articulos.map((art, i) => {
     s.className = t === 'Demo en vivo' ? 'vivo' : t === 'Trabajo' ? 'trabajo' : ''
     sellos.append(s)
   }
-  b.append(mini, nombre, lema, sellos)
+  const ver = document.createElement('span'); ver.className = 'pr-ver'; ver.setAttribute('aria-hidden', 'true')
+  b.append(mini, nombre, lema, sellos, ver)
   b.addEventListener('click', () => elige(i, true))
   return b
 })
 lista.append(...fichas)
-seccion.querySelector('.intro').after(lista)
+// aviso corto y visible: el párrafo de intro casi nadie lo lee
+const pista = document.createElement('p'); pista.className = 'pr-pista'
+pista.innerHTML = '<span aria-hidden="true">▼</span> <i class="pr-toca">Toca un proyecto y su detalle aparece debajo</i><i class="pr-desliza">Desliza las fichas y toca una: su detalle sale debajo</i>'
+// barra que une la ficha elegida con su detalle: «Proyecto 2 de 5 · nombre», con anterior y siguiente
+const barra = document.createElement('div'); barra.className = 'pr-barra'
+barra.innerHTML = '<button type="button" class="pr-ant" aria-label="Proyecto anterior">‹<span class="pr-txt"> Anterior</span></button><p class="pr-cual" aria-live="polite"></p><button type="button" class="pr-sig" aria-label="Proyecto siguiente"><span class="pr-txt">Siguiente </span>›</button>'
+const cual = barra.querySelector('.pr-cual')
+barra.querySelector('.pr-ant').addEventListener('click', () => elige((actual - 1 + articulos.length) % articulos.length, true))
+barra.querySelector('.pr-sig').addEventListener('click', () => elige((actual + 1) % articulos.length, true))
+seccion.querySelector('.intro').after(pista, lista, barra)
 seccion.classList.add('con-fichas')
 
 let actual = -1
@@ -45,7 +55,9 @@ function elige(i, porUsuario = false) {
   for (const nd of [articulos[i], ...articulos[i].querySelectorAll('[data-anim]')]) nd.dataset.e = 'visto'
   articulos.forEach((a, k) => a.classList.toggle('activo', k === i))
   requestAnimationFrame(() => dispatchEvent(new Event('scroll')))
-  fichas.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1 })
+  fichas.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1; b.querySelector('.pr-ver').textContent = k === i ? 'Viendo ▼' : 'Ver detalle' })
+  cual.innerHTML = ''; const n = document.createElement('b'); n.textContent = articulos[i].dataset.nombre
+  cual.append('Proyecto ' + (i + 1) + ' de ' + articulos.length + ' · ', n)
   const art = articulos[i]
   // el carrusel estuvo oculto: vuelve a la primera captura
   const c = art.querySelector('.carrusel')
@@ -57,7 +69,7 @@ function elige(i, porUsuario = false) {
   if (!porUsuario) return
   // en pantallas chicas el detalle puede quedar fuera de la vista: se baja hasta él
   const r = art.getBoundingClientRect()
-  if (r.top > innerHeight * 0.75) art.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
+  if (r.top > innerHeight * 0.75) barra.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
   dispatchEvent(new CustomEvent('proyecto:elegido', { detail: { id: art.dataset.proyecto, nombre: art.dataset.nombre } }))
 }
 

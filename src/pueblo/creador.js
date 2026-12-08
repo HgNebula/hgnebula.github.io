@@ -20,6 +20,7 @@ const ERRORES = {
   'una-por-ip': 'Desde esta red (wifi) ya se crearon todos los vecinos permitidos por hoy. Prueba más tarde o créalo con los datos móviles; luego puedes volver al wifi sin problema.',
   datos: 'Revisa el nombre (al menos 2 letras) y la frase.',
   espera: 'Muchos cambios seguidos. Inténtalo en unos minutos.',
+  'pueblo-lleno': 'Hoy llegaron muchísimos vecinos nuevos y el pueblo ya no recibe más por hoy. Vuelve mañana para crear el tuyo.',
   turnstile: 'No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.',
   red: 'No hay conexión con el pueblo. Inténtalo en un rato.',
   retrato: 'No se pudo preparar el retoque del retrato. Quítalo con «Quitar retoque» o inténtalo otra vez.',

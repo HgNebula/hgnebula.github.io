@@ -706,6 +706,29 @@ html.en-linea .yo{display:none}
 .pr-sellos i{font-style:normal;font-size:11px;line-height:1;padding:3px 5px;border:2px solid #c48a4a;background:#fff3d6;color:#7a3418}
 .pr-sellos i.vivo{border-color:#2f7a58;background:#d9f2e3;color:#1f5a40}
 .pr-sellos i.trabajo{border-color:#5a5fa8;background:#e3e4f7;color:#33377a}
+/* que se entienda que las fichas se eligen y el detalle sale debajo */
+.pr-pista{width:fit-content;margin:0 auto 12px;padding:6px 14px;background:#2e1a12;border:3px solid var(--oro);text-align:center;font-size:18px;font-weight:700;color:var(--oro);text-shadow:2px 0 #2e1a12,-2px 0 #2e1a12,0 2px #2e1a12,0 -2px #2e1a12,0 3px 0 #2e1a12}
+.pr-pista span{display:inline-block;animation:pr-salta 1.2s ease-in-out infinite}
+@keyframes pr-salta{50%{transform:translateY(4px)}}
+.pr-ficha{position:relative}
+.pr-ficha[aria-selected="false"]{background:#e6cc98}.pr-ficha[aria-selected="false"] .pr-mini{filter:brightness(.8)}
+.pr-ficha[aria-selected="false"]:hover,.pr-ficha[aria-selected="false"]:focus-visible{background:#f6dfb3}.pr-ficha:hover .pr-mini{filter:none}
+.pr-ver{margin:6px 10px 0;padding:4px 6px;font-size:12px;font-weight:700;text-align:center;border:2px dashed #c48a4a;color:#7a3418}
+.pr-ficha:hover .pr-ver{border-style:solid;background:#fff3d6}
+.pr-ficha[aria-selected="true"] .pr-ver{border:2px solid #6b3a22;background:var(--oro);color:#2e1a12}
+/* flecha bajo la ficha elegida, apuntando a su detalle */
+.pr-ficha[aria-selected="true"]::after{content:"";position:absolute;left:50%;bottom:-17px;margin-left:-11px;border:11px solid transparent;border-bottom:0;border-top-color:var(--oro);filter:drop-shadow(0 3px 0 #2e1a12)}
+.pr-barra{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:8px 10px;background:#2e1a12;border:3px solid var(--oro);color:#f6dfb3}
+.pr-cual{margin:0;text-align:center;font-size:15px}
+.pr-cual b{color:var(--oro)}
+.pr-barra button{flex:none;padding:6px 10px;font:inherit;font-size:13px;font-weight:700;color:#2e1a12;background:#f6dfb3;border:2px solid #6b3a22;box-shadow:0 3px 0 #000;cursor:pointer}
+.pr-barra button:hover{background:#ffe9a8}
+.pr-barra button:focus-visible{outline:3px dashed var(--oro);outline-offset:2px}
+.libro-c .pr-pista,.libro-c .pr-barra{display:none}
+.pr-pista i{font-style:normal}.pr-desliza{display:none}
+@media (max-width:760px){.pr-desliza{display:inline}.pr-toca{display:none}.pr-pista{font-size:15px}}
+@media (max-width:480px){.pr-txt{display:none}.pr-barra button{font-size:18px;padding:4px 12px}.pr-cual{font-size:13px}}
+@media (prefers-reduced-motion:reduce){.pr-pista span{animation:none}}
 #proyectos.con-fichas .proyecto:not(.activo),#proyectos.con-fichas .cinta.chica{display:none}
 #proyectos.con-fichas .proyecto.activo{animation:pr-entra .25s ease-out}
 @keyframes pr-entra{from{opacity:0;transform:translateY(8px)}}
