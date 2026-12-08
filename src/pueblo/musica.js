@@ -95,7 +95,10 @@ function corchea(c, S, t) {
     INSTRUMENTOS[arr.mel.inst](c, sal, hz(m + (arr.mel.oct || 0)), tt, n * OCT * 0.95, arr.mel.vol)
     if (arr.doble && S.vuelta % 2 === 1) INSTRUMENTOS[arr.doble.inst](c, sal, hz(m + (arr.doble.oct || 0)), tt, n * OCT * 0.95, arr.doble.vol)
   }
-  if (arr.arp) {
+  if (arr.arp?.dieci) { // arpegio en semicorcheas: dos notas por corchea
+    const raiz = enRango(ac.pc, arr.arp.base), tonos = [...ac.int, ...ac.int.map((v) => v + 12)].map((v) => raiz + v)
+    for (const j of [0, 1]) { const x = arr.arp.dieci[k * 2 + j]; if (x != null) INSTRUMENTOS[arr.arp.inst](c, sal, hz(tonos[x % tonos.length]), tt + j * OCT / 2, OCT / 2, arr.arp.vol) }
+  } else if (arr.arp) {
     const x = arr.arp.patron[k]
     if (x != null) { const raiz = enRango(ac.pc, arr.arp.base), tonos = [...ac.int, ...ac.int.map((v) => v + 12)].map((v) => raiz + v); INSTRUMENTOS[arr.arp.inst](c, sal, hz(tonos[x % tonos.length]), tt, OCT, arr.arp.vol) }
   }
@@ -109,10 +112,18 @@ function corchea(c, S, t) {
 // ---------- qué canción toca: estación y hora del pueblo ----------
 const NOMBRES = ['primavera', 'verano', 'otono', 'invierno']
 let forzado = null // para probar: window.__musica.toca('bosque', 'noche')
+let enManantial = false
 function quiere() {
   if (forzado) return forzado
-  const G = window.__granja, e = Math.min(3, Math.max(0, Math.round(G?.vivo?.est ?? 0)))
-  return [NOMBRES[e], G?.esNoche?.() ? 'noche' : 'dia']
+  const G = window.__granja, e = Math.min(3, Math.max(0, Math.round(G?.vivo?.est ?? 0))), v = G?.esNoche?.() ? 'noche' : 'dia'
+  // en el bosque suena su tema; junto al manantial, el de las hadas (entra cerca del estanque y se va un poco más lejos, para que no vaya y venga)
+  if (G?.juego?.modo === 'bosque' && G.bosque) {
+    const B = G.bosque, yo = G.yo
+    enManantial = !!yo && B.santuario(yo.x, yo.y, enManantial ? 1.35 : 1.05)
+    return [enManantial ? 'manantial' : 'bosque', v]
+  }
+  enManantial = false
+  return [NOMBRES[e], v]
 }
 function empieza([nombre, variante], t, fundido) {
   const tema = COMPILADOS[nombre], nivel = tema[variante].nivel ?? 1

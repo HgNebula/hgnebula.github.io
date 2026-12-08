@@ -19,7 +19,16 @@ const enElipse = (x, y, [cx, cy, rx, ry]) => ((x - cx) / rx) ** 2 + ((y - cy) / 
 
 // ---------- trazado (en losetas) ----------
 const RIO = [[57, -3], [57, 12], [55, 21], [56, 30], [60, 40], [59.6, 50], [53, 62], [55, 83]]
-const LAGO = [84, 64, 7.5, 4.6], CHARCA = [17, 71, 4, 2.4]
+const LAGO = [84, 64, 7.5, 4.6]
+// manantial de las hadas (suroeste): estanque con una isla, un risco detrás con su cascada y un anillo de hongos gigantes
+const FUENTE = [23, 68.6, 7, 4.4], ISLA = [23, 69.2, 2.7, 1.7]
+const RISCO = [23, 60.2, 9.5, 3.6] // repisa elevada detrás del estanque
+const ARROYO = [[23.4, 59], [22.5, 61.4], [23, 65.2]], MANANTIAL = [23.4, 59.2, 1.5, 0.9] // nace en una pocita sobre el risco y cae al estanque
+const SANTUARIO = [23, 68.6, 12.5, 8] // sin enemigos; cerca del agua las hadas curan
+const enRisco = (x, y) => ((x - RISCO[0]) / RISCO[2]) ** 2 + ((y - RISCO[1]) / RISCO[3]) ** 2 < 1
+const enSantuario = (x, y, k = 1) => ((x - SANTUARIO[0]) / (SANTUARIO[2] * k)) ** 2 + ((y - SANTUARIO[1]) / (SANTUARIO[3] * k)) ** 2 < 1
+const anilloFuente = (x, y) => Math.hypot((x - FUENTE[0]) / FUENTE[2], (y - FUENTE[1]) / FUENTE[3]) // 1 = orilla del estanque
+const enFuente = (x, y) => { const dx = (x - FUENTE[0]) / FUENTE[2], dy = (y - FUENTE[1]) / FUENTE[3], a = Math.atan2(dy, dx); return Math.hypot(dx, dy) < 1 + 0.13 * Math.sin(a * 3 + 0.8) + 0.07 * Math.sin(a * 5 + 2) + (ruido(x * 0.6, y * 0.6) - 0.5) * 0.18 } // orilla con entrantes y salientes
 // meseta: todo lo que está al norte de la línea del barranco; dos pasos para subir
 const bordeMeseta = (x) => Math.round(19 + 2.4 * Math.sin(x * 0.11) + 1.4 * Math.sin(x * 0.037 + 1))
 const PASOS = [[16, 21], [87, 92]]
@@ -30,20 +39,33 @@ const CAMINOS = [ // [puntos, semiancho]
   [[[112, 40], [98, 40], [86, 42], [72, 44], [62, 44.2]], 1.2],
   [[[57, 44.2], [46, 46], [34, 48], [26, 49]], 1.2],
   [[[30, 48], [24, 40], [19.5, 31], [18.5, 24], [18.5, 18]], 1.05],
-  [[[29, 50], [30, 58], [26, 65], [21, 69]], 1.0],
+  [[[29, 50], [34, 56], [35.5, 62], [33.5, 67], [31, 69.4]], 1.0], // baja al manantial y llega por el este
   [[[86, 42], [88.5, 32], [89.5, 24], [89.5, 19]], 1.05],
+  [[[89.5, 19.5], [90.5, 15], [93.5, 12.4], [97, 12]], 0.9], // sube a la cripta
   [[[72, 44], [76, 53], [80, 58.5]], 1.0],
 ]
 const RUINAS = [28, 48, 5.4] // claro con columnas rotas
 const ALTAR = [22, 8] // altar musical sobre la meseta
-const ARBOLEDA = [24, 69, 14, 9] // claro de hongos gigantes
+const ARBOLEDA = [23, 67, 18, 12.5] // bosque de hongos gigantes alrededor del manantial
+const CRIPTA = [97, 9] // escalera antigua que baja bajo tierra (sobre la meseta, al noreste)
 const ENTRADA = [AN - 2.2, 40.2] // llegando desde el pueblo
 
 const distCamino = (x, y) => { let m = 1e9; for (const [p, a] of CAMINOS) m = Math.min(m, distPoli(x, y, p) - a - (ruido(x * 0.5, y * 0.5) - 0.5) * 0.3); return m }
-const esAgua = (x, y) => distPoli(x, y, RIO) < 1.35 + (ruido(x * 0.3, y * 0.3) - 0.5) * 0.35 || enElipse(x, y, LAGO) || enElipse(x, y, CHARCA)
-const meseta = (x, y) => y < bordeMeseta(x) && !enPaso(x) && !esAgua(x + 0.5, y + 0.5)
+const esAgua = (x, y) => distPoli(x, y, RIO) < 1.35 + (ruido(x * 0.3, y * 0.3) - 0.5) * 0.35 || enElipse(x, y, LAGO) ||
+  (enFuente(x, y) && !enElipse(x, y, ISLA)) || enElipse(x, y, MANANTIAL) || (y > ARROYO[0][1] && y < ARROYO[1][1] && distPoli(x, y, ARROYO) < 1.05 + (ruido(x * 0.4, y * 0.4) - 0.5) * 0.25)
+const meseta = (x, y) => ((y < bordeMeseta(x) && !enPaso(x)) || enRisco(x + 0.5, y + 0.5)) && !esAgua(x + 0.5, y + 0.5)
 const claroRuinas = (x, y) => Math.hypot(x - RUINAS[0], (y - RUINAS[1]) * 1.2) < RUINAS[2]
 const claroAltar = (x, y) => Math.hypot(x - ALTAR[0], (y - ALTAR[1]) * 1.2) < 5
+const claroCripta = (x, y) => Math.hypot(x - CRIPTA[0], (y - CRIPTA[1]) * 1.2) < 4.2
+// losas de piedra antigua (con huecos, como ruinas): bajo el altar, en las ruinas, y frente a la cripta
+const losa = (x, y) => {
+  const n = ruido(x * 0.45 + 11, y * 0.45 + 3)
+  if (Math.hypot(x - ALTAR[0], (y - ALTAR[1] - 0.6) * 1.25) < 3.4) return n > 0.18
+  if (Math.hypot(x - RUINAS[0], (y - RUINAS[1]) * 1.2) < RUINAS[2] - 0.4) return n > 0.36 && distCamino(x, y) > 0.4
+  if (Math.hypot(x - CRIPTA[0], (y - CRIPTA[1] - 1.5) * 1.3) < 2.6) return n > 0.2
+  if (distPoli(x, y, CAMINOS[5][0]) < 1.1) return n > 0.12 // calzada vieja que sube a la cripta
+  return false
+}
 
 // ---------- enemigos ----------
 const EN = 'Enemy/'
@@ -67,6 +89,8 @@ export async function armaBosque(cargar) {
     columna: OB + 'Exterior/' + DF + 'Stone Column.png', pilar: OB + 'Exterior/' + DF + 'Stone Pillar.png', rota: OB + 'Exterior/' + DF + 'Broken Stone Column.png', pilarRoto: OB + 'Exterior/' + DF + 'Broken Stone Pillar.png',
     altar: OB + 'Exterior/' + DF + 'Altar.png', puente: OB + 'Exterior/' + DF + 'Bridge.png', decor: OB + 'Exterior/' + DF + 'Decor.png', portal: OB + 'Exterior/' + DF + 'Root portal.png',
     piedras: OB + 'Props/deep forest stones.png', piedras2: OB + 'Props/deep forest stones 2.png', bala: EN + 'Spike/projectile/Green.png',
+    flota: OB + 'Props/Spring/props water.png', raiz: OB + 'Tree/' + DF + 'Root.png', raizA1: OB + 'Tree/' + DF + 'Root Water 1.png', raizA2: OB + 'Tree/' + DF + 'Root Water 2.png', raizA3: OB + 'Tree/' + DF + 'Root Water 3.png',
+    banco: OB + 'Exterior/Beach/Wooden Bench.png', cripta: OB + 'Exterior/' + DF + 'Hidden Entrance.png', losas: 'Tileset/Path tiles.png', mariposa: 'Animals/Forest/Bugs/Butterfly/Butterflies.png',
   }).forEach(([k, u]) => pide(k, u))
   const COLORES = { slime: ['Green', 'Blue', 'Pink'], slimeG: ['Green', 'Blue', 'Pink'], hongo: ['Red', 'Blue', 'Purple'], pincho: [''] }
   for (const [t, cs] of Object.entries(COLORES)) for (const c of cs) for (const [a, u] of Object.entries(TIPOS[t].hojas(c))) pide(`${t}|${c}|${a}`, EN + u)
@@ -92,11 +116,15 @@ export async function armaBosque(cargar) {
   for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) if (junto(x, y)) g.drawImage(I.agua, 0, 0, T, T, x * T, y * T, T, T)
   pintaBlob(g, orilla, AN, AL, seco, (x, y) => hash(x * 3, y * 5), junto)
   pintaBlob(g, repisa, AN, AL, meseta, (x, y) => hash(x * 9, y * 4))
+  // losas de piedra (el contorno #38242e de la hoja marca lo que queda fuera de la forma)
+  const ladrillo = (r, gg, b, al) => al > 128 && !(r === 0x38 && gg === 0x24 && b === 0x2e)
+  const enLosa = (x, y) => losa(x + 0.5, y + 0.5) && !agua(x, y) && !borde(x, y) && !borde(x, y - 1)
+  if (I.losas) pintaBlob(g, aprendeBlob(I.losas, [[0, 0, 24, 4]], ladrillo, { lleno: ladrillo }), AN, AL, enLosa, (x, y) => hash(x * 13, y * 7))
   // detalles planos: matitas y florcitas (no sobre el agua ni el camino)
   const r = semilla(77)
   for (let k = 0; k < 900; k++) {
     const x = Math.floor(r() * AN), y = Math.floor(r() * AL), i = [1, 3, 4, 5, 7, 8][Math.floor(r() * 6)]
-    if (agua(x, y) || agua(x + 1, y + 1) || camino(x, y) || camino(x + 1, y + 1) || borde(x, y) || borde(x + 1, y + 1)) continue
+    if (agua(x, y) || agua(x + 1, y + 1) || camino(x, y) || camino(x + 1, y + 1) || borde(x, y) || borde(x + 1, y + 1) || enLosa(x, y) || enLosa(x + 1, y + 1)) continue
     g.drawImage(I.props, i * T, 4 * T, T, T, x * T + 8, y * T + 8, T, T) // matitas del bosque (fila 4 de la hoja)
   }
   function borde(x, y) { return meseta(x, y) && !meseta(x, y + 1) }
@@ -108,7 +136,7 @@ export async function armaBosque(cargar) {
   const spr = (img, sx, sy, w, h, x, y, op = {}) => { const o = { img, sx, sy, w, h, x: Math.round(x), y: Math.round(y), ax: op.ax ?? Math.round(w / 2), ay: op.ay ?? h - 1, ...op }; objetos.push(o); return o }
   const choque = (x1, y1, x2, y2) => solidos.push([x1, y1, x2, y2])
   // el camino, el agua y los bordes de la meseta quedan libres
-  const sueloOk = (tx, ty, margen = 1.2) => tx > 1 && ty > 1 && tx < AN - 1 && ty < AL - 1 && distCamino(tx, ty) > margen && !esAgua(tx, ty) && !esAgua(tx + 0.6, ty) && !esAgua(tx - 0.6, ty) && !borde(Math.floor(tx), Math.floor(ty)) && !borde(Math.floor(tx), Math.floor(ty) + 1)
+  const sueloOk = (tx, ty, margen = 1.2) => tx > 1 && ty > 1 && tx < AN - 1 && ty < AL - 1 && distCamino(tx, ty) > margen && !esAgua(tx, ty) && !esAgua(tx + 0.6, ty) && !esAgua(tx - 0.6, ty) && !borde(Math.floor(tx), Math.floor(ty)) && !borde(Math.floor(tx), Math.floor(ty) + 1) && !enLosa(Math.floor(tx), Math.floor(ty))
 
   // puentes sobre el río (el del camino principal y el de la meseta)
   const puentes = []
@@ -127,6 +155,10 @@ export async function armaBosque(cargar) {
       let cx = 0, n = 0; for (let xx = x - 3; xx < x + 4; xx += 0.25) if (esAgua(xx, b)) { cx += xx; n++ }
       cascadas.push({ tx: x, x: Math.round((cx / n) * T - 32), y: (b - 2) * T })
     }
+  }
+  { // la del risco del manantial: el arroyo cae al estanque
+    let b = Math.floor(RISCO[1]); while (enRisco(FUENTE[0] - 1.5, b + 0.5)) b++
+    cascadas.push({ tx: FUENTE[0], x: Math.round(FUENTE[0] * T - 32), y: (b - 2) * T, fuente: true })
   }
   for (const c of cascadas) objetos.push({ tipo: 'cascada', x: c.x + 32, y: c.y + 63, c })
 
@@ -164,26 +196,84 @@ export async function armaBosque(cargar) {
     else { spr(I.viejo, 53, 74 + (tx % 2) * 32, 56, 22, x, y); choque(x - 22, y - 10, x + 22, y); ocupa(x, y, 28) }
   }
   // claro de hongos gigantes (arboleda) y hongos sueltos por todo el bosque
-  const hongo = (x, y, tam, color) => {
+  const hongo = (x, y, tam, color, brilla = false) => {
     const fila = color * 48
     if (tam === 2) { spr(I.hongo, 65, fila + 2, 31, 46, x, y, { luz: color }); choque(x - 6, y - 5, x + 6, y); ocupa(x, y, 15) }
     else if (tam === 1) { spr(I.hongo, 40, fila + 20, 15, 24, x, y); choque(x - 4, y - 4, x + 4, y); ocupa(x, y, 9) }
-    else { spr(I.hongo, 12, fila + 37, 9, 9, x, y, { plano: false }); ocupa(x, y, 5) }
+    else { spr(I.hongo, 12, fila + 37, 9, 9, x, y, brilla ? { luz: color, luzR: 12, luzY: 5 } : {}); ocupa(x, y, 5) }
   }
+  // ---------- manantial de las hadas ----------
+  const [fx, fy] = FUENTE
+  // isla con un cristal que brilla (las hadas giran a su alrededor)
+  const cristal = { x: fx * T, y: (ISLA[1] + 0.1) * T }
+  spr(I.decor, 16 * 4, 0, 16, 32, cristal.x, cristal.y, { ay: 28, luz: 2 }); ocupa(cristal.x, cristal.y, 14)
+  // columnas antiguas a los lados de la cascada, con la base en la orilla
+  for (const lado of [-1, 1]) { const x = (fx + lado * 2.6) * T, y = 65.6 * T; spr(I.columna, 8, 13, 17, 49, x, y); choque(x - 7, y - 7, x + 7, y); ocupa(x, y, 14) }
+  // banco de madera en la orilla oeste, de lado, mirando al agua (para sentarse a escuchar la música)
+  let banco = null
+  { let bx = fx - ISLA[2] - 1; while (bx > fx - FUENTE[2] - 4 && esAgua(bx, fy)) bx -= 0.25 // primera tierra al oeste del estanque
+    const x = Math.round((bx - 1.1) * T), y = Math.round(fy * T)
+    spr(I.banco, 0, 0, 32, 32, x, y, { ay: 27 }); choque(x - 6, y - 9, x - 1, y); ocupa(x, y, 18)
+    banco = { x: x + 2, y: y + 1, dir: 'der' } }
+  // enredaderas con flores que crecen dentro del agua (animadas) y en tierra junto a la orilla
+  const raices = [[fx - 5.6, fy - 1.2, 3, 0], [fx + 5.4, fy - 1.6, 3, 2], [fx - 4.2, fy + 2.6, 2, 4], [fx + 4.6, fy + 2.2, 1, 1], [fx - 6.4, fy + 1, 1, 3], [fx + 6.3, fy + 0.6, 2, 0]]
+  for (const [tx, ty, t, c] of raices) { if (!esAgua(tx, ty)) continue; spr(I['raizA' + t], 0, c * 48, 32, 48, tx * T, ty * T, { ay: 45, anim: [4, 32, 3 + c % 2] }) }
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + 0.2, k = 1.25 + r() * 0.25, tx = fx + Math.cos(a) * FUENTE[2] * k, ty = fy + Math.sin(a) * FUENTE[3] * k, x = tx * T, y = ty * T
+    if (!sueloOk(tx, ty, 1) || enRisco(tx, ty) || !libreDe(x, y, 10)) continue
+    const tam = r() < 0.35 ? 2 : r() < 0.6 ? 1 : 0, c = Math.floor(r() * 5)
+    spr(I.raiz, tam * 32, c * 48, 32, 48, x, y, { ay: 45 }); if (tam === 2) choque(x - 4, y - 4, x + 4, y); ocupa(x, y, tam === 2 ? 10 : 7)
+  }
+  // anillo de hongos gigantes alrededor del estanque (de todos los colores); se abre donde llega el camino y en el risco
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2, tx = fx + Math.cos(a) * 10.4 + (r() - 0.5) * 0.8, ty = fy + 0.6 + Math.sin(a) * 6.8 + (r() - 0.5) * 0.6, x = tx * T, y = ty * T
+    if (!sueloOk(tx, ty, 1.6) || enRisco(tx, ty + 1) || !libreDe(x, y, 14)) continue
+    hongo(x, y, 2, i % 6)
+  }
+  // más allá del anillo, un bosque de hongos gigantes; entre el anillo y el agua, solo hongos chicos que brillan
   const [hx, hy, hw, hh] = ARBOLEDA
-  for (let k = 0; k < 420; k++) {
+  for (let k = 0; k < 520; k++) {
     const tx = hx + (r() - 0.5) * 2 * hw, ty = hy + (r() - 0.5) * 2 * hh
     if (((tx - hx) / hw) ** 2 + ((ty - hy) / hh) ** 2 > 1 || !sueloOk(tx, ty, 1)) continue
-    const tam = r() < 0.4 ? 2 : r() < 0.6 ? 1 : 0, x = tx * T, y = ty * T
-    if (!libreDe(x, y, tam === 2 ? 15 : 8)) continue
-    hongo(x, y, tam, Math.floor(r() * 6))
+    const dentro = enSantuario(tx, ty, 0.82), tam = dentro ? 0 : r() < 0.45 ? 2 : r() < 0.6 ? 1 : 0, x = tx * T, y = ty * T
+    if ((dentro && r() < 0.6) || !libreDe(x, y, tam === 2 ? 15 : 8)) continue
+    hongo(x, y, tam, Math.floor(r() * 6), dentro)
+  }
+  // sobre el risco: hongos y raíces enmarcando la cascada
+  for (const [dx, dy, tam] of [[-5.5, -1, 2], [5.6, -0.8, 2], [-3.4, -2.6, 1], [3.6, -2.4, 1], [-7.4, 0.4, 1], [7.2, 0.6, 1], [-2.2, -0.2, 0], [2.4, 0, 0]]) {
+    const tx = fx + dx, ty = RISCO[1] + dy
+    if (!enRisco(tx, ty) || esAgua(tx, ty) || esAgua(tx - 1, ty) || esAgua(tx + 1, ty) || esAgua(tx, ty + 0.8) || !libreDe(tx * T, ty * T, 8)) continue
+    hongo(tx * T, ty * T, tam, (Math.abs(dx * 3) | 0) % 6, tam === 0)
+  }
+  // nenúfares, flores de loto, juncos y piedritas en el agua quieta (estanques y lago): flotan con un vaivén
+  const flotantes = []
+  const quieta = (tx, ty) => (enFuente(tx, ty) && !enElipse(tx, ty, ISLA)) || enElipse(tx, ty, LAGO)
+  for (let k = 0; k < 900; k++) {
+    const [ex, ey, erx, ery] = k % 2 ? FUENTE : LAGO, tx = Math.floor(ex + (r() - 0.5) * 2.2 * erx) + 0.5, ty = Math.floor(ey + (r() - 0.5) * 2.2 * ery) + 0.5
+    if (!quieta(tx, ty) || !esAgua(tx, ty) || flotantes.some((f) => Math.abs(f.tx - tx) < 1.5 && Math.abs(f.ty - ty) < 1.5)) continue
+    const orilla = !esAgua(tx + 1, ty) || !esAgua(tx - 1, ty) || !esAgua(tx, ty + 1) || !esAgua(tx, ty - 1)
+    if (Math.abs(tx - fx) < 2.2 && ty < fy && enFuente(tx, ty)) continue // la caída de la cascada queda libre
+    let pieza
+    if (orilla) pieza = r() < 0.5 ? [9, 0, 16] : r() < 0.5 ? [6, 4, 16] : [7, 4, 16] // juncos (totoras) y hierbas de orilla
+    else { const q = r(); pieza = q < 0.3 ? [3 + Math.floor(r() * 3), 0, 16] : q < 0.55 ? [[0, 1, 2, 6][Math.floor(r() * 4)], 0, 16] : q < 0.75 ? [Math.floor(r() * 3), 4, 16] : q < 0.92 ? [3 + Math.floor(r() * 3), 4, 16] : [7, 0, 32] }
+    if (r() < 0.35 && !orilla) continue
+    flotantes.push({ tx, ty, sx: pieza[0] * 16, fila: pieza[1], w: pieza[2], x: Math.round(tx * T - pieza[2] / 2), y: Math.round(ty * T - 8), f: Math.floor(r() * 4) })
+  }
+  // ---------- cripta: escalera de piedra que baja bajo tierra, entre columnas ----------
+  const [kx, ky] = CRIPTA, cripta = { x: kx * T, y: ky * T }
+  objetos.push({ tipo: 'suelo', img: I.cripta, sx: 22, sy: 49, w: 33, h: 31, x: cripta.x - 16, y: cripta.y - 16 })
+  choque(cripta.x - 17, cripta.y - 16, cripta.x + 17, cripta.y + 12); ocupa(cripta.x, cripta.y, 26)
+  for (const [dx, dy, rota] of [[-30, 2, 0], [30, 2, 0], [-26, 34, 1], [26, 34, 1]]) {
+    const x = cripta.x + dx, y = cripta.y + dy
+    if (rota) spr(I.cripta, dx < 0 ? 5 : 56, 65, 17, 29, x, y); else spr(I.cripta, dx < 0 ? 4 : 56, 13, 17, 48, x, y)
+    choque(x - 7, y - 6, x + 7, y); ocupa(x, y, 13)
   }
   // árboles: borde muy denso y relleno; cerca de los claros, más ralo
-  const fuera = (tx, ty) => claroRuinas(tx, ty) || claroAltar(tx, ty) || Math.hypot(tx - ENTRADA[0], ty - ENTRADA[1]) < 4 || Math.hypot(tx - portal.x / T, (ty - portal.y / T) * 1.5) < 6
+  const fuera = (tx, ty) => claroRuinas(tx, ty) || claroAltar(tx, ty) || claroCripta(tx, ty) || enSantuario(tx, ty, 0.9) || Math.hypot(tx - ENTRADA[0], ty - ENTRADA[1]) < 4 || Math.hypot(tx - portal.x / T, (ty - portal.y / T) * 1.5) < 6
   let narb = 0
   for (let k = 0; k < 16000 && narb < 900; k++) {
     const tx = 0.5 + r() * (AN - 1), ty = 1 + r() * (AL - 1.2), bordeM = Math.min(tx, AN - tx, ty, AL - ty)
-    const prob = bordeM < 3 ? 0.97 : bordeM < 6 ? 0.55 : ((tx - hx) / hw) ** 2 + ((ty - hy) / hh) ** 2 < 1 ? 0.05 : 0.3
+    const prob = bordeM < 3 ? 0.97 : bordeM < 6 ? 0.55 : ((tx - hx) / hw) ** 2 + ((ty - hy) / hh) ** 2 < 1 ? 0.04 : ruido(tx * 0.09 + 40, ty * 0.09) > 0.5 ? 0.5 : 0.07 // arboledas tupidas y claros abiertos
     if (r() > prob || fuera(tx, ty) || !sueloOk(tx, ty, 1.3)) continue
     const x = tx * T, y = ty * T
     if (!libreDe(x, y, 12)) continue
@@ -205,7 +295,7 @@ export async function armaBosque(cargar) {
     const tx = r() * AN, ty = 1 + r() * (AL - 1), x = tx * T, y = ty * T
     if (fuera(tx, ty) || !sueloOk(tx, ty, 1.1)) continue
     const q = r()
-    if (q < 0.5) { if (!libreDe(x, y, 11)) continue; const c = r() < 0.5 ? 0 : 1, f = Math.floor(r() * 9); spr(I.arbusto, 9 + c * 48, f * 32, 32, 32, x, y, { ay: 29 }); choque(x - 9, y - 7, x + 9, y); ocupa(x, y, 11) }
+    if (q < 0.5) { if (!libreDe(x, y, 11) || (ruido(tx * 0.09 + 40, ty * 0.09) < 0.5 && r() < 0.7)) continue; const c = r() < 0.5 ? 0 : 1, f = Math.floor(r() * 9); spr(I.arbusto, 9 + c * 48, f * 32, 32, 32, x, y, { ay: 29 }); choque(x - 9, y - 7, x + 9, y); ocupa(x, y, 11) } // en los claros, pocos arbustos
     else if (q < 0.62) { if (!libreDe(x, y, 8)) continue; hongo(x, y, r() < 0.3 ? 1 : 0, Math.floor(r() * 6)) }
     else if (q < 0.68) { if (!libreDe(x, y, 9)) continue; const f = Math.floor(r() * 2); spr(I.piedras2, 5, 3 + f * 15, 22, 13, x, y); /* solo la columna izquierda: la derecha de la hoja son siluetas blancas, no piedras */ choque(x - 8, y - 5, x + 8, y); ocupa(x, y, 9) }
   }
@@ -227,15 +317,15 @@ export async function armaBosque(cargar) {
   grupo('slime', ['Green'], 4, 92, 46, 6) // cerca de la entrada: fáciles
   grupo('slime', ['Green', 'Blue'], 3, 72, 50, 5)
   grupo('slime', ['Blue'], 3, 44, 52, 5)
-  grupo('hongo', ['Red', 'Purple'], 4, 26, 68, 8) // arboleda de hongos
-  grupo('slime', ['Pink'], 3, 30, 72, 6)
-  grupo('slimeG', ['Pink'], 1, 22, 72, 3)
+  grupo('hongo', ['Red', 'Purple'], 4, 40, 64, 6) // hongos que rondan el bosque de hongos (no entran al manantial)
+  grupo('slime', ['Pink'], 3, 40, 75, 5)
+  grupo('slimeG', ['Pink'], 1, 8, 66, 3)
   grupo('pincho', [''], 3, 30, 47, 3.6) // ruinas
   grupo('hongo', ['Blue'], 2, 36, 40, 4)
   grupo('slime', ['Blue', 'Green'], 4, 40, 10, 8) // meseta
   grupo('slimeG', ['Blue', 'Green'], 2, 75, 12, 6)
   grupo('pincho', [''], 3, 22, 9, 6.5)
-  grupo('hongo', ['Red', 'Blue'], 3, 96, 10, 6)
+  grupo('hongo', ['Red', 'Blue'], 3, 88, 9, 5) // cerca de la cripta
   grupo('slime', ['Green', 'Pink'], 3, 84, 60, 8) // lago
   grupo('pincho', [''], 2, 76, 60, 4)
   grupo('slimeG', ['Green'], 1, 12, 46, 3)
@@ -248,7 +338,23 @@ export async function armaBosque(cargar) {
   const destellos = []
   for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) if (agua(x, y) && agua(x + 1, y) && agua(x, y + 1) && hash(x, y * 9) < 0.28) destellos.push({ x: x * T + 3 + hash(x, y) * 10, y: y * T + 4 + hash(y, x) * 8, f: hash(x * 2, y) * 6.28, w: 2 + Math.floor(hash(x, y * 3) * 3) })
 
+  // mariposas de día: muchas junto al manantial y en los claros, algunas sueltas por el bosque
+  const mariposas = []
+  for (let i = 0; i < 70; i++) {
+    let tx, ty
+    if (i < 22) { const a = rs() * 6.28, k = 1.1 + rs() * 0.8; tx = fx + Math.cos(a) * FUENTE[2] * k; ty = fy + Math.sin(a) * FUENTE[3] * k }
+    else if (i < 30) { tx = RUINAS[0] + (rs() - 0.5) * 9; ty = RUINAS[1] + (rs() - 0.5) * 7 }
+    else if (i < 36) { tx = ALTAR[0] + (rs() - 0.5) * 9; ty = ALTAR[1] + (rs() - 0.5) * 7 }
+    else { tx = 4 + rs() * (AN - 8); ty = 4 + rs() * (AL - 8) }
+    mariposas.push({ x: tx * T, y: ty * T, x0: tx * T, y0: ty * T, f: rs() * 6.28, fila: Math.floor(rs() * 10), v: 0.6 + rs() * 0.6, alto: 6 + rs() * 8 })
+  }
+  // hadas: lucecitas con alas que giran sobre el estanque (de día se ven tenues; de noche brillan)
+  const COLOR_HADA = ['255,170,230', '150,230,255', '255,240,150', '190,255,190', '210,170,255']
+  const hadas = Array.from({ length: 9 }, (_, i) => ({ a: (i / 9) * 6.28, v: 0.25 + rs() * 0.3, rx: 1.5 + rs() * 5, ry: 1 + rs() * 2.6, alto: 14 + rs() * 22, f: rs() * 6.28, c: COLOR_HADA[i % COLOR_HADA.length], x: 0, y: 0, estela: [] }))
+  const chispas = [] // suben del agua del manantial
   const B = { AN, AL, MW, MH, I, fondo, objetos, solidos, enemigos, balas: [], corazones: [], luciernagas, motas, destellos, cascadas, puentes, caras, portal, altar: { x: ax * T, y: ay * T },
+    flotantes, mariposas, hadas, chispas, cripta, cristal, banco, fuente: { x: fx * T, y: fy * T, rx: FUENTE[2] * T, ry: FUENTE[3] * T }, curaT: 0,
+    santuario: (px, py, k = 1) => enSantuario(px / T, py / T, k), orillaFuente: (px, py) => anilloFuente(px / T, py / T),
     entrada: { x: ENTRADA[0] * T, y: ENTRADA[1] * T } }
   B.enPuente = (px, py) => puentes.some((p) => px > p.x0 && px < p.x1 && py > p.pisoY0 && py < p.pisoY1)
   B.aguaEn = (px, py) => { if (B.enPuente(px, py)) return false; return esAgua(Math.floor(px / T) + 0.5, Math.floor(py / T) + 0.5) }
@@ -270,6 +376,7 @@ export function mueveBosque(B, dt, yo, invulnerable) {
   let dano = 0, empuje = null
   const golpea = (n, desde) => { if (invulnerable || dano) return; dano = n; empuje = desde }
   const oye = (tipo, d, alcance = 150) => { if (d < alcance) efecto(tipo, 1 - d / alcance) } // sonido de un enemigo: más fuerte cuanto más cerca
+  const refugio = B.santuario(yo.x, yo.y)
   for (const e of B.enemigos) {
     e.t += dt; e.cd = Math.max(0, e.cd - dt); e.golpeT = Math.max(0, e.golpeT - dt)
     if (e.est === 'muerto') { e.reaparece -= dt; if (e.reaparece <= 0 && Math.hypot(yo.x - e.x0, yo.y - e.y0) > 200) Object.assign(e, { est: e.tipo === 'pincho' ? 'oculto' : 'quieto', vida: e.E.vida, x: e.x0, y: e.y0, t: 0, alfa: 0 }); continue }
@@ -291,7 +398,7 @@ export function mueveBosque(B, dt, yo, invulnerable) {
       continue
     }
     if (e.est === 'ataca') { mira(); if (!e.pego && e.t > dur('ataca') * 0.5) { e.pego = true; if (d < 24) golpea(e.E.dano, e) } if (e.t >= dur('ataca')) { e.est = 'anda'; e.t = 0; e.cd = 1.2 } continue }
-    const caza = d < 92 && !yo.desmayado
+    const caza = d < 92 && !yo.desmayado && !refugio // en el manantial no te persiguen
     if (caza && !e.caza) oye(e.tipo === 'hongo' ? 'alertaH' : 'alertaS', d) // te acaba de ver
     e.caza = caza
     if (caza) {
@@ -313,9 +420,9 @@ export function mueveBosque(B, dt, yo, invulnerable) {
       }
       if (e.vx || e.vy) e.dir = Math.abs(e.vx) > Math.abs(e.vy) ? (e.vx < 0 ? 'izq' : 'der') : e.vy > 0 ? 'abajo' : 'arriba'
     }
-    const nx = e.x + e.vx * dt, ny = e.y + e.vy * dt
-    if (!B.choca(nx, e.y)) e.x = nx; else e.vx = -e.vx
-    if (!B.choca(e.x, ny)) e.y = ny; else e.vy = -e.vy
+    const nx = e.x + e.vx * dt, ny = e.y + e.vy * dt, veda = (px, py) => B.choca(px, py) || (B.santuario(px, py) && !B.santuario(e.x, e.y)) // los enemigos no pisan el manantial
+    if (!veda(nx, e.y)) e.x = nx; else e.vx = -e.vx
+    if (!veda(e.x, ny)) e.y = ny; else e.vy = -e.vy
     e.est = e.vx || e.vy ? 'anda' : 'quieto'
   }
   // separa a los enemigos que se encimen
@@ -333,7 +440,33 @@ export function mueveBosque(B, dt, yo, invulnerable) {
   let cura = 0
   for (let i = B.corazones.length - 1; i >= 0; i--) { const c = B.corazones[i]; c.t += dt; if (Math.hypot(yo.x - c.x, yo.y - c.y) < 13) { cura += 2; B.corazones.splice(i, 1) } else if (c.t > 25) B.corazones.splice(i, 1) }
   for (const l of B.luciernagas) { l.f += dt; l.x += Math.sin(l.f * 0.7) * l.v * dt; l.y += Math.cos(l.f * 0.5) * l.v * dt }
-  return { dano, empuje, cura }
+  // manantial: junto al agua las hadas curan medio corazón cada poco (y salen chispas alrededor del personaje)
+  let manantial = 0
+  const junto = refugio && !yo.desmayado && B.orillaFuente(yo.x, yo.y) < 1.6
+  B.curaT = junto ? B.curaT + dt : 0
+  if (junto && B.curaT > 1.4) { B.curaT = 0; manantial = 1; for (let i = 0; i < 8; i++) B.chispas.push({ x: yo.x + (Math.random() - 0.5) * 16, y: yo.y - Math.random() * 20, vy: -12 - Math.random() * 14, t: 0, vida: 0.8 + Math.random() * 0.6, c: Math.floor(Math.random() * 5) }) }
+  // chispas que suben del estanque
+  const F = B.fuente
+  if (Math.random() < dt * 9) { const a = Math.random() * 6.28, k = Math.sqrt(Math.random()) * 0.9; B.chispas.push({ x: F.x + Math.cos(a) * F.rx * k, y: F.y + Math.sin(a) * F.ry * k, vy: -6 - Math.random() * 8, t: 0, vida: 1.6 + Math.random() * 1.6, c: Math.floor(Math.random() * 5) }) }
+  for (let i = B.chispas.length - 1; i >= 0; i--) { const c = B.chispas[i]; c.t += dt; c.y += c.vy * dt; c.x += Math.sin(c.t * 3 + i) * 4 * dt; if (c.t > c.vida) B.chispas.splice(i, 1) }
+  // hadas: giran sobre el agua y alrededor del cristal de la isla; dejan una estela de brillitos
+  for (const h of B.hadas) {
+    h.a += h.v * dt; h.f += dt
+    h.x = F.x + Math.cos(h.a) * h.rx * T + Math.sin(h.a * 2.3 + h.f * 0.2) * 10
+    h.y = F.y + Math.sin(h.a) * h.ry * T + Math.cos(h.a * 1.7) * 6
+    h.estela.unshift([h.x, h.y - h.alto - Math.sin(h.f * 2) * 4]); if (h.estela.length > 10) h.estela.pop()
+  }
+  // un tintineo de vez en cuando si estás cerca del manantial
+  const dF = Math.hypot(yo.x - F.x, (yo.y - F.y) * 1.4)
+  if (dF < 220 && Math.random() < dt * 0.5) efecto('hada', 0.6 * (1 - dF / 220))
+  // mariposas: revolotean alrededor de su lugar
+  for (const m of B.mariposas) {
+    m.f += dt * m.v
+    m.x = m.x0 + Math.sin(m.f * 0.9) * 28 + Math.sin(m.f * 2.3) * 8
+    m.y = m.y0 + Math.cos(m.f * 0.7) * 18 + Math.sin(m.f * 3.1) * 5
+    if (Math.hypot(yo.x - m.x, yo.y - m.y) < 22) { m.x0 += (m.x - yo.x) * dt * 3; m.y0 += (m.y - yo.y) * dt * 3 } // se apartan si pasas cerca
+  }
+  return { dano, empuje, cura, manantial }
 }
 
 // golpe del personaje con la herramienta: daña a los enemigos que tenga delante; devuelve cuántos alcanzó
@@ -384,9 +517,13 @@ export function dibujaBosque(ctx, B, { cx, cy, W, H, t, calmo, extra, ambiente }
   ctx.save(); ctx.translate(-cx, -cy)
   for (const d of B.destellos) { if (d.x < cx || d.x > cx + W || d.y < cy || d.y > cy + H) continue; const s = Math.sin(t * 2 + d.f); if (s > 0.6) { ctx.fillStyle = s > 0.88 ? '#ffffff' : '#bfe6ff'; ctx.fillRect(Math.round(d.x), Math.round(d.y), d.w, 1) } }
   const vis = (x, y, m = 80) => x > cx - m && x < cx + W + m && y > cy - 20 && y < cy + H + m
+  const noche = Math.min(1, Math.max(0, (ambiente.oscuro - 0.2) / 0.5))
+  // nenúfares, lotos y juncos: se mecen sobre el agua (4 cuadros por pieza, uno debajo del otro)
+  for (const f of B.flotantes) { if (!vis(f.x, f.y, 40)) continue; const fr = calmo ? 0 : Math.floor(t * 1.6 + f.f) % 4; ctx.drawImage(I.flota, f.sx, (f.fila + fr) * 16, f.w, 16, f.x, f.y, f.w, 16) }
   for (const o of B.objetos) if (o.tipo === 'puente' && vis(o.x + 30, o.y + 25)) ctx.drawImage(o.img, 9, 4, 61, 51, o.x, o.y, 61, 51)
+  for (const o of B.objetos) if (o.tipo === 'suelo' && vis(o.x, o.y)) ctx.drawImage(o.img, o.sx, o.sy, o.w, o.h, o.x, o.y, o.w, o.h)
   const lista = []
-  for (const o of B.objetos) if (o.tipo !== 'puente' && vis(o.x, o.y)) lista.push({ y: o.y, o })
+  for (const o of B.objetos) if (o.tipo !== 'puente' && o.tipo !== 'suelo' && vis(o.x, o.y)) lista.push({ y: o.y, o })
   for (const e of B.enemigos) if (vis(e.x, e.y)) lista.push({ y: e.y, e })
   for (const c of B.corazones) if (vis(c.x, c.y)) lista.push({ y: c.y, c })
   for (const x of extra) lista.push(x)
@@ -405,16 +542,46 @@ export function dibujaBosque(ctx, B, { cx, cy, W, H, t, calmo, extra, ambiente }
     if (b.choco) { const k = Math.min(2, Math.floor(b.t * 10)); ctx.drawImage(I.bala, 192 + k * 32 + 8, 28, 24, 12, Math.round(b.x) - 12, Math.round(b.y) - 2, 24, 12) }
     else { ctx.fillStyle = 'rgba(10,20,20,.25)'; ctx.fillRect(Math.round(b.x) - 2, Math.round(b.y) + 8, 5, 2); ctx.drawImage(I.bala, 78, 5, 6, 6, Math.round(b.x) - 3, Math.round(b.y) - 3, 6, 6) }
   }
+  // mariposas (de día; al anochecer se esconden): sombrita en el suelo y la mariposa más arriba
+  const dia = 1 - noche
+  if (dia > 0.05) for (const m of B.mariposas) {
+    if (!vis(m.x, m.y, 20)) continue
+    const fr = calmo ? 0 : Math.floor(t * 9 + m.f * 3) % 7, alto = m.alto + Math.sin(m.f * 4) * 2
+    ctx.globalAlpha = 0.18 * dia; ctx.fillStyle = '#0a1414'; ctx.fillRect(Math.round(m.x) - 2, Math.round(m.y), 4, 1)
+    ctx.globalAlpha = dia; ctx.drawImage(I.mariposa, fr * 16, m.fila * 16, 16, 16, Math.round(m.x) - 8, Math.round(m.y - alto) - 8, 16, 16)
+  }
+  ctx.globalAlpha = 1
   ctx.restore()
   // luz del bosque: más sombrío y verdoso que el pueblo; de noche, oscuro con luciérnagas y hongos que brillan
   const amb = ambiente
   ctx.globalCompositeOperation = 'multiply'
   ctx.fillStyle = `rgb(${Math.round(amb.c[0] * 0.8)},${Math.round(amb.c[1] * 0.9)},${Math.round(amb.c[2] * 0.88)})`; ctx.fillRect(0, 0, W, H)
   ctx.globalCompositeOperation = 'lighter'
-  const noche = Math.min(1, Math.max(0, (amb.oscuro - 0.2) / 0.5))
   const brillo = (x, y, rr, a, c) => { const gr = ctx.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = gr; ctx.fillRect(x - rr, y - rr, rr * 2, rr * 2) }
   const LUZ_HONGO = ['255,90,110', '255,150,210', '90,200,255', '140,255,140', '200,120,255', '255,170,70']
-  for (const o of B.objetos) if (o.luz != null) { const x = o.x - cx, y = o.y - 30 - cy; if (x > -40 && x < W + 40 && y > -40 && y < H + 40) brillo(x, y, 26, 0.08 + 0.3 * noche, LUZ_HONGO[o.luz]) }
+  for (const o of B.objetos) if (o.luz != null) { const x = o.x - cx, y = o.y - (o.luzY ?? 30) - cy; if (x > -40 && x < W + 40 && y > -40 && y < H + 40) brillo(x, y, o.luzR ?? 26, 0.08 + 0.3 * noche, LUZ_HONGO[o.luz]) }
+  // manantial: el agua brilla (late suave), el cristal de la isla ilumina y suben chispas de colores
+  const F = B.fuente, fxp = F.x - cx, fyp = F.y - cy
+  if (fxp > -260 && fxp < W + 260 && fyp > -200 && fyp < H + 200) {
+    const late = Math.sin(t * 1.3) * 0.03
+    ctx.save(); ctx.translate(fxp, fyp); ctx.scale(1, F.ry / F.rx); brillo(0, 0, F.rx * 1.25, 0.1 + 0.16 * noche + late, '120,220,255'); ctx.restore()
+    brillo(B.cristal.x - cx, B.cristal.y - 14 - cy, 34, 0.22 + 0.3 * noche + Math.sin(t * 2.4) * 0.05, '150,240,255')
+    brillo(B.cristal.x - cx, B.cristal.y - 40 - cy, 22, 0.08 + 0.12 * noche, '255,190,240')
+  }
+  const COLOR_CHISPA = ['255,170,230', '150,230,255', '255,240,150', '190,255,190', '210,170,255']
+  for (const c of B.chispas) { const x = Math.round(c.x - cx), y = Math.round(c.y - cy); if (x < 0 || x > W || y < 0 || y > H) continue; const a = Math.sin((c.t / c.vida) * Math.PI) * (0.5 + 0.5 * noche); ctx.fillStyle = `rgba(${COLOR_CHISPA[c.c]},${a})`; ctx.fillRect(x, y, 1, 1); if (Math.sin(t * 9 + c.x) > 0.3) { ctx.fillStyle = `rgba(${COLOR_CHISPA[c.c]},${a * 0.35})`; ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3) } }
+  // hadas: cuerpecito brillante, alitas que aletean y estela
+  for (const h of B.hadas) {
+    const [hx, hy] = h.estela[0] || [h.x, h.y], x = Math.round(hx - cx), y = Math.round(hy - cy)
+    if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue
+    const fuerza = 0.55 + 0.45 * noche
+    h.estela.forEach(([ex, ey], i) => { if (i % 2) return; ctx.fillStyle = `rgba(${h.c},${(0.5 - i * 0.05) * fuerza})`; ctx.fillRect(Math.round(ex - cx), Math.round(ey - cy), 1, 1) })
+    brillo(x, y, 14, 0.35 * fuerza, h.c)
+    const ala = calmo ? 1 : Math.floor(t * 20 + h.f) % 2
+    ctx.fillStyle = `rgba(255,255,255,${0.55 * fuerza})`
+    if (ala) { ctx.fillRect(x - 3, y - 2, 2, 2); ctx.fillRect(x + 2, y - 2, 2, 2) } else { ctx.fillRect(x - 3, y, 2, 1); ctx.fillRect(x + 2, y, 2, 1) }
+    ctx.fillStyle = `rgba(${h.c},${fuerza})`; ctx.fillRect(x - 1, y - 1, 2, 2); ctx.fillStyle = `rgba(255,255,255,${fuerza})`; ctx.fillRect(x, y - 1, 1, 1)
+  }
   { const x = B.altar.x - cx, y = B.altar.y - cy; brillo(x, y, 40, 0.12 + 0.25 * noche + Math.sin(t * 2) * 0.04, '120,255,230') }
   for (const f of B.luciernagas) { const x = f.x - cx, y = f.y - cy; if (x < 0 || x > W || y < 0 || y > H) continue; const b = (Math.sin(f.f * 2.2) + 1) / 2, a = 0.25 + 0.75 * noche; ctx.fillStyle = `rgba(220,255,120,${0.85 * b * a})`; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); ctx.fillStyle = `rgba(220,255,120,${0.2 * b * a})`; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3) }
   // motas de polvo que flotan en la luz del día

@@ -414,7 +414,7 @@ const ANIMS = {
   hacha: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Axe/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   // dormido: el pack solo trae cabeza, ojos cerrados, pelo y manos (la cobija de la cama tapa el resto); sin ropa ni retoque
   duerme: { dir: '19. Sleep', n: 2, vel: 1.1, dormir: true },
-  sienta: { dir: '18. Setting', n: 1, vel: 1 }, // en casa, antes de dormir
+  sienta: { dir: '18. Setting', n: 1, vel: 1, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } }, // en el sofá de casa y en el banco del manantial
   acaricia: { dir: '13.3 Carrying - Pick Up', n: 4, vel: 2.4, cuadros: [0, 0, 1] }, // agachado junto al perro, dándole palmaditas (el «Petting» del pack es a la altura de un caballo)
   flauta: { dir: '22. Flute', n: 6, vel: 6, arma: ['Flute.png', 'Fx.png'], ojos: 'Green' }, // la flauta y sus notitas van en capas aparte; toca con los ojos cerrados (el pack solo trae esos)
 }
@@ -794,14 +794,14 @@ function entraBosque() {
   ;(armandoBosque ||= armaBosque(cargar)).then((b) => cambia(() => {
     bosque = b; juego.entrando = false
     const g = gente[0]; juego.modo = 'bosque'; g.x = b.entrada.x; g.y = b.entrada.y; g.dir = 'izq'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'bosque')
-    if (!bosqueVisto) { bosqueVisto = true; setTimeout(() => avisa('mensaje', { titulo: 'Bosque profundo', texto: 'Aquí hay slimes y hongos. Ataca con la hoz o el hacha (' + (matchMedia('(pointer: coarse)').matches ? 'botón A' : 'tecla E') + ') y cuida tus corazones.' }), 700) }
+    if (!bosqueVisto) { bosqueVisto = true; setTimeout(() => avisa('mensaje', { titulo: 'Bosque profundo', texto: 'Aquí hay slimes y hongos. Ataca con la hoz o el hacha (' + (matchMedia('(pointer: coarse)').matches ? 'botón A' : 'tecla E') + ') y cuida tus corazones. Al suroeste, en el bosque de hongos, hay un manantial donde las hadas curan.' }), 700) }
   })).catch((e) => { juego.entrando = false; console.warn('Bosque sin armar', e) })
 }
 function saleBosque(desmayo = false) {
   cambia(() => {
     const g = gente[0]
-    if (desmayo) { g.x = bosque.entrada.x - 10; g.y = bosque.entrada.y; g.dir = 'izq'; g.desmayado = false; juego.vida = 10; juego.invul = 1.5; avisa('mensaje', { titulo: 'Te desmayaste…', texto: 'Despiertas en la entrada del bosque, con todos tus corazones.' }); return }
-    juego.modo = 'fuera'; g.x = 12 * T; g.y = CAMINO_Y * T + 4; g.dir = 'der'; juego.vida = 10; juego.invul = 0; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
+    if (desmayo) { g.x = bosque.entrada.x - 10; g.y = bosque.entrada.y; g.dir = 'izq'; g.desmayado = false; juego.vida = 10; juego.sentado = null; juego.invul = 1.5; avisa('mensaje', { titulo: 'Te desmayaste…', texto: 'Despiertas en la entrada del bosque, con todos tus corazones.' }); return }
+    juego.modo = 'fuera'; g.x = 12 * T; g.y = CAMINO_Y * T + 4; g.dir = 'der'; juego.vida = 10; juego.sentado = null; juego.invul = 0; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
   })
 }
 const libreBosque = (x, y) => { for (const [dx, dy] of PIES) if (bosque.choca(x + dx, y + dy)) return false; return true }
@@ -965,6 +965,15 @@ function juega(dt) {
   const g = gente[0]
   if (juego.durmiendo) { control.accion = false; return sueña(g, dt) }
   g.t += dt; g.accion = ''; g.charla = false; g.alfa = 1
+  if (juego.sentado) { // sentado en un banco: se queda quieto (escuchando la música) hasta que te muevas o pulses usar
+    const s = juego.sentado; s.t += dt
+    Object.assign(g, { accion: 'sienta', pasoT: s.t, anda: false, corre: false, x: s.x, y: s.y, dir: s.dir })
+    juego.energia = Math.min(1, juego.energia + 0.3 * dt)
+    const quiere = (!control.quieto && Math.hypot(control.x, control.y) > 0.5) || control.accion
+    control.accion = false
+    if (quiere && s.t > 0.5) { juego.sentado = null; g.x = s.sale[0]; g.y = s.sale[1]; g.accion = ''; g.dir = 'abajo' }
+    return
+  }
   if (juego.uso) { const u = juego.uso; u.t += dt; g.accion = u.accion; g.pasoT = u.t; if (!u.hecho && u.t >= u.dur * 0.55) { u.hecho = true; u.fn?.() } if (u.t >= u.dur) juego.uso = null; control.accion = false; return }
   const parado = control.quieto || juego.cambio || g.desmayado
   let ix = parado ? 0 : control.x, iy = parado ? 0 : control.y
@@ -1005,6 +1014,9 @@ function juega(dt) {
     if (g.x > bosque.MW - 8 && ix > 0) { saleBosque(); return }
     if (g.x > bosque.MW - 6 * T) cerca = { id: 'puerta', titulo: 'Camino al pueblo', texto: 'Sigue al este para volver al pueblo.' }
     if (Math.hypot(g.x - bosque.altar.x, g.y - bosque.altar.y - 18) < 26) cerca = { id: 'cerrada', titulo: 'Altar antiguo', verbo: 'Mirar', texto: 'Una piedra con una nota musical grabada. Brilla un poco… como si esperara una melodía.' }
+    if (bosque.orillaFuente(g.x, g.y) < 1.5 && bosque.santuario(g.x, g.y)) cerca = { id: 'cerrada', titulo: 'Manantial de las hadas', verbo: 'Mirar', texto: 'El agua brilla desde el fondo y unas lucecitas con alas giran sobre el estanque. Quédate junto a la orilla para recuperar corazones.' }
+    if (bosque.banco && Math.hypot(g.x - bosque.banco.x, g.y - bosque.banco.y) < 22) cerca = { id: 'banco', titulo: 'Banco del manantial', verbo: 'Sentarse', texto: 'Siéntate a escuchar el agua y la música de las hadas.' }
+    if (Math.hypot(g.x - bosque.cripta.x, g.y - bosque.cripta.y - 18) < 30) cerca = { id: 'cerrada', titulo: 'Escalera antigua', verbo: 'Mirar', texto: 'Unos escalones de piedra bajan a la oscuridad. Sale un aire frío… mejor no bajar todavía.' }
     if (Math.hypot(g.x - bosque.portal.x, g.y - bosque.portal.y - 4) < 34) cerca = { id: 'cerrada', titulo: 'Portal de raíces', verbo: 'Mirar', texto: 'Las raíces están cerradas. Quizá algún día se abran hacia otra parte del bosque.' }
   } else if (casa) {
     if (g.y > (casa.AL - 1) * T - 2) { sale(); return }
@@ -1032,6 +1044,11 @@ function juega(dt) {
   if (control.accion) {
     control.accion = false
     const h = HERRAMIENTAS[inv.sel]
+    if (cercaDe?.id === 'banco' && bosque?.banco) { // sentarse en el banco del manantial
+      const b = bosque.banco; juego.sentado = { x: b.x, y: b.y, dir: b.dir, sale: [g.x, g.y], t: 0 }; marcaCerca(null)
+      if (!juego.vioBanco) { juego.vioBanco = true; avisa('mensaje', { titulo: 'Sentado junto al manantial', texto: 'Quédate escuchando todo lo que quieras. Muévete o pulsa usar para levantarte.' }) }
+      return
+    }
     // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
     if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { efecto('zas', h.k === 'hacha' ? 1 : 0.5); golpeaBosque(bosque, g, h.k === 'hacha' ? 2 : 1) }); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
@@ -1050,7 +1067,7 @@ async function jugar(si) {
   // si se pulsa «Modo jugar» antes de que la granja termine de cargar, se espera a que esté lista en vez de romper
   if (!gente.length) await new Promise((ok) => addEventListener('granja:lista', ok, { once: true }))
   const g = gente[0]
-  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null; juego.vida = 10; juego.invul = 0; g.empuje = null; g.desmayado = false
+  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null; juego.vida = 10; juego.sentado = null; juego.invul = 0; g.empuje = null; g.desmayado = false
   if (si) {
     await interior('darlan')
     const [px, py] = puertaGranja()
@@ -1118,11 +1135,25 @@ let animsDarlan = null // las animaciones originales de Darlan, mientras juegas 
 const listaGranja = () => (gente.length ? Promise.resolve() : new Promise((ok) => addEventListener('granja:lista', ok, { once: true })))
 // el pack solo trae todas las variantes para estar quieto y caminar; correr y las herramientas se arman con el molde de cada
 // animación (adaptaCapas). Si alguna no se puede armar, en esa se les ve caminando o quietos.
-const usaTodo = () => ['quieto', 'anda', 'corre', 'riega', 'azada', 'hoz', 'hacha', 'pesca']
+const usaTodo = () => ['quieto', 'anda', 'corre', 'riega', 'azada', 'hoz', 'hacha', 'pesca', 'sienta']
+// En dos tiempos, para que el personaje aparezca al instante: primero quieto y caminando (el pack los trae listos), y
+// enseguida, en segundo plano, correr, herramientas y sentarse (que hay que recolorear) se suman al mismo objeto.
+// Se guarda por aspecto: si ya se empezó a armar (p. ej. al pulsar «En línea»), se reutiliza.
+const armados = new Map()
+function armaVecino(capas) {
+  const k = JSON.stringify(capas)
+  if (!armados.has(k)) {
+    const base = arma({ ...capas, usa: ['quieto', 'anda'] })
+    const todo = base.then(async (b) => { Object.assign(b, await arma({ ...capas, usa: usaTodo().filter((a) => !b[a]) })); return b }).catch(() => null)
+    armados.set(k, { base, todo })
+  }
+  return armados.get(k)
+}
+const precarga = (capas) => { if (capas) listaGranja().then(() => armaVecino(capas)) }
 async function ponRemoto(id, { capas, dueno, nombre, z, x, y, d }) {
   await listaGranja()
   const turno = (turnosR.get(id) || 0) + 1; turnosR.set(id, turno)
-  const anims = dueno ? animsDarlan || gente[0].anims : await arma({ ...capas, usa: usaTodo() })
+  const anims = dueno ? animsDarlan || gente[0].anims : await armaVecino(capas).base
   if (turnosR.get(id) !== turno) return
   const r = { id: 'r:' + id, remoto: true, nombre, dueno: !!dueno, anims, z: z || 'fuera', x: x || 0, y: y || 0, tx: x || 0, ty: y || 0, dir: d || 'abajo', anda: false, corre: false, accion: '', t: Math.random() * 3, pasoT: 0, alfa: 0, entra: 0, paso: 0 }
   remotos.set(id, r)
@@ -1178,7 +1209,7 @@ async function ponYo(capas) {
   await listaGranja()
   const g = gente[0]
   if (!capas) { if (animsDarlan) { g.anims = animsDarlan; animsDarlan = null } return }
-  const anims = await arma({ ...capas, usa: usaTodo() })
+  const anims = await armaVecino(capas).base
   animsDarlan ||= g.anims; g.anims = anims
   const v = visitantes.get('mio'); if (v) v.enLinea = true
 }
@@ -1188,7 +1219,7 @@ function aPantalla(x, y) {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), r = cv.getBoundingClientRect()
   return [r.left + ((x - cx) * r.width) / W, r.top + ((y - cy) * r.height) / H, r.width / W]
 }
-const online = { horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
+const online = { precarga, horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
 window.__granja = { online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get vista() { return { w: cv.width, h: cv.height } } }
 
@@ -1210,6 +1241,7 @@ function actualizar(dt) {
       const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
       if (juego.vida <= 0) { g.desmayado = true; juego.uso = null; setTimeout(() => saleBosque(true), 500) }
     }
+    if (r.manantial && juego.vida < 10) { efecto('manantial'); juego.vida = Math.min(10, juego.vida + r.manantial); if (!juego.vioManantial) { juego.vioManantial = true; avisa('mensaje', { titulo: 'Manantial de las hadas', texto: 'Las hadas te curan mientras descansas junto al agua. Aquí los enemigos no se acercan.' }) } }
     if (r.cura && juego.vida < 10) { efecto('cura'); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
     if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreBosque(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreBosque(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
   }

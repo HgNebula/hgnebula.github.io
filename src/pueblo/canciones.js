@@ -10,6 +10,7 @@
 //   bajo.golpes: corchea → intervalo sobre la raíz (0 = raíz, 7 = quinta, 12 = octava).
 //   doble: la melodía repetida por otro instrumento (oct = semitonos), solo en las vueltas impares para variar.
 //   nivel: volumen de esa versión (para que todas suenen parejas; la noche, un poco más baja).
+//   arp.dieci: 16 posiciones = el arpegio en semicorcheas (dos notas por corchea), para arpas que corren sin parar.
 //   Instrumentos: flauta, campana, caja (de música), epiano, arpa, marimba, guitarra, bajo; pad = colchón de acordes.
 
 export const TEMAS = {
@@ -117,7 +118,7 @@ export const TEMAS = {
     },
   },
 
-  // Bosque (aún sin zona: queda lista): etérea y agridulce, de santuario. Re mayor con séptimas mayores,
+  // Bosque profundo (suena al entrar al bosque): etérea y agridulce, de santuario. Re mayor con séptimas mayores,
   // suspensiones y un acorde prestado (Sol menor) que le da la nostalgia; arpa que fluye sin parar y flauta encima.
   bosque: {
     acordes: ['Dmaj7', 'Bm7', 'Gmaj7', 'Asus4', 'Dmaj7', 'F#m7', 'Gmaj7', 'A', 'Bm7', 'Gmaj7', 'Em7', 'A', 'Gmaj7', 'Gm', 'Em7', 'Asus4'],
@@ -140,6 +141,33 @@ export const TEMAS = {
       mel: { inst: 'epiano', vol: 0.05 }, doble: null,
       arp: { inst: 'campana', vol: 0.022, base: 57, patron: [0, null, 2, null, 4, null, 2, null] },
       pad: { vol: 0.05 },
+    },
+  },
+
+  // Manantial de las hadas (junto al estanque del bosque): suspendida y luminosa, en Mi mayor con séptimas mayores.
+  // Un arpa en semicorcheas sube y baja dos octavas sin parar; el La menor con sexta (prestado) es el destello mágico.
+  // Melodía larga y lenta de flauta con campanas una octava arriba. Composición propia.
+  manantial: {
+    acordes: ['Emaj7', 'G#m7', 'Amaj7', 'Bsus4', 'Emaj7', 'C#m7', 'Amaj7', 'Am6', 'F#m7', 'G#m7', 'Amaj7', 'B', 'C#m7', 'Amaj7', 'Am6', 'Bsus4'],
+    melodia: [
+      'G#5 - - - B5 - D#6 -', 'C#6 - - - B5 - G#5 -', 'A5 - - - C#6 - E6 -', 'F#6 - - - E6 - - .',
+      'G#6 - - - F#6 - D#6 -', 'E6 - - - C#6 - B5 -', 'C#6 - - - E6 - G#6 -', 'F#6 - - - E6 - C6 -',
+      'A5 - - - C#6 - E6 -', 'D#6 - - - B5 - G#5 -', 'C#6 - - - B5 - A5 -', 'B5 - - - D#6 - F#6 -',
+      'G#6 - - - E6 - C#6 -', 'E6 - - - C#6 - A5 -', 'C6 - - - B5 - A5 -', 'B5 - - - - - . .',
+    ],
+    dia: {
+      nivel: 1.25,
+      bpm: 66, swing: 0, filtro: 6500,
+      mel: { inst: 'flauta', vol: 0.04 }, doble: { inst: 'arpa', vol: 0.045, oct: 12 }, // el arpa manda: arpegios y la melodía doblada una octava arriba
+      arp: { inst: 'arpa', vol: 0.078, base: 52, dieci: [0, 1, 2, 3, 4, 5, 6, 7, 7, 6, 5, 4, 3, 2, 1, 0] },
+      bajo: { inst: 'bajo', vol: 0.07, golpes: { 0: 0 } }, pad: { vol: 0.045 }, perc: null,
+    },
+    noche: {
+      nivel: 1.3,
+      bpm: 58, filtro: 3800,
+      mel: { inst: 'arpa', vol: 0.072 }, doble: { inst: 'campana', vol: 0.02, oct: 12 },
+      arp: { inst: 'arpa', vol: 0.06, base: 52, dieci: [0, 2, 4, 6, 7, 5, 3, 1, 0, 2, 4, 6, 7, 5, 3, 1] },
+      pad: { vol: 0.055 },
     },
   },
 }

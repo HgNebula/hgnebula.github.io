@@ -69,6 +69,7 @@ function agrega({ id, nombre, texto, sistema: sis, dueno }) {
 
 // ---------- conexión ----------
 function conecta() {
+  { const v = miVecino(); if (v) G()?.precarga?.(aCapas(v)) } // tu personaje se empieza a armar ya, mientras el servidor responde
   if (!API) { sistema('El modo online no está disponible aquí.'); return apaga() }
   const l = llave(), v = miVecino(), conVecino = !!(l && v)
   let admin = claveAdmin()
@@ -105,7 +106,7 @@ async function recibe(msg) {
       const v = miVecino()
       if (!msg.dueno && v) { await g.ponYo(aCapas(v)); pintaHud(v) }
       const otros = msg.jugadores.filter((j) => !silenciados.has(j.id))
-      for (const j of otros) await llega(j)
+      await Promise.all(otros.map((j) => llega(j))) // los demás jugadores se arman a la vez, no uno tras otro
       sistema(otros.length ? `Estás en línea como ${msg.nombre}. ${otros.length === 1 ? 'Hay 1 persona más' : `Hay ${otros.length} personas más`} en el pueblo.` : `Estás en línea como ${msg.nombre}. Por ahora no hay nadie más; cuando alguien entre, lo verás aquí.`)
       pintaCuenta(); cancelAnimationFrame(raf); raf = requestAnimationFrame(cuadro)
       break
