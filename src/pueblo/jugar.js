@@ -106,7 +106,7 @@ function pintaHud() {
   if (activo) rafHud = requestAnimationFrame(pintaHud)
 }
 
-// ---------- inventario: herramientas (1-3) y lo que vas recogiendo ----------
+// ---------- inventario: herramientas (1-5) y lo que vas recogiendo; «Bichos» y «Pescado» abren su colección ----------
 const invEl = document.getElementById('mochila'), CASILLAS = 8
 let invListo = false
 async function montaInv() {
@@ -115,14 +115,35 @@ async function montaInv() {
   try {
     const hoja = await hojaFR('Inventory/inventory.png'), st = raiz.style, url = (c) => `url(${c.toDataURL()})`
     st.setProperty('--mochila-casilla', url(recorte(hoja, 7, 9, 18, 18))); st.setProperty('--mochila-casilla-sel', url(recorte(hoja, 7, 41, 18, 18)))
+    // en pantallas con mouse: la barra de madera del pack con sus 8 casillas (Inventory/Slots.png); en el celular siguen sueltas en columna
+    const barra = await hojaFR('Inventory/Slots.png').catch(() => null)
+    if (barra) { st.setProperty('--mochila-barra', url(recorte(barra, 6, 249, 165, 28))); invEl.classList.add('barra') }
   } catch (e) { console.warn('Inventario sin arte', e) }
   invEl.replaceChildren(...Array.from({ length: CASILLAS }, (_, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'casilla'
     b.append(Object.assign(document.createElement('canvas'), { width: 16, height: 16 }), document.createElement('b'), Object.assign(document.createElement('small'), { textContent: i + 1 }))
-    b.addEventListener('click', () => G().elige(i))
+    b.addEventListener('click', () => { const k = claveCasilla(i); if (COLECCIONES.includes(k)) abreColeccion(k); else G().elige(i) })
     return b
   }))
   pintaInv()
+}
+const COLECCIONES = ['bichos', 'pescado']
+function claveCasilla(i) { const g = G(); return [...g.HERRAMIENTAS.map((h) => h.k), ...g.inv.orden][i] }
+// libro con todas las especies: lo atrapado con su ícono y cuántos llevas; lo que falta, como silueta y «???»
+function abreColeccion(tipo) {
+  const c = G().coleccion?.(tipo); if (!c) return
+  const rejilla = document.createElement('div'); rejilla.className = 'coleccion'
+  for (const e of c.lista) {
+    const f = document.createElement('figure'), cv = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }), x = cv.getContext('2d')
+    if (e.ic?.img) { x.imageSmoothingEnabled = false; x.drawImage(e.ic.img, e.ic.sx, e.ic.sy, 16, 16, 0, 0, 16, 16); if (!e.n) { x.globalCompositeOperation = 'source-in'; x.fillStyle = '#4a3a33'; x.fillRect(0, 0, 16, 16) } }
+    const cap = document.createElement('figcaption'); cap.textContent = e.n ? `${e.nombre}${e.n > 1 ? ' ×' + e.n : ''}` : '???'
+    if (!e.n) f.classList.add('falta'); if (e.rz >= 2) f.classList.add('rara')
+    f.append(cv, cap); rejilla.append(f)
+  }
+  const hay = c.lista.filter((e) => e.n).length
+  libroT.textContent = `${c.titulo} (${hay} de ${c.lista.length})`; libroC.replaceChildren(rejilla)
+  abierto = true; libro.hidden = false; aviso.hidden = true; G().control.quieto = true
+  libroC.scrollTop = 0; libro.querySelector('.cerrar').focus()
 }
 function pintaInv() {
   const g = G(); if (!g?.inv || !invEl.children.length) return
@@ -133,7 +154,7 @@ function pintaInv() {
     b.querySelector('b').textContent = !herr && k ? inv.items[k] : ''
     const nombre = herr ? HERRAMIENTAS[i].nombre : k ? ITEMS[k]?.nombre : ''
     b.title = nombre ? `${nombre}${herr ? ' (' + (i + 1) + ')' : ''}` : 'Vacío'; b.setAttribute('aria-label', b.title)
-    b.classList.toggle('sel', herr && inv.sel === i); b.setAttribute('aria-pressed', String(herr && inv.sel === i)); b.disabled = !herr
+    b.classList.toggle('sel', herr && inv.sel === i); b.setAttribute('aria-pressed', String(herr && inv.sel === i)); b.disabled = !herr && !COLECCIONES.includes(k)
   })
 }
 

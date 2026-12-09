@@ -14,6 +14,7 @@ const HOJAS = {
   farol: 'Objects/Exterior/Street Lamp.png', barril: 'Objects/Exterior/Village Barrels.png', columna: 'Objects/Exterior/Deep Forest/Stone Column.png',
   hongo: 'Objects/Tree/Deep Forest/Fantasy Mushroom.png', decor: 'Objects/Exterior/Deep Forest/Decor.png', agua: 'Objects/Props/Spring/props water.png',
   props: 'Tileset/ALL props seasons.png', slime: 'Enemy/Slimes/Blue/Slime/Idle.png', mariposa: 'Animals/Forest/Bugs/Butterfly/Butterflies.png',
+  palmera: 'Crops/Fruits Tree/Summer/Coconut tree.png', gaviota: 'Animals/Forest/Beach/seagull.png', coral: 'Objects/Exterior/Beach/sea coral.png', salvavidas: 'Objects/Exterior/Beach/Life Ring.png',
 }
 export const precargaArte = () => Promise.all(Object.entries(HOJAS).map(async ([k, r]) => [k, await img(r)])).then(Object.fromEntries)
 
@@ -185,6 +186,35 @@ const DIBUJOS = {
     const ly = P.y + 35
     for (let x = P.x + 30; x < P.x + P.w - 30; x++) { if (Math.abs(x - 160) < 7) continue; const y = ly + Math.round(Math.sin(x * 0.28) * 1.5); rect(g, '#5cc7ec', x, y, 1, 2); if (x % 9 === 0) rect(g, '#e8fbff', x, y - 1, 2, 1) }
     spr(g, S.decor, 16 * 4 + 3, 8, 10, 12, 155, ly - 6)
+  },
+
+  // soleado: papel color arena, marco de tablas de muelle, palmeras a los lados, olas abajo, conchas, estrellas y una gaviota
+  playa(g, S, r) {
+    const P = PANEL
+    papel(g, P, '#f8e2b0', '#efd197', '#e2b56e', r)
+    { const gr = g.createRadialGradient(160, P.y + 10, 8, 160, P.y + 10, 150); gr.addColorStop(0, 'rgba(255,250,220,.35)'); gr.addColorStop(1, 'rgba(255,250,220,0)'); g.fillStyle = gr; g.fillRect(P.x, P.y, P.w, P.h) }
+    marcoMadera(g, P, r)
+    // sol sobre el centro, con rayos
+    const cx = 160, cy = 10
+    brillo(g, cx, cy, 24, '255,220,120', 0.55)
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; for (let k = 9; k < 13; k++) rect(g, '#ffcf4a', cx + Math.cos(a) * k, cy + Math.sin(a) * k * 0.9, 1, 1) }
+    g.fillStyle = '#e8932e'; g.beginPath(); g.arc(cx, cy, 7, 0, 7); g.fill(); g.fillStyle = '#ffd25a'; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill(); rect(g, '#fff1b0', cx - 3, cy - 4, 3, 2)
+    // cuerda de muelle por el borde de arriba
+    for (let x = P.x - 4; x < P.x + P.w + 4; x++) { const y = P.y - 4 + Math.round(Math.sin(x * 0.12) * 1.5); rect(g, (x >> 1) % 2 ? '#c9a66b' : '#9b7a46', x, y, 1, 2) }
+    // palmeras a los lados (del pack) y olas que llegan a la arena por abajo
+    spr(g, S.palmera, 2 * 32, 0, 32, 48, 4, 26); spr(g, S.palmera, 5 * 32, 0, 32, 48, ANCHO - 36, 24, true)
+    for (const [x0, x1] of [[0, P.x - 8], [P.x + P.w + 8, ANCHO]]) for (let x = x0; x < x1; x++) { const y = 70 + Math.round(Math.sin(x * 0.3) * 1.2); rect(g, '#3aa8e0', x, y + 1, 1, ALTO - y); rect(g, '#e8fbff', x, y, 1, 1); if (x % 7 === 0) rect(g, '#bff0ff', x, y + 4, 2, 1) }
+    // gaviota volando arriba a la derecha y otra posada en la esquina
+    spr(g, S.gaviota, 16, 16, 16, 16, P.x + P.w - 30, 2, true); spr(g, S.gaviota, 0, 0, 16, 16, P.x - 14, P.y - 16)
+    // salvavidas colgado, conchas y estrellas en las esquinas de abajo
+    spr(g, S.salvavidas, 38, 10, 20, 19, P.x + P.w - 10, P.y + 2)
+    spr(g, S.coral, 0, 0, 16, 16, P.x + 4, P.y + P.h - 14); spr(g, S.coral, 16, 48, 16, 16, P.x + 18, P.y + P.h - 10)
+    spr(g, S.coral, 0, 48, 16, 16, P.x + P.w - 20, P.y + P.h - 14); spr(g, S.coral, 16, 16, 16, 16, P.x + P.w - 34, P.y + P.h - 10)
+    spr(g, S.props, 9 * 16, 8 * 16, 16, 16, P.x - 12, P.y + P.h - 10); spr(g, S.props, 11 * 16, 9 * 16, 16, 16, P.x + P.w - 2, P.y + P.h - 12)
+    // separador: ola con una concha al centro
+    const ly = P.y + 35
+    for (let x = P.x + 30; x < P.x + P.w - 30; x++) { if (Math.abs(x - 160) < 7) continue; const y = ly + Math.round(Math.sin(x * 0.28) * 1.5); rect(g, '#3aa8e0', x, y, 1, 2); if (x % 9 === 0) rect(g, '#e8fbff', x, y - 1, 2, 1) }
+    spr(g, S.coral, 16, 48, 16, 16, 152, ly - 8)
   },
 }
 

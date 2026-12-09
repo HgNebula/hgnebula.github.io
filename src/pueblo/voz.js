@@ -110,6 +110,14 @@ export function efecto(tipo, fuerza = 1) {
   else if (tipo === 'reboteFuerte') { const n = Math.round(fuerza); tono('square', 300 + n * 160, 900 + n * 260, 0.11, 0.05 + n * 0.012); tono('triangle', 160, 50, 0.12, 0.14 + n * 0.03); if (n === 3) soplo(2500, 900, 0.07, 0.08, 2) } // «boing» metálico
   else if (tipo === 'derrumbe') { for (let i = 0; i < 9; i++) { const d = i * 0.11 + Math.random() * 0.06; tono('triangle', 120 + Math.random() * 80, 40, 0.18, 0.16, d); tono('square', 500 + Math.random() * 500, 150, 0.07, 0.025, d) } } // todo cayendo: golpes en cascada
   else if (tipo === 'arregla') { [0, 4, 7, 12, 16, 19, 24].forEach((st, i) => tono('square', 523 * 2 ** (st / 12), 523 * 2 ** (st / 12) * 1.01, 0.12, 0.035, i * 0.07)); tono('sine', 300, 1400, 0.6, 0.05) } // magia: arpegio que sube
+  // ---- playa y pesca ----
+  else if (tipo === 'plop') { tono('sine', 520, 180, 0.12, 0.12); soplo(1800, 600, 0.1, 0.06, 1.5) } // el corcho cae al agua
+  else if (tipo === 'pique') { tono('sine', 300, 140, 0.1, 0.13); soplo(2400, 800, 0.12, 0.09, 1.2); tono('square', 880, 1320, 0.07, 0.035, 0.08) } // ¡pica! chapoteo y un «tin»
+  else if (tipo === 'atrapa') { soplo(1600, 500, 0.18, 0.12, 1); [0, 4, 7, 12].forEach((st, i) => tono('square', 587 * 2 ** (st / 12), 587 * 2 ** (st / 12) * 1.01, 0.1, 0.035, 0.1 + i * 0.07)) } // sale del agua: salpicón y arpeggio
+  else if (tipo === 'escapa') { tono('square', 440, 330, 0.12, 0.03); tono('square', 330, 220, 0.18, 0.03, 0.13) } // se fue: dos notas que bajan
+  else if (tipo === 'gaviota') { const k = 0.9 + Math.random() * 0.25; tono('square', 1500 * k, 1050 * k, 0.16, 0.022 * f); tono('square', 1380 * k, 820 * k, 0.24, 0.02 * f, 0.19); tono('sine', 3000 * k, 2100 * k, 0.16, 0.015 * f) } // «kiau, kiau»
+  else if (tipo === 'aleteo') { for (let i = 0; i < 3; i++) { const o = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain(), t = t0 + i * 0.09; o.buffer = ruido(); fl.type = 'bandpass'; fl.frequency.value = 700; fl.Q.value = 0.8; g.gain.setValueAtTime(0.0008, t); g.gain.linearRampToValueAtTime(0.07 * f, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.08); o.connect(fl); fl.connect(g); g.connect(sal); o.start(t); o.stop(t + 0.1) } } // la gaviota sale volando
+  else if (tipo === 'chapuzon') { soplo(1200, 300, 0.35, 0.12 * f, 0.9); tono('sine', 240, 90, 0.2, 0.08 * f) } // delfín que salta y cae
   // ---- combate en el bosque profundo ----
   else if (tipo === 'zas') soplo(500 + 300 * f, 1600 + 900 * f, 0.13, 0.12 + 0.06 * f, 1.1) // la hoz (f bajo) o el hacha cortando el aire
   else if (tipo === 'impacto') { // f = 1: slime (blandito, «splosh»); f < 1: hongo (golpe seco)
@@ -122,6 +130,9 @@ export function efecto(tipo, fuerza = 1) {
   // tarjetas de título de zona: un acorde corto con el timbre de cada lugar
   else if (tipo === 'tituloPueblo') { [262, 330, 392, 523].forEach((fr, i) => tono('triangle', fr, fr * 1.002, 1.1, 0.05, i * 0.07)); tono('sine', 131, 131, 1.3, 0.06) } // cálido: Do mayor rasgueado
   else if (tipo === 'tituloBosque') { [294, 440, 523, 659].forEach((fr, i) => tono('sine', fr, fr * 1.001, 1.5, 0.045, i * 0.13)); tono('triangle', 147, 147, 1.6, 0.05) } // misterioso: Re menor con novena, lento
+  else if (tipo === 'relincho') { for (let i = 0; i < 7; i++) tono('sawtooth', 760 - i * 38 + (i % 2) * 70, 700 - i * 38, 0.085, 0.018 * f, i * 0.065); soplo(900, 300, 0.25, 0.03 * f, 0.6) } // relincho del caballo al montarlo
+  else if (tipo === 'timbre') { for (const d of [0, 0.16]) { tono('sine', 2350, 2300, 0.35, 0.05 * f, d); tono('sine', 3520, 3480, 0.25, 0.02 * f, d) } } // timbre de la bici: ring-ring
+  else if (tipo === 'tituloPlaya') { [392, 494, 587, 784, 988].forEach((fr, i) => tono('triangle', fr, fr * 1.004, 0.9, 0.045, i * 0.06)); tono('sine', 196, 196, 1.4, 0.05) } // soleado: Sol mayor brillante y saltarín
   else if (tipo === 'tituloManantial') { [659, 831, 988, 1245, 1319, 1661].forEach((fr, i) => tono('sine', fr, fr * 1.003, 1.2, 0.035, i * 0.05)); tono('sine', 330, 330, 1.6, 0.04) } // mágico: Mi mayor con séptima, en cascada
   else if (tipo === 'hada') { const base = [1568, 1760, 2093, 2349, 2637][Math.floor(Math.random() * 5)]; [0, 0.09, 0.2].forEach((d, i) => tono('sine', base * 2 ** (i * 4 / 12), base * 2 ** (i * 4 / 12) * 1.003, 0.35, 0.03 * f, d)) } // campanitas de hada en el manantial
   else if (tipo === 'manantial') [0, 7, 12, 16].forEach((st, i) => tono('sine', 880 * 2 ** (st / 12), 880 * 2 ** (st / 12) * 1.004, 0.4, 0.04, i * 0.07)) // las hadas te curan

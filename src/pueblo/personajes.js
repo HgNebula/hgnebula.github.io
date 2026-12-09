@@ -23,6 +23,11 @@ export const PERSONAJES = {
     retrato: ['Skins/Female/1.png', 'Hair/Silvermist/Brown.png', 'Eyes/Brown.png', 'Clothers/Female/Red.png', 'Skins/Ears/Human/1.png', 'Acc/Santa Hat.png', 'FX.png'],
     sprite: { piel: 1, ropa: 'Red', ojos: 'Female/Brown', pelo: 'Silvermist/Brown', acc: 'Santa hat' },
   },
+  // los de las casas nuevas: la bruja y el herrero se arman con capas; el pirata y el chef traen su retrato hecho (hoja de 4×2)
+  bruja: { nombre: 'Selene', retrato: ['Skins/Female/2.png', 'Hair/Lyria/Black.png', 'Eyes/Green.png', 'Clothers/Female/Purple.png', 'Skins/Ears/Human/1.png', 'Acc/Wizard.png', 'FX.png'] },
+  herrero: { nombre: 'Alaric', retrato: ['Skins/Male/3.png', 'Hair/Josh/Black.png', 'Eyes/Brown.png', 'Clothers/Male/Red.png', 'FX.png'] },
+  pirata: { nombre: 'Jack', hoja: "Character/NPC'S/Pirate/Premade/Jack/Pirate Portrait.png" },
+  chef: { nombre: 'Gaston', hoja: "Character/NPC'S/Chef/Premade/Gaston/Chef Portrait.png" },
 }
 
 // expresiones: cuadro quieto (0), hablando (1) y con los ojos cerrados (parpadeo) en la hoja de 5×3 de 64 px.
@@ -35,6 +40,8 @@ export const CARAS = {
   risa: { fx: true, 0: [0, 2], 1: [1, 2] },
   sorpresa: { fx: true, 0: [2, 1], 1: [2, 1] }, // con «!»
   molesta: { fx: true, 0: [3, 1], 1: [4, 1], parpadea: [3, 2] }, // con la marca de enojo
+  guino: { 0: [0, 2], 1: [0, 2] },
+  piensa: { 0: [2, 0], 1: [3, 0] },
 }
 
 // ---------- paleta de lo que se dibuja encima ----------
@@ -132,10 +139,18 @@ function encimaRetratoDarlan(g) {
 let PELO_CACHE = null
 
 const retratos = {}
+// retrato ya hecho del pack (4×2 cuadros de 64: normal, feliz, guiño, pensando / enojo, neutro, sorpresa, nervioso):
+// se reparte en la hoja de 5×3 que usan las CARAS, así sirven las mismas expresiones
+async function hojaHecha(ruta) {
+  const im = await cargar(ruta), hoja = lienzo(320, 192), g = hoja.getContext('2d')
+  if (im) for (const [[sx, sy], ...dst] of [[[0, 0], [0, 0], [1, 0]], [[3, 0], [2, 0], [3, 0], [2, 2]], [[1, 0], [0, 1], [1, 1]], [[2, 1], [2, 1]], [[0, 1], [3, 1], [4, 1], [3, 2]], [[2, 0], [0, 2], [1, 2]]]) for (const [dx, dy] of dst) g.drawImage(im, sx * 64, sy * 64, 64, 64, dx * 64, dy * 64, 64, 64)
+  return { fx: hoja, limpia: hoja }
+}
 export function retrato(id) {
   if (retratos[id]) return retratos[id]
   return (retratos[id] = (async () => {
     const p = PERSONAJES[id]
+    if (p.hoja) return hojaHecha(p.hoja)
     const ims = await Promise.all(p.retrato.map((r) => cargar(RET + r)))
     const capas = ims.map((im) => (im ? aLienzo(im) : lienzo(320, 192)))
     if (id === 'darlan') {

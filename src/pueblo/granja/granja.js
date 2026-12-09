@@ -3,6 +3,7 @@
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
 import { armaInterior } from './interior.js'
 import { armaBosque, mueveBosque, golpeaBosque, dibujaBosque, fotoBosque, aplicaFoto } from './bosque.js'
+import { armaPlaya, muevePlaya, dibujaPlaya } from './playa.js'
 import { efecto } from '../voz.js'
 import { retocaSprite } from '../personajes.js'
 import { viste } from '../vecinos-arte.js'
@@ -47,6 +48,7 @@ const puerta = (c) => [c.x + c.puerta[0] / T, c.y + c.puerta[1] / T] // en loset
 const PLAZA = [82, 33, 4.6]
 const PARCELA = { x: 36, y: 15, w: 10, h: 6 }
 const CORRAL = { x: 50, y: 6, w: 11, h: 12 }
+const GALLINERO = [45.4, 9.9] // pie del gallinero (losetas), a la derecha de mi casa; la portezuela de las gallinas queda abajo a la izquierda
 const CAMINOS = [ // [puntos, semiancho] en losetas
   [[[-2, 25], [30, 25.3], [60, 24.8], [90, 25.2], [122, 25]], 1.5],
   [[[PLAZA[0], 25], [PLAZA[0], 45]], 1.2],
@@ -90,17 +92,23 @@ const ARBOLES = { // rectángulos 32×46 por estación (con sombra incluida); el
 }
 const EXT = 'Objects/Exterior/'
 const SUELTOS = {
+  icRed: 'Icons/RPG icons/Extras/Bug net.png',
+  hojaPrimavera: 'Objects/Tree/Common/Effects/FX Effects Pupple Leafs Fall.png', hojaVerano: 'Objects/Tree/Common/Effects/FX Effects Dark Forest leafs 2.png',
+  hojaOtono1: 'Objects/Tree/Common/Effects/FX Effects Orange Leafs Fall 2.png', hojaOtono2: 'Objects/Tree/Common/Effects/FX Effects Red Leafs Fall.png',
   cerca: EXT + 'Fence and Bridge/Fence Wood.png', pozo: EXT + 'Well .png', farol: EXT + 'Street Lamp.png', buzon: EXT + 'Mailbox.png', tablon: EXT + 'Notice Boards.png',
   fuente: EXT + 'Water fountain.png', espanta: EXT + 'Scarescrow.png', heno: EXT + 'Hay Bales.png', barriles: EXT + 'Village Barrels.png', tendedero: EXT + 'Village Clotheslines.png',
   baldes: EXT + 'Wooden Buckets.png', muneco: EXT + 'Snowman.png', picnic: EXT + 'Picnic.png', letreros: EXT + 'Village Signs.png', pila: EXT + 'Stacked Barrels.png', pajarera: EXT + 'Birdhouse.png',
   losas: 'Tileset/Path tiles.png', palomitas: EXT + 'Popcorn .png', algodon: EXT + 'Cotton candy cart.png', helados: EXT + 'ice cream cart.png',
   cajas: EXT + 'Box.png', banca: EXT + 'Beach/Wooden Bench.png', caravana: EXT + 'Houses/NPCS houses/trailer.png', perrera: EXT + 'Houses/dog house.png',
   tina: EXT + 'dog bathtub.png', abejas: 'Animals/Forest/Bugs/Bee/Bees.png', colmena: 'Animals/Forest/Bugs/Bee/Beehive.png', grillo: 'Animals/Forest/Bugs/Cricket.png',
-  bici0: 'Character/Character/Pre-made/Alex/Bicycle/Run Bicycle.png', bici1: 'Character/Character/Pre-made/Lyria/bicycle/run bicycle.png',
+  biciSola: 'Character/Character/PNG/15. Bicycle - Idle/Bicycle/All/Red.png',
+  caballoSolo: 'Character/Character/PNG/14. Horse - Idle/Horse/1.png', sillaSola: 'Character/Character/PNG/14. Horse - Idle/Horse/Saddle/Black.png', sombraCaballo: 'Character/Character/PNG/14. Horse - Idle/Horse/Shadow.png',
+  gallinero: EXT + 'Houses/Farm Buildings/Chicken Coop/Chicken Coop.png', establo: EXT + 'Houses/Farm Buildings/Stable/Stable.png', bici0: 'Character/Character/Pre-made/Alex/Bicycle/Run Bicycle.png', bici1: 'Character/Character/Pre-made/Lyria/bicycle/run bicycle.png',
   tienda: EXT + 'Beach/Tent.png', vallaB: EXT + 'Fence and Bridge/White Fence.png', tendedero2: EXT + 'Village Clotheslines 2.png',
   charca: 'Objects/Props/Spring/props water.png', oruga: 'Animals/Forest/Bugs/Caterpillar.png', caracol: 'Animals/Forest/Bugs/Snail/Green.png', rana: 'Animals/Forest/Frog/Frogs-Sheet.png',
   manzano: 'Crops/Fruits Tree/Fall/Apple Tree.png', cerezo: 'Crops/Fruits Tree/Spring/Cherry Tree.png', naranjo: 'Crops/Fruits Tree/Summer/Orange Tree.png',
   icRegadera: 'Icons/RPG icons/Weapons and Armor/1. Wood/Watering can.png', icHoz: 'Icons/RPG icons/Weapons and Armor/1. Wood/Sickle.png', icHacha: 'Icons/RPG icons/Weapons and Armor/1. Wood/Axe.png',
+  icCana: 'Icons/RPG icons/Weapons and Armor/1. Wood/Fishing Rod.png',
   icManzana: 'Icons/Food Icons/Apple.png', icCereza: 'Icons/Food Icons/Cherry.png', icNaranja: 'Icons/Food Icons/Orange.png',
   cuerda: "Character/NPC'S/Child/Premade/Jump rope.png",
   venadoAnda: 'Animals/Forest/Deer/Male/Walk.png', venadoQuieto: 'Animals/Forest/Deer/Male/Idle.png',
@@ -119,9 +127,50 @@ const FRUTALES = {
   naranjo: { nombre: 'Naranjo', est: [96, 160, 192, 224], vacio: [96, 96, 192, 224], fruta: 1, sil: 352, item: 'naranja' },
 }
 // inventario: herramientas fijas en las primeras casillas y lo recogido después
-const HERRAMIENTAS = [{ k: 'regadera', nombre: 'Regadera', ic: 'icRegadera', accion: 'riega' }, { k: 'hoz', nombre: 'Hoz', ic: 'icHoz', accion: 'hoz' }, { k: 'hacha', nombre: 'Hacha', ic: 'icHacha', accion: 'hacha' }]
+const HERRAMIENTAS = [{ k: 'regadera', nombre: 'Regadera', ic: 'icRegadera', accion: 'riega' }, { k: 'hoz', nombre: 'Hoz', ic: 'icHoz', accion: 'hoz' }, { k: 'hacha', nombre: 'Hacha', ic: 'icHacha', accion: 'hacha' }, { k: 'cana', nombre: 'Caña de pescar', ic: 'icCana', accion: 'lanza' }, { k: 'red', nombre: 'Red para bichos', ic: 'icRed', accion: 'atrapa' }]
 const ITEMS = { manzana: { nombre: 'Manzana', ic: 'icManzana' }, cereza: { nombre: 'Cereza', ic: 'icCereza' }, naranja: { nombre: 'Naranja', ic: 'icNaranja' } }
 CULTIVOS.forEach((l, e) => l.forEach((u, i) => { ITEMS[u] = { nombre: NOMBRES_CULTIVO[e][i], cult: u } }))
+// peces: [clave, nombre, ícono del pack, rareza (0 común · 1 poco común · 2 raro · 3 muy raro), solo de noche]
+// en el mar (playa) y en el agua dulce (el lago y el estanque del pueblo)
+const PECES = {
+  mar: [['sardina', 'Sardina', 'Sea/Sardine', 0], ['anchoa', 'Anchoa', 'Sea/Anchovy', 0], ['arenque', 'Arenque', 'Sea/Herring', 0], ['besugo', 'Besugo', 'Sea/Bream', 0], ['salmonete', 'Salmonete', 'Sea/Red Mullet', 0],
+    ['gobio', 'Gobio', 'Sea/Goby', 0], ['estrella', 'Estrella de mar', 'Sea/Creatures/Starfish', 0], ['almeja', 'Almeja', 'Sea/Creatures/Clam', 0],
+    ['platija', 'Platija', 'Sea/Flounder', 1], ['pargo', 'Pargo rojo', 'Sea/Red Snapper', 1], ['charrasco', 'Charrasco', 'Sea/Sea bullhead', 1], ['salmon', 'Salmón', 'Sea/Salmon', 1], ['albacora', 'Albacora', 'Sea/Albacore', 1],
+    ['cangrejo', 'Cangrejo', 'Sea/Creatures/Crab', 1], ['medusa', 'Medusa', 'Sea/Creatures/Jellyfish', 1], ['calamar', 'Calamar', 'Sea/Creatures/Squid', 1], ['camaron', 'Camarón', 'Sea/Creatures/Shrimp', 1],
+    ['atun', 'Atún', 'Sea/Tuna', 2], ['fletan', 'Fletán', 'Sea/Halibut', 2], ['payaso', 'Pez payaso', 'Sea/Clownfish', 2], ['globo', 'Pez globo', 'Sea/pufferfish', 2], ['cirujano', 'Pez cirujano azul', 'Sea/Regal Blue Tang', 2],
+    ['pulpo', 'Pulpo', 'Sea/Creatures/Octupus', 2], ['caballito', 'Caballito de mar', 'Sea/Creatures/Seahorse', 2], ['langosta', 'Langosta', 'Sea/Creatures/Lobster', 2],
+    ['leon', 'Pez león', 'Sea/LionFish', 3], ['borron', 'Pez borrón', 'Sea/BlobFish', 3], ['raya', 'Raya', 'Sea/Creatures/Stingray', 3], ['nautilo', 'Nautilo', 'Sea/Creatures/Nautilus', 3], ['rape', 'Rape', 'Sea/Anglerfish', 3, true]],
+  lago: [['carpa', 'Carpa', 'River/Carp', 0], ['perca', 'Perca', 'River/Perch', 0], ['sabalo', 'Sábalo', 'River/Shad ', 0], ['cacho', 'Cacho', 'River/Chub', 0], ['pezsol', 'Pez sol', 'River/Sunfish', 0],
+    ['bagre', 'Bagre', 'River/Bullhead Catfish', 1], ['lubina', 'Lubina', 'River/Large Mouth Bass', 1], ['trucha', 'Trucha tigre', 'River/Tiger Trout', 1], ['lucio', 'Lucio', 'River/Pike Fish', 1],
+    ['lucioperca', 'Lucioperca', 'River/Walleye', 2], ['esturion', 'Esturión', 'River/Sturgeon', 2], ['dorado', 'Dorado', 'River/Dorado', 2],
+    ['pezdorado', 'Pez dorado', 'River/Golden Fish', 3], ['bagreF', 'Bagre fantasma', 'River/Ghost Catfish', 3, true]],
+}
+const RAREZA = ['Común', 'Poco común', 'Raro', 'Muy raro']
+// bichos para la colección (red, herramienta 5): las 27 mariposas y polillas del pack más abeja, grillo y oruga.
+// Cada mariposa que vuela en el mundo es de una de las 10 filas de color de su hoja; al atraparla sale una especie de color parecido
+// (color medio de cada ícono comparado con el de cada fila) y las raras salen menos
+const FILAS_MARIPOSA = [[135, 68, 23], [117, 78, 88], [179, 26, 35], [153, 79, 18], [75, 119, 56], [188, 193, 242], [36, 83, 110], [97, 58, 139], [247, 149, 140], [123, 47, 24]]
+const MARIPOSAS = [ // [clave, nombre, archivo del ícono, rareza 0-2, color medio del ícono]
+  ['celeste', 'Niña celeste', 'Azure Butterfly', 0, [109, 134, 163]], ['alasave', 'Alas de ave', 'Birdwing Butterfly', 1, [46, 106, 46]], ['col', 'Blanca de la col', 'Cabbage White', 0, [164, 152, 139]],
+  ['cinabrio', 'Polilla cinabrio', 'Cinnabar Moth', 1, [113, 36, 44]], ['azufre', 'Azufre limón', 'Cloudless Sulphur', 0, [249, 220, 61]], ['comun', 'Mariposa común', 'Common Butterfly', 0, [170, 98, 161]],
+  ['diadema', 'Diadema', 'Diadem butterfly', 1, [202, 134, 36]], ['ojoazul', 'Ninfa ojo azul', 'Eggfly', 1, [47, 84, 90]], ['emperador', 'Emperador', 'Emperor Butterfly', 2, [81, 72, 147]],
+  ['pavoreal', 'Pavo real', 'European Peacock', 1, [131, 74, 62]], ['cristal', 'Alas de cristal', 'Glasswing Butterfly', 2, [136, 85, 32]], ['planeadora', 'Planeadora', 'Glider Butterfly', 0, [194, 36, 41]],
+  ['goliat', 'Alas de ave Goliat', 'Goliath Birdwing', 2, [118, 144, 46]], ['rayita', 'Rayita', 'Hairstreak Butterfly', 0, [132, 63, 90]], ['io', 'Polilla Io', 'Io Moth', 1, [191, 75, 25]],
+  ['luna', 'Polilla luna', 'Luna Moth', 2, [57, 162, 143]], ['migrante', 'Migrante', 'Migrant Butterfly', 0, [202, 154, 59]], ['monarca', 'Monarca', 'Monarch Butterfly', 1, [187, 124, 39]],
+  ['morfo', 'Morfo azul', 'Morpho Butterfly', 2, [46, 149, 183]], ['puntanaranja', 'Puntas naranjas', 'Orange Tip', 0, [227, 175, 126]], ['pensamiento', 'Pensamiento pavo real', 'Peacock Pansy', 1, [204, 139, 63]],
+  ['metalmark', 'Marca de metal', 'Periander Metalmark', 1, [59, 85, 140]], ['almirante', 'Almirante rojo', 'Red Admiral', 1, [98, 38, 45]], ['oveja', 'Polilla oveja', 'Sheep Moth', 1, [178, 124, 90]],
+  ['seda', 'Polilla de la seda', 'Silkmoth', 0, [226, 148, 27]], ['ulises', 'Ulises', 'Ulysses Butterfly', 2, [65, 148, 166]], ['blancabosque', 'Blanca del bosque', 'Wood White', 0, [126, 137, 159]],
+]
+const INSECTOS = [...MARIPOSAS.map(([k, nombre, u, rz, c]) => ({ k, nombre, icono: 'Icons/Bugs/Butterflies/' + u + '.png', rz, fila: FILAS_MARIPOSA.reduce((m, f, i) => { const d = Math.hypot(f[0] - c[0], f[1] - c[1], f[2] - c[2]); return d < m[0] ? [d, i] : m }, [1e9, 0])[1] })),
+  { k: 'abeja', nombre: 'Abeja', icono: 'Icons/Bugs/Bee.png', rz: 0 }, { k: 'grillo', nombre: 'Grillo', icono: 'Icons/Bugs/Cricket.png', rz: 0 }, { k: 'oruga', nombre: 'Oruga', icono: 'Icons/Bugs/Caterpillar.png', rz: 0 }]
+for (const b of INSECTOS) ITEMS['bicho:' + b.k] = { nombre: b.nombre, ic: 'bicho:' + b.k, icono: b.icono, rareza: b.rz }
+function especieMariposa(fila) {
+  let l = INSECTOS.filter((b) => b.fila === fila); if (!l.length) l = INSECTOS.filter((b) => b.fila != null)
+  const peso = (b) => [6, 3, 1][b.rz], total = l.reduce((s, b) => s + peso(b), 0); let r = Math.random() * total
+  for (const b of l) if ((r -= peso(b)) <= 0) return b.k
+  return l[0].k
+}
+for (const l of Object.values(PECES)) for (const [k, nombre, u, rz] of l) ITEMS['pez:' + k] = { nombre, ic: 'pez:' + k, rareza: rz, icono: 'Icons/Fish/' + u + '.png' }
 const AN = 'Animals/'
 const BICHOS = {
   gallina: [AN + 'Farm/Chicken/Chicken White.png', AN + 'Farm/Chicken/Chicken Brown White.png', AN + 'Farm/Chicken/Chicken Blonde.png', AN + 'Farm/Chicken/Chicken Black.png'],
@@ -133,6 +182,7 @@ const BICHOS = {
   perro: [AN + 'Pets/Dogs/1/1.png'], gato: [AN + 'Pets/Cats/1/Ginger.png'], kirara: [AN + 'Pets/Cats/4/1.png'],
   zorro: [AN + 'Forest/Fox/Red Fox.png', AN + 'Forest/Fox/White Fox.png'], capibara: [AN + 'Forest/Capybara/Brown Capybara.png', AN + 'Forest/Capybara/Light Brown Capybara.png'], conejo: [AN + 'Forest/Rabbit/Rabbit Brown.png'], cuervo: [AN + 'Forest/Crow/Crow.png'],
   mariposa: [AN + 'Forest/Bugs/Butterfly/Butterflies.png'],
+  pinguino: [AN + 'Forest/Penguin/Penguin.png'], pinguinito: [AN + 'Forest/Penguin/baby penguin.png'],
 }
 // Kirara, la gata siamesa de Nathaly: el gato de cabeza oscura del pack, recoloreado (cuerpo crema, máscara café y ojos azules)
 function siames(img) {
@@ -148,6 +198,7 @@ async function cargarTodo() {
   ES.forEach((s, e) => { pide('pasto' + e, `Tileset/Tileset Grass ${s}.png`); pide('orilla' + e, `Tileset/Tileset Grass Water ${s}.png`) })
   for (const [k, a] of Object.entries(ARBOLES)) pide(k, a.img)
   for (const [k, u] of Object.entries(SUELTOS)) pide(k, u)
+  for (const [k, it] of Object.entries(ITEMS)) if (it.icono) pide(k, it.icono) // íconos de los peces
   for (const c of new Set(CASAS.flatMap((c) => [c.img, c.inv].filter(Boolean)))) pide('casa' + c, EXT + 'Houses/' + c + '.png')
   CULTIVOS.flat().forEach((u) => pide(u, u))
   for (const [k, l] of Object.entries(BICHOS)) l.forEach((u, i) => pide(k + i, u))
@@ -261,6 +312,11 @@ function construir() {
   spr(I.pila, 2, 5, 43, 38, 41.5 * T, 12.6 * T); ocupa(41.5 * T, 12.4 * T, 20)
   spr(I.baldes, 2, 1, 11, 15, 29 * T, 13.4 * T); spr(I.barriles, 9, 9, 15, 17, 39.3 * T, 13.6 * T)
   spr(I.espanta, 9, 5, 14, 27, (PARCELA.x + 0.5) * T, (PARCELA.y + 3.2) * T)
+  // gallinero (con su versión nevada del pack) y establo con el caballo, al este del corral (el de invierno se nieva solo)
+  const corta = (im, x, y, w, h) => { const c = lienzo(w, h); c.getContext('2d').drawImage(im, x, y, w, h, 0, 0, w, h); return c }
+  const despeja = (tx, ty, w, h) => { for (let x = tx - w / 2; x <= tx + w / 2; x += 1) for (let y = ty - h; y <= ty + 0.5; y += 1) ocupa(x * T, y * T, 12) }
+  if (I.gallinero) { const c = corta(I.gallinero, 13, 2, 55, 78); spr(c, 0, 0, 55, 78, GALLINERO[0] * T, GALLINERO[1] * T, { inv: corta(I.gallinero, 13, 82, 55, 78), solidoAlto: 34 }); despeja(GALLINERO[0], GALLINERO[1], 4.5, 5) }
+  if (I.establo) { const c = corta(I.establo, 24, 10, 76, 54); spr(c, 0, 0, 76, 54, ESTABLO[0] * T, ESTABLO[1] * T, { inv: nevada(c), solidoAlto: 26 }); despeja(ESTABLO[0], ESTABLO[1] + 1.5, 6, 5) }
   // pueblo: fuente en la plaza, faroles, tablón, letreros, tendedero, picnic, pajarera
   objetos.push({ tipo: 'fuente', x: PLAZA[0] * T, y: (PLAZA[1] + 1.2) * T }); ocupa(PLAZA[0] * T, PLAZA[1] * T, 30)
   for (const [fx, fy] of [[PLAZA[0] - 4.2, PLAZA[1] - 2.5], [PLAZA[0] + 4.6, PLAZA[1] - 2.5], [PLAZA[0] - 4.2, PLAZA[1] + 3.6], [PLAZA[0] + 4.6, PLAZA[1] + 3.6], [30, 26.9], [60, 26.9], [104, 26.9]]) { spr(I.farol, 4, 1, 25, 37, fx * T, fy * T, { luz: [0, -30] }); ocupa(fx * T, fy * T, 8) }
@@ -270,7 +326,7 @@ function construir() {
   spr(I.picnic, 50, 2, 44, 44, 52 * T, 38 * T, { plano: true, ay: 22 }); ocupa(52 * T, 37 * T, 26)
   spr(I.pajarera, 3, 10, 11, 21, 62 * T, 14.6 * T)
   spr(I.pila, 2, 5, 43, 38, 92 * T, 47.2 * T); spr(I.baldes, 51, 3, 10, 12, 76.2 * T, 23.5 * T)
-  objetos.push({ tipo: 'muneco', x: (PLAZA[0] + 2.8) * T, y: (PLAZA[1] + 4.2) * T })
+  objetos.push({ tipo: 'muneco', x: (PLAZA[0] + 3.4) * T, y: (PLAZA[1] + 6.6) * T })
   // más muñecos de nieve (solo se ven en invierno)
   for (const [mx, my] of [[34, 27.8], [70.5, 28.4], [95, 48.4], [12, 30]]) { objetos.push({ tipo: 'muneco', x: mx * T, y: my * T }); ocupa(mx * T, my * T, 10) }
   // plaza: carritos de comida, quiosco, mercadito de cajas, bancas, teléfono
@@ -279,7 +335,8 @@ function construir() {
   pon(I.algodon, 0, 0, 32, 48, 88.4, 33.6)
   pon(I.helados, 0, 0, 32, 48, 93.4, 34.8)
   for (let i = 0; i < 5; i++) pon(I.cajas, 48 + i * 16, 32 + (i % 2) * 16, 16, 16, 84.4 + i, 28.5)
-  pon(I.banca, 32, 0, 32, 32, 79, 39.4); pon(I.banca, 32, 0, 32, 32, 85.4, 39.4)
+  // bancas de lado a cada costado de la fuente, mirando hacia ella (la hoja trae la de lado mirando a la derecha; la otra se voltea)
+  pon(I.banca, 10, 2, 12, 28, 78.9, 37.4); pon(I.banca, 10, 2, 12, 28, 85.1, 37.4, { espejo: true })
   // caravana amarilla al oeste de la plaza y la casita del perro con su tina
   pon(I.caravana, 560, 0, 112, 96, 69.4, 33.8)
   if (I.caravana) for (let dx = -3; dx <= 3; dx += 1.5) ocupa((69.4 + dx) * T, 32.5 * T, 16)
@@ -322,7 +379,7 @@ function construir() {
   const zona = (x, y, w, h) => ({ x, y, w, h })
   const anim = (tipo, var_, n, z, v) => { for (let i = 0; i < n; i++) animales.push({ tipo, img: I[tipo + (var_ + i) % (BICHOS[tipo]?.length || 1)], x: (z.x + 1.5 + r() * (z.w - 3)) * T, y: (z.y + 1.5 + r() * (z.h - 3)) * T, zona: z, v, vx: 0, vy: 0, espera: r() * 3, f: r() * 4, volteo: r() < 0.5 }) }
   anim('vaca', 0, 2, CORRAL, 7); anim('oveja', 0, 2, CORRAL, 7); anim('cerdo', 0, 1, CORRAL, 8); anim('cabra', 0, 1, CORRAL, 8)
-  anim('gallina', 0, 4, zona(26, 11, 14, 4), 10); anim('pollito', 0, 3, zona(26, 11, 14, 4), 9)
+  { const n0 = animales.length; anim('gallina', 0, 4, zona(26, 11, 14, 4), 10); anim('pollito', 0, 3, zona(26, 11, 14, 4), 9); for (let i = n0; i < animales.length; i++) animales[i].gallinero = true }
   anim('gallina', 2, 2, zona(68, 38, 8, 5), 10)
   anim('pato', 0, 3, zona(ESTANQUE[0] - ESTANQUE[2] + 1.5, ESTANQUE[1] - ESTANQUE[3] + 1, ESTANQUE[2] * 2 - 2, ESTANQUE[3] * 2 - 1.5), 6)
   anim('pato', 1, 2, zona(LAGO[0] - 6, LAGO[1] - 3, 12, 5), 6)
@@ -333,6 +390,7 @@ function construir() {
   let n0 = animales.length; anim('zorro', 0, 3, zona(4, 36, 20, 14), 18); anim('zorro', 1, 1, zona(98, 50, 16, 8), 18); temporada(n0, [2])
   n0 = animales.length; anim('venado', 0, 2, zona(5, 36, 20, 14), 10); anim('venado', 0, 2, zona(96, 50, 18, 8), 10); temporada(n0, [3])
   n0 = animales.length; anim('capibara', 0, 2, zona(ESTANQUE[0] - 6, ESTANQUE[1] + 2.5, 12, 4), 5); temporada(n0, [0, 1, 2])
+  n0 = animales.length; anim('pinguino', 0, 3, zona(LAGO[0] - 7, LAGO[1] - 3, 14, 6), 9); anim('pinguinito', 0, 2, zona(LAGO[0] - 5, LAGO[1] - 2, 10, 4), 7); temporada(n0, [3]) // pasean por el lago helado
   // abejas: enjambres en algunos árboles (y colmenas colgando en unos pocos); grillos saltando en el pasto
   const arboles = objetos.filter((o) => o.tipo === 'arbol' && o.x > 20 * T && o.x < 112 * T && o.y > 12 * T && o.y < 52 * T)
   A.abejas = []; for (let i = 0; i < 12 && arboles.length; i++) { const a = arboles[Math.floor(hash(i, 77) * arboles.length)]; A.abejas.push({ x: a.x, y: a.y, f: i * 1.7, colmena: i < 4 }) }
@@ -350,13 +408,13 @@ function construir() {
     } else if (o.tipo === 'arbol' || o.tipo === 'frutal') solidos.push([o.x - 5, o.y - 6, o.x + 5, o.y])
     else if (o.tipo === 'pozo') solidos.push([o.x - 13, o.y - 14, o.x + 13, o.y])
     else if (o.tipo === 'fuente') solidos.push([o.x - 22, o.y - 22, o.x + 22, o.y])
-    else if (o.tipo === 'spr' && !o.plano) solidos.push([o.x - o.ax + 1, o.y - Math.min(o.w > 60 ? 30 : 8, o.h * 0.4), o.x - o.ax + o.w - 1, o.y + 1])
+    else if (o.tipo === 'spr' && !o.plano) solidos.push([o.x - o.ax + 1, o.y - (o.solidoAlto ?? Math.min(o.w > 60 ? 30 : 8, o.h * 0.4)), o.x - o.ax + o.w - 1, o.y + 1])
   }
   // partículas
   const rs = semilla(9)
   for (let i = 0; i < 160; i++) copos.push({ x: rs(), y: rs(), v: 0.5 + rs(), f: rs() * 6.28, c: rs() })
   for (let i = 0; i < 70; i++) luciernagas.push({ x: rs() * MW, y: rs() * MH, f: rs() * 6.28, v: 3 + rs() * 5 })
-  for (let i = 0; i < 12; i++) mariposas.push({ x: rs() * MW, y: rs() * MH, f: rs() * 6.28, fila: Math.floor(rs() * 10) })
+  for (let i = 0; i < 30; i++) mariposas.push({ x: rs() * MW, y: rs() * MH, f: rs() * 6.28, fila: Math.floor(rs() * 10) })
   // agua con vida: nenúfares flotando, juncos y totoras en la orilla, ranas sobre algunas hojas
   const agua = (x, y) => esAgua(x + 0.5, y + 0.5)
   A.nenufares = []; A.juncos = []; A.ranas = []
@@ -398,6 +456,9 @@ const BESTIARIO = {
   capibara: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
   conejo: { cel: 16, ax: 8, ay: 14, anda: 0, quieta: 0, n: 4, mira: 'izq' },
   cuervo: { cel: 32, ax: 16, ay: 30, anda: 2, quieta: 0, n: 5, mira: 'izq', picotea: true },
+  // pingüinos (solo en invierno, sobre el lago helado): fila 0 de frente, 1 de lado (mira a la izquierda), 2 de espaldas
+  pinguino: { cel: 16, ax: 8, ay: 15, anda: 1, quieta: 0, n: 4, mira: 'izq', abajo: 0, arriba: 2 },
+  pinguinito: { cel: 16, ax: 8, ay: 15, anda: 1, quieta: 0, n: 4, mira: 'izq', abajo: 0, arriba: 2 },
 }
 
 // ============ personas: capas del personaje modular (piel, ropa, ojos, pelo, accesorio y herramienta) ============
@@ -409,6 +470,11 @@ const ANIMS = {
   corre: { dir: '3. Run', n: 8, vel: 15, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   riega: { dir: '7. Watering', n: 8, vel: 7, arma: 'Weapons/Watering/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   pesca: { dir: '12.1. Fishing - Wait', n: 4, vel: 3, arma: 'Weapons/1.png', molde: { piel: 1, ropa: 'Blue', pelo: 'Standard/Ginger' } },
+  // pesca del modo jugar: lanzar, sentir la picada, recoger el sedal y alzar lo atrapado (ver «pesca» más abajo)
+  lanza: { dir: '12. Fishing - Cast', n: 15, vel: 18, arma: 'Weapons/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  pica: { dir: '12.2. Fishing - Bite', n: 8, vel: 12, arma: 'Weapons/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  recoge: { dir: '12.3. Fishing - Reel', n: 4, vel: 10, arma: 'Weapons/1.png', ojos: 'Green', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  saca: { dir: '12.4. Fishing - Catch', n: 4, vel: 6, arma: 'Weapons/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   azada: { dir: '4. Pickaxe, Hoe and Catching insects', n: 6, vel: 7, arma: 'Weapons/Hoe/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   hoz: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Sickle/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   hacha: { dir: '5. Axe and Sickle', n: 6, vel: 12, arma: 'Weapons/Axe/1.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
@@ -416,9 +482,29 @@ const ANIMS = {
   duerme: { dir: '19. Sleep', n: 2, vel: 1.1, dormir: true },
   sienta: { dir: '18. Setting', n: 1, vel: 1, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } }, // en el sofá de casa y en el banco del manantial
   acaricia: { dir: '13.3 Carrying - Pick Up', n: 4, vel: 2.4, cuadros: [0, 0, 1] }, // agachado junto al perro, dándole palmaditas (el «Petting» del pack es a la altura de un caballo)
+  // en bicicleta (capas del pack: de frente y de espaldas la bici va debajo del cuerpo; de lado, delante; ver arma)
+  bici: { dir: '15. Bicycle - Idle', n: 2, vel: 2, bici: 'Red', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  pedalea: { dir: '15.1 Bicycle - Run', n: 4, vel: 10, bici: 'Red', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  // a caballo (el caballo mide 32×48; el jinete va arriba, en las primeras 32 filas; la carpeta del pelo aquí se llama «Hair»)
+  monta: { dir: '14. Horse - Idle', n: 2, vel: 2, caballo: '1', silla: 'Black', pelos: 'Hair', alto: 48, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  trota: { dir: '14.1 Horse - Walk', n: 4, vel: 9, caballo: '1', silla: 'Black', pelos: 'Hair', alto: 48, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  galopa: { dir: '14.2 Horse - Run', n: 6, vel: 13, caballo: '1', silla: 'Black', pelos: 'Hair', alto: 48, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  // con paraguas cuando llueve (el paraguas va encima de todo)
+  paraguas: { dir: '17 Umbrela - Idle', n: 4, vel: 4, paraguas: 'Red', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  paraguasAnda: { dir: '17.1 Umbrela - Walk', n: 6, vel: 10, paraguas: 'Red', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  paraguasCorre: { dir: '17.2 Umbrela - Run', n: 8, vel: 15, paraguas: 'Red', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  // golpe y desmayo en el bosque (el golpe trae sus propios cuadros en blanco: el destello del impacto); el desmayo se ve una vez y se queda en el suelo
+  herido: { dir: '10. Damage', n: 4, vel: 12, cuadros: [0, 2], molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  muere: { dir: '11. Death', n: 4, vel: 5, unaVez: true, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  // nadando en el mar de la playa: solo asoman la cabeza y los brazos (el pack no trae ropa para estas)
+  flota: { dir: '24. Swim - Idle', n: 4, vel: 4, sinRopa: true, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  nada: { dir: '24.3 Swim - Swim', n: 4, vel: 8, sinRopa: true, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  atrapa: { dir: '4. Pickaxe, Hoe and Catching insects', n: 6, vel: 12, arma: 'Weapons/Bug net.png', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } }, // red para bichos
   flauta: { dir: '22. Flute', n: 6, vel: 6, arma: ['Flute.png', 'Fx.png'], ojos: 'Green' }, // la flauta y sus notitas van en capas aparte; toca con los ojos cerrados (el pack solo trae esos)
 }
 const DIR_I = { abajo: 0, arriba: 1, der: 2, izq: 2 }
+// casas de vecinos que se pueden visitar (índice en CASAS → interior y nombre)
+const VECINO_CASA = { 1: ['v-cocina', 'Casa de Gaston, el chef'], 2: ['v-herreria', 'Herrería de Alaric'], 3: ['v-musica', 'Casa de los músicos'], 4: ['v-lectura', 'Casa de los libros'], 6: ['v-jardin', 'Casa del jardín'], 7: ['v-gatos', 'Casa de los gatos'], 8: ['v-taller', 'Taller de pintura'] }
 const NI = "Character/NPC'S/Child/PNG/"
 const ANIMS_N = { quieto: { dir: 'Idle', n: 2, vel: 3 }, anda: { dir: 'Walk', n: 4, vel: 8 } }
 // herramienta o instrumento encima del personaje (una capa o varias juntas, p. ej. la flauta y sus notas)
@@ -442,7 +528,7 @@ async function arma(p) {
     if (!p.usa.includes(k)) continue
     const capas = a.dormir
       ? { piel: `Skins/${p.piel}.png`, ojos: `Eyes/${p.ojos.split('/')[0]}/Green.png`, pelo: `Hair's/${p.pelo}.png` } // dormido: ojos cerrados (una sola versión por género)
-      : { piel: `Skins/${p.piel}.png`, ropa: `Clothers/Farm/${p.ropa}.png`, ojos: `Eyes/${a.ojos ? p.ojos.split('/')[0] + '/' + a.ojos : p.ojos}.png`, pelo: `Hair's/${p.pelo}.png`, acc: p.acc && `Acc/${p.acc}.png`, acc2: p.acc2 && `Acc/${p.acc2}.png` }
+      : { piel: `Skins/${p.piel}.png`, ropa: !a.sinRopa && `Clothers/Farm/${p.ropa}.png`, ojos: `Eyes/${a.ojos ? p.ojos.split('/')[0] + '/' + a.ojos : p.ojos}.png`, pelo: `${a.pelos || "Hair's"}/${p.pelo}.png`, acc: p.acc && `Acc/${p.acc}.png`, acc2: p.acc2 && `Acc/${p.acc2}.png` }
     const ims = {}
     await Promise.all(Object.entries(capas).map(async ([k, u]) => {
       if (!u) return
@@ -472,8 +558,13 @@ async function arma(p) {
       viste(L, p.vecino, a.n)
       for (const [k, D] of Object.entries(L)) { const cc = ims[k] || (ims[k] = lienzo(W, 32)); cc.getContext('2d').putImageData(D, 0, 0) }
     }
-    const c = lienzo(a.n * 4 * 32, 32), g = c.getContext('2d')
+    const c = lienzo(a.n * 4 * 32, a.alto || 32), g = c.getContext('2d')
+    if (a.caballo) for (const u of ['Horse/Shadow.png', 'Horse/' + a.caballo + '.png', 'Horse/Saddle/' + a.silla + '.png']) { const im = await cargar(PJ + a.dir + '/' + u); if (im) g.drawImage(im, 0, 0) } // el caballo y su silla debajo del jinete
+    const bici = a.bici ? await cargar(PJ + a.dir + '/Bicycle/All/' + a.bici + '.png') : null, V = a.n * 32 // V: ancho de una vista
+    if (bici) g.drawImage(bici, 0, 0, 2 * V, 32, 0, 0, 2 * V, 32) // de frente y de espaldas: la bici queda debajo del cuerpo (como en los personajes ya hechos del pack)
     for (const k of ['atras', 'piel', 'ropa', 'ojos', 'pelo', 'acc2', 'acc', 'frente']) if (ims[k]) g.drawImage(ims[k], 0, 0)
+    if (bici) g.drawImage(bici, 2 * V, 0, 2 * V, 32, 2 * V, 0, 2 * V, 32) // de lado: el cuadro y la canasta delante de la pierna
+    if (a.paraguas) { const im = await cargar(PJ + a.dir + '/Umbrela/' + a.paraguas + '.png'); if (im) g.drawImage(im, 0, 0) }
     out[k] = { img: c, arma: a.arma ? await capasArma(a) : null }
   }
   return out
@@ -500,7 +591,7 @@ async function adaptaCapas(a, capas, ims) {
   const cab = ['ojos', 'pelo', 'acc', 'acc2'].filter((q) => capas[q])
   const faltan = cab.filter((q) => !tiene(q))
   if (!faltan.length) return out
-  const [pa, pq] = await Promise.all([lee(a.dir, `Hair's/${m.pelo}.png`), lee(Q.dir, `Hair's/${m.pelo}.png`)])
+  const [pa, pq] = await Promise.all([lee(a.dir, `${a.pelos || "Hair's"}/${m.pelo}.png`), lee(Q.dir, `Hair's/${m.pelo}.png`)])
   if (!pa || !pq) return null
   for (const q of faltan) {
     let src = await lee(Q.dir, capas[q])
@@ -568,7 +659,7 @@ const ida = (pts, esperas = 2) => { const g = pts.map((p) => ({ ir: P(...p) }));
 const visita = (c, desde) => { const [px, py] = puerta(c); return [{ ir: P(px, desde) }, { ir: P(px, py + 0.3) }, { puerta: 5 + hash(px, py) * 4 }, { ir: P(px, desde) }] }
 const GENTE = [
   // Darlan (yo): el que pasea solo por el pueblo y el que manejas en «Modo jugar»
-  { yo: true, id: 'darlan', piel: 4, ropa: 'Red', ojos: 'Male/Black', pelo: 'Standard/Black', retoque: 'darlan', usa: ['quieto', 'anda', 'corre', 'riega', 'hoz', 'hacha', 'duerme', 'sienta', 'acaricia', 'flauta'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
+  { yo: true, id: 'darlan', piel: 4, ropa: 'Red', ojos: 'Male/Black', pelo: 'Standard/Black', retoque: 'darlan', usa: ['quieto', 'anda', 'corre', 'riega', 'hoz', 'hacha', 'duerme', 'sienta', 'acaricia', 'flauta', 'lanza', 'pesca', 'pica', 'recoge', 'saca', 'bici', 'pedalea', 'monta', 'trota', 'galopa', 'paraguas', 'paraguasAnda', 'paraguasCorre', 'herido', 'muere', 'flota', 'nada', 'atrapa'], en: [PUERTA[0], PUERTA[1] + 2], vel: 34, guion: GUION },
   { piel: 1, ropa: 'Blue', ojos: 'Male/Brown', pelo: 'Standard/Ginger', acc: 'Farm', usa: ['quieto', 'pesca', 'anda'], en: [12.5, 19.6], vel: 22, guion: [{ pesca: 40, dir: 'arriba' }], casa: [[12.5, 22.6], [24.5, 25], [66.06, 25], [66.06, 22.3]] },
   { piel: 3, ropa: 'Pink', ojos: 'Female/Green', pelo: 'Lyria/Blonde', usa: ['quieto', 'anda'], en: [PLAZA[0] - 1.2, 38.6], vel: 18, guion: [{ charla: 3, dir: 'der' }, { espera: 3.4, dir: 'der' }], casa: [[82, 41.5], [82, 45], [89.7, 45.2], [89.7, 42.3]] },
   { piel: 4, ropa: 'Green', ojos: 'Male/Black', pelo: 'Sebastian/Black', usa: ['quieto', 'anda'], en: [PLAZA[0] + 1.0, 38.6], vel: 18, guion: [{ espera: 3, dir: 'izq' }, { charla: 3.4, dir: 'izq' }], casa: [[82.3, 44.8], [65.75, 45.1], [65.75, 42.3]] },
@@ -669,6 +760,49 @@ function sacude(o, frutas = null) {
 }
 const inv = { sel: 0, items: {}, orden: [] }
 function guarda(k) { if (!inv.items[k]) { inv.items[k] = 0; inv.orden.push(k) } inv.items[k]++; avisa('inv', inv); avisa('recoge', { k, nombre: ITEMS[k]?.nombre || k, n: inv.items[k] }) }
+// lo pescado va todo en una casilla («Pescado»): el ícono es el del último pez y el nombre lleva la cuenta por especie
+ITEMS.pescado = { nombre: 'Pescado', ic: null }
+function guardaPez(k) {
+  inv.peces ??= {}; inv.peces[k] = (inv.peces[k] || 0) + 1
+  if (!inv.items.pescado) { inv.items.pescado = 0; inv.orden.push('pescado') }
+  inv.items.pescado++; ITEMS.pescado.ic = 'pez:' + k
+  ITEMS.pescado.nombre = 'Pescado: ' + Object.entries(inv.peces).map(([q, n]) => ITEMS['pez:' + q].nombre + (n > 1 ? ' ×' + n : '')).join(', ')
+  avisa('inv', inv)
+  return inv.peces[k]
+}
+// lo atrapado con la red va en una casilla («Bichos»); al tocarla se abre la colección (ver jugar.js)
+ITEMS.bichos = { nombre: 'Bichos', ic: null }
+function guardaBicho(k) {
+  inv.bichos ??= {}; inv.bichos[k] = (inv.bichos[k] || 0) + 1
+  if (!inv.items.bichos) { inv.items.bichos = 0; inv.orden.push('bichos') }
+  inv.items.bichos++; ITEMS.bichos.ic = 'bicho:' + k
+  ITEMS.bichos.nombre = `Bichos (${Object.keys(inv.bichos).length} de ${INSECTOS.length}) · toca para ver la colección`
+  avisa('inv', inv)
+  return inv.bichos[k]
+}
+// colección para el libro: todas las especies, con lo atrapado (las que faltan salen como silueta)
+function coleccion(tipo) {
+  if (tipo === 'bichos') return { titulo: 'Colección de bichos', lista: INSECTOS.map((b) => ({ nombre: b.nombre, n: inv.bichos?.[b.k] || 0, rz: b.rz, ic: icono('bicho:' + b.k) })) }
+  if (tipo === 'pescado') return { titulo: 'Colección de peces', lista: Object.values(PECES).flat().map(([k, nombre, , rz]) => ({ nombre, n: inv.peces?.[k] || 0, rz, ic: icono('pez:' + k) })) }
+  return null
+}
+// red: barre frente al personaje; atrapa una mariposa, abeja, grillo u oruga que esté ahí (vuelve a aparecer en un rato)
+function atrapaBicho(g) {
+  const [fx, fy] = frente(g, 14), t = juego.t, cerca = (x, y, r = 22) => Math.hypot(x - fx, (y - fy) * 1.2) < r, libre = (o) => !(o.vuelve > t)
+  let h = null
+  if (juego.modo === 'fuera') {
+    const eo = estAhora()
+    if (eo < 2 && vivo.lluvia < 0.3) { const m = mariposas.find((m) => libre(m) && cerca(m.x, m.y + 8, 24)); if (m) h = { fila: m.fila, o: m } }
+    if (!h && eo < 2 && !esNoche()) { const a = (A.abejas || []).find((a) => libre(a) && cerca(a.x, a.y - 4, 30)); if (a) h = { k: 'abeja', o: a } }
+    if (!h && eo < 3) { const q = (A.grillos || []).find((q) => libre(q) && cerca(q.x, q.y)); if (q) h = { k: 'grillo', o: q } }
+    if (!h && eo < 2) { const b = A.bichitos.find((b) => b.k === 'oruga' && libre(b) && cerca(b.x, b.y)); if (b) h = { k: 'oruga', o: b } }
+  } else if (juego.modo === 'bosque' && bosque && !esNoche()) { const m = bosque.mariposas.find((m) => libre(m) && cerca(m.x, m.y, 26)); if (m) h = { fila: m.fila, o: m } }
+  if (!h) return
+  h.o.vuelve = t + 40
+  const k = h.k || especieMariposa(h.fila), n = guardaBicho(k), it = ITEMS['bicho:' + k]
+  efecto('atrapa')
+  avisa('mensaje', { titulo: n === 1 ? '¡Nuevo en la colección!' : '¡Atrapado!', texto: n === 1 ? `${it.nombre}. Toca la casilla «Bichos» para ver tu colección.` : `${it.nombre} · llevas ${n}.` })
+}
 function icono(k) {
   const h = HERRAMIENTAS.find((x) => x.k === k), it = ITEMS[k], { I } = A
   if (h) return { img: I[h.ic], sx: 0, sy: 0 }
@@ -764,6 +898,10 @@ function libreFuera(x, y) {
   }
   return true
 }
+// busca el hueco libre más cercano dentro de la casa (en espiral de medio tile)
+function sitioLibre(g) {
+  for (let r = 4; r <= 64; r += 4) for (let a = 0; a < 16; a++) { const x = g.x + Math.cos(a * Math.PI / 8) * r, y = g.y + Math.sin(a * Math.PI / 8) * r; if (y < (casa.AL - 1) * T - 4 && libreDentro(x, y)) { g.x = x; g.y = y; return } }
+}
 function libreDentro(x, y) {
   for (const [dx, dy] of PIES) { const tx = Math.floor((x + dx) / T), ty = Math.floor((y + dy) / T); if (ty >= casa.AL) continue; if (casa.bloque[ty]?.[tx] !== false) return false }
   return true
@@ -779,20 +917,48 @@ const armando = {} // promesas en curso: el interior se arma una sola vez aunque
 function interior(id) { return casas[id] ? Promise.resolve(casas[id]) : (armando[id] ||= armaCasa(id)) }
 async function armaCasa(id) {
   const c = await armaInterior(id)
-  const M = (tipo, x, y, zona, v) => ({ tipo, img: A.I[tipo + '0'], x: x * T, y: y * T, zona, v, vx: 0, vy: 0, espera: 1, f: 0, volteo: false })
+  const M = mascota
   if (id === 'darlan') c.mascotas = [M('gato', 25, 22, { x: 17, y: 17, w: 18, h: 7 }, 10), M('perro', 9, 23, { x: 1, y: 17, w: 15, h: 7 }, 14)]
-  else {
+  else if (id !== 'nathaly') { // casas nuevas: el personaje que vive ahí y, en la casa de los gatos, sus gatos
+    c.mascotas = c.tema === 'gatos' ? [M('gato', 4, 7, { x: 1, y: 5, w: 15, h: 4 }, 10), M('gato', 12, 8, { x: 1, y: 5, w: 15, h: 4 }, 8)] : []
+    if (c.npc) c.npc = await armaNpc(c.npc, c)
+  } else {
     c.mascotas = [M('kirara', 17, 9, { x: 1, y: 4, w: 22, h: 8 }, 9)]
     // Nathaly dentro de su casa (cuando ya se recogió): junto al sofá, mira a Darlan si se acerca
     const n = nathaly(); c.ella = { id: 'nathaly', anims: n.anims, x: 4 * T, y: 7.7 * T, dir: 'abajo', t: 0, pasoT: 0, alfa: 1, anda: false, accion: '', charla: false, est: 'fuera' }
   }
   return (casas[id] = c)
 }
-function entra(id = 'darlan') {
+const mascota = (tipo, x, y, zona, v, img = A.I[tipo + '0']) => ({ tipo, img, x: x * T, y: y * T, zona, v, vx: 0, vy: 0, espera: 1, f: 0, volteo: false })
+// personajes de las casas nuevas: la bruja se arma con capas como los vecinos; el chef, el herrero y el pirata traen su hoja hecha
+const HOJA_NPC = { chef: "Character/NPC'S/Chef/Premade/Gaston/Chef Sprites Idle.png", herrero: "Character/NPC'S/Blacksmith/Premade/Alaric/Blacksmith Idle.png", pirata: "Character/NPC'S/Pirate/Premade/OLD/Idle.png" }
+async function armaNpc(n, c) {
+  let anims = null
+  if (n.id === 'bruja') anims = await arma({ piel: 2, ropa: 'Purple', ojos: 'Female/Green', pelo: 'Lyria/Black', acc: 'Wizard', usa: ['quieto'] }) // solo quieta: no camina
+  else {
+    const im = await cargar(HOJA_NPC[n.id]); if (!im) return null
+    let h = im // el pirata viene en rejilla de 4×4 (una fila por dirección): se pasa a una sola tira abajo-arriba-lado
+    if (im.height > 32) { h = lienzo(384, 32); const g = h.getContext('2d'); for (let f = 0; f < 3; f++) g.drawImage(im, 0, f * 32, 128, 32, f * 128, 0, 128, 32) }
+    anims = { quieto: { img: h, def: { n: 4, vel: 3 } } }
+  }
+  if (c.bloque[Math.floor(n.y)]) c.bloque[Math.floor(n.y)][Math.floor(n.x)] = true // no se le atraviesa
+  return { id: n.id, anims, x: n.x * T, y: n.y * T, dir: n.dir || 'abajo', dir0: n.dir || 'abajo', t: 0, pasoT: 0, alfa: 1, anda: false, accion: '' }
+}
+// en el gallinero están las gallinas que se refugiaron (con lluvia o de noche); si no hay ninguna, unas que se quedaron adentro
+function gallinasDentro() {
+  const z = { x: 1, y: 3.5, w: 9, h: 4 }, dentro = animales.filter((a) => a.gallinero && a.refugio === 'dentro')
+  const lista = dentro.length ? dentro : [{ tipo: 'gallina', img: A.I.gallina1 }, { tipo: 'gallina', img: A.I.gallina2 }, { tipo: 'pollito', img: A.I.pollito0 }]
+  return lista.slice(0, 8).map((a, i) => mascota(a.tipo, 2 + ((i * 2.3) % 7), 4.6 + (i % 3) * 0.9, z, a.tipo === 'pollito' ? 9 : 10, a.img))
+}
+function entra(id = 'darlan', salida = null) {
   if (juego.entrando) return
   juego.entrando = true
+  if (montado()) bajaMontura(gente[0], 16, 26) // la bici o el caballo se quedan afuera, al lado de la puerta
   interior(id).then((c) => cambia(() => {
-    juego.entrando = false; casa = c
+    juego.entrando = false; casa = c; juego.salida = salida
+    if (id === 'gallinero') c.mascotas = gallinasDentro()
+    if (c.npc) c.npc.dir = c.npc.dir0
+    { const g = gente[0]; g.x = c.entrada.x; g.y = c.entrada.y - 8; if (!libreDentro(g.x, g.y)) sitioLibre(g) } // por si algún mueble tapa la entrada
     if (c.ella) { const yaDentro = nathaly()?.est === 'dentro'; Object.assign(c.ella, { est: yaDentro ? 'sentada' : 'fuera', x: 4 * T, y: 7.7 * T, alfa: yaDentro ? 1 : 0, dir: 'abajo' }) }
     const g = gente[0]; juego.modo = 'dentro'; g.x = c.entrada.x; g.y = c.entrada.y - 8; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro')
   }))
@@ -851,13 +1017,87 @@ function entraBosque() {
 function saleBosque(desmayo = false) {
   cambia(() => {
     const g = gente[0]
-    if (desmayo) { g.x = bosque.entrada.x - 10; g.y = bosque.entrada.y; g.dir = 'izq'; g.desmayado = false; juego.vida = 10; juego.sentado = null; juego.invul = 1.5; avisa('mensaje', { titulo: 'Te desmayaste…', texto: 'Despiertas en la entrada del bosque, con todos tus corazones.' }); return }
+    if (desmayo) { const mo = montado(); if (mo) juego.monturas[mo.k] = monturaEnCasa(mo.k); g.x = bosque.entrada.x - 10; g.y = bosque.entrada.y; g.dir = 'izq'; g.desmayado = false; juego.uso = null; g.accion = ''; juego.vida = 10; juego.sentado = null; juego.invul = 1.5; avisa('mensaje', { titulo: 'Te desmayaste…', texto: 'Despiertas en la entrada del bosque, con todos tus corazones.' }); return }
     juego.modo = 'fuera'; g.x = 12 * T; g.y = CAMINO_Y * T + 4; g.dir = 'der'; juego.vida = 10; juego.sentado = null; juego.invul = 0; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
   })
 }
 const libreBosque = (x, y) => { for (const [dx, dy] of PIES) if (bosque.choca(x + dx, y + dy)) return false; return true }
+// ---------- playa (playa.js): se baja por el camino que sale de la granja hacia el sur ----------
+let playa = null, armandoPlaya = null, playaVista = false
+const CAMINO_PLAYA_X = 36 // donde el camino del sur llega al borde del mapa (losetas)
+function entraPlaya() {
+  if (juego.entrando) return
+  juego.entrando = true
+  ;(armandoPlaya ||= armaPlaya(cargar)).then((p) => cambia(() => {
+    playa = p; juego.entrando = false; juego.pesca = null
+    const g = gente[0]; juego.modo = 'playa'; g.x = p.entrada.x; g.y = p.entrada.y; g.dir = 'abajo'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'playa')
+    if (!playaVista) { playaVista = true; setTimeout(() => avisa('mensaje', { titulo: 'La playa', texto: 'Elige la caña (' + (matchMedia('(pointer: coarse)').matches ? 'casilla 4' : 'tecla 4') + ') y úsala mirando al agua para pescar. Desde los muelles y en las ondas del agua pican peces más raros.' }), 700) }
+  })).catch((e) => { juego.entrando = false; console.warn('Playa sin armar', e) })
+}
+function salePlaya() {
+  cambia(() => {
+    const g = gente[0]; juego.pesca = null
+    juego.modo = 'fuera'; g.x = CAMINO_PLAYA_X * T; g.y = MH - 3 * T; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
+  })
+}
+// ---------- bicicleta: estacionada junto a mi casa; con E te subes y te bajas (se queda donde la dejes) ----------
+// montado vas a la velocidad de correr sin gastar energía (la recuperas como al caminar); con Shift pedaleas aún más
+// rápido gastando energía, igual que al correr. Al entrar a una casa te bajas y la dejas en la puerta.
+const VEL_BICI = 118, VEL_TURBO = 170
+// monturas: la bici (junto a mi casa) y el caballo (en el establo). Mismo manejo y mismas velocidades.
+const ESTABLO = [67, 13.4] // pie del establo (losetas), al este del corral
+const MONTURAS = {
+  bici: { titulo: 'Bicicleta', quieto: 'bici', mueve: 'pedalea', turbo: 'pedalea', sonido: 'timbre', radio: 18, casa: () => { const [px, py] = puertaGranja(); return [px + 30, py + 30, 'izq'] } },
+  caballo: { titulo: 'Caballo', quieto: 'monta', mueve: 'trota', turbo: 'galopa', sonido: 'relincho', radio: 22, casa: () => [ESTABLO[0] * T + 4, (ESTABLO[1] + 1.3) * T, 'izq'] },
+}
+const monturaEnCasa = (k) => { const [x, y, dir] = MONTURAS[k].casa(); return { k, z: 'fuera', x, y, dir, monta: false, paso: 0 } }
+const montura = (k) => ((juego.monturas ||= {})[k] ||= monturaEnCasa(k))
+const montado = () => juego.monturas ? Object.values(juego.monturas).find((m) => m.monta) || null : null
+const monturasAqui = (z) => Object.keys(MONTURAS).map((k) => juego.modo === 'fondo' || !juego.monturas?.[k] ? monturaEnCasa(k) : juego.monturas[k]).filter((m) => !m.monta && m.z === z) // las que no has movido siguen en su sitio
+function subeMontura(g, m) {
+  const M = MONTURAS[m.k]; m = montura(m.k); m.monta = true; m.paso = 0; g.x = m.x; g.y = m.y; g.dir = m.dir; efecto(M.sonido, 0.8)
+  const vio = 'vio_' + m.k; if (!juego[vio]) { juego[vio] = true; avisa('mensaje', { titulo: m.k === 'caballo' ? 'A caballo' : 'En bicicleta', texto: 'Vas tan rápido como corriendo, sin cansarte. Mantén ' + (matchMedia('(pointer: coarse)').matches ? 'el joystick al borde' : 'Shift') + (m.k === 'caballo' ? ' para galopar' : ' para ir todavía más rápido') + ' (eso sí gasta energía). Pulsa usar para bajarte.' }) }
+}
+function bajaMontura(g, dx = 0, dy = 0) { const m = montado(); if (!m) return; m.monta = false; m.z = juego.modo === 'dentro' ? 'fuera' : juego.modo; m.x = g.x + dx; m.y = g.y + dy; m.dir = g.dir === 'izq' || g.dir === 'der' ? g.dir : 'der'; g.accion = '' }
+function dibujaMonturaSola(m) {
+  const I = A.I
+  ctx.save(); ctx.translate(Math.round(m.x), Math.round(m.y)); if (m.dir === 'izq') ctx.scale(-1, 1)
+  if (m.k === 'caballo') { if (I.caballoSolo) { const fr = calmo ? 0 : Math.floor(juego.t * 1.5 + m.x) % 2, sx = (4 + fr) * 32; for (const im of [I.sombraCaballo, I.caballoSolo, I.sillaSola]) if (im) ctx.drawImage(im, sx, 0, 32, 48, -16, -41, 32, 48) } } // quieto, de lado, respirando
+  else if (I.biciSola) { ctx.restore(); sombra(m.x, m.y, 7, 0.25); ctx.save(); ctx.translate(Math.round(m.x), Math.round(m.y)); if (m.dir === 'izq') ctx.scale(-1, 1); ctx.drawImage(I.biciSola, 4 * 32, 0, 32, 32, -16, -25, 32, 32) }
+  ctx.restore()
+}
+// desde la arena (o ya en el agua) se puede entrar al mar a nadar; desde los muelles no se salta y nadando no se sube a ellos.
+// En bici o a caballo el agua sigue cerrada. Los jugadores en línea (g = remoto) pueden estar nadando: sin restricción de muelle
+const VEL_NADO = 44
+const librePlaya = (x, y, g = gente[0]) => {
+  const local = g === gente[0], nado = !local || (!montado() && !playa.enMuelle(g.x, g.y)), enAgua = local && playa.aguaEn(g.x, g.y)
+  for (const [dx, dy] of PIES) if (playa.choca(x + dx, y + dy, nado, enAgua)) return false
+  return true
+}
+const DICHOS_SIRENA = [
+  '¡Hola! Casi nadie se acerca a mi roca. ¿Viniste a pescar?',
+  'Esas ondas en el agua son bancos de peces. Si lanzas ahí, pican antes.',
+  'Desde la punta del muelle salen peces más grandes. ¡Inténtalo!',
+  'De noche se acerca el rape, con su lucecita. Dicen que es muy difícil de pescar.',
+  'Me gusta oír a las gaviotas por la mañana. Son ruidosas, pero alegres.',
+  'Cuando el mar está tranquilo, los delfines saltan allá lejos. Mira bien.',
+]
+const INFO_PLAYA = {
+  moai: { titulo: 'Cabeza de piedra', verbo: 'Mirar', texto: 'Mira al mar desde hace muchísimo tiempo. Nadie sabe quién la trajo hasta aquí.' },
+  parrilla: { titulo: 'Parrilla', verbo: 'Mirar', texto: 'Todavía huele a pescado asado. Alguien hizo una parrillada hace poco.' },
+  puesto: { titulo: 'Puesto de pescado', verbo: 'Mirar', texto: 'El pescador salió temprano al mar. Volverá con la pesca del día.' },
+  colgado: { titulo: 'Pez espada', verbo: 'Mirar', texto: 'El récord del muelle. ¿Podrás pescar uno así de grande?' },
+  bote: { titulo: 'Barco del pescador', verbo: 'Mirar', texto: 'Está bien amarrado al embarcadero, junto a su casa. Hoy el mar está tranquilo.' },
+  casa: { titulo: 'Casa del pescador', verbo: 'Tocar', texto: 'Nadie contesta. En la puerta hay un cartelito: «Salí a pescar. Vuelvo con la marea».' },
+}
 function sale() {
   cambia(() => {
+    const s = juego.salida; juego.salida = null
+    if (s) { // casas nuevas: se vuelve justo frente a la puerta por la que se entró (pueblo, bosque o playa)
+      const g = gente[0]; juego.modo = s.modo; g.x = s.x; g.y = s.y; g.dir = 'abajo'; ajustar(); juego.camx = g.x; juego.camy = g.y
+      if (s.modo === 'fuera') avisa('modo', 'fuera') // al bosque y a la playa se vuelve sin repetir su tarjeta de título
+      return
+    }
     const g = gente[0], deN = casa?.id === 'nathaly', [px, py] = deN ? puertaNathaly() : puertaGranja()
     juego.modo = 'fuera'; g.x = px; g.y = py + (deN ? 12 : 32); g.dir = 'abajo'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'fuera')
   })
@@ -1041,6 +1281,69 @@ const adentro = () => !!casa && (juego.modo === 'dentro' || (juego.modo === 'fon
 const mira = (o, x, y) => { const dx = x - o.x, dy = y - o.y; o.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'izq' : 'der') : dy > 0 ? 'abajo' : 'arriba' }
 // usar una herramienta: Darlan se queda quieto mientras dura la animación y el efecto llega a mitad del golpe
 function usa(accion, fn) { if (juego.uso) return; juego.uso = { accion, t: 0, dur: accion === 'riega' ? 1.15 : 0.5, fn, hecho: false } }
+// ---------- pesca (caña, herramienta 4): en la playa y en el lago / estanque del pueblo ----------
+// lanzar → esperar (el corcho flota) → ¡pica! (hay un instante para tirar: E o A) → recoger → alzar lo atrapado.
+// Moverse o pulsar antes de tiempo recoge el sedal vacío. En las ondas («puntos de pesca») y desde los muelles pica antes y salen peces más raros.
+const BOYA = { der: [20, 7], izq: [-20, 7], abajo: [0, 21], arriba: [0, -29] } // donde termina el sedal de la hoja del pack, desde los pies
+const LANZA_DUR = 15 / 18, RECOGE_DUR = 0.45, SACA_DUR = 1.6
+const aguaParaPescar = (x, y) => juego.modo === 'playa' ? !!playa?.aguaEn(x, y) : juego.modo === 'fuera' && aguaEn(x, y)
+function pescar(g) {
+  const [ox, oy] = BOYA[g.dir], bx = g.x + ox, by = g.y + oy
+  if (juego.modo === 'fuera' && estAhora() === 3 && aguaEn(bx, by)) { avisa('mensaje', { titulo: 'Caña de pescar', texto: 'El agua está congelada. En invierno se pesca en la playa.' }); return }
+  if (!aguaParaPescar(bx, by)) { avisa('mensaje', { titulo: 'Caña de pescar', texto: 'Ponte en la orilla, mirando al agua, para lanzar el anzuelo.' }); return }
+  const punto = juego.modo === 'playa' ? playa.puntos.find((p) => p.t > 1 && Math.hypot(p.x - bx, p.y - by) < 30) : null
+  const muelle = juego.modo === 'playa' && playa.enMuelle(g.x, g.y)
+  const espera = punto ? 1.2 + Math.random() * 2.2 : (muelle ? 2.2 : 2.8) + Math.random() * 5
+  juego.pesca = { fase: 'lanza', t: 0, bx, by, zona: juego.modo === 'playa' ? 'mar' : 'lago', punto, muelle, espera, gira: 0 }
+  efecto('zas', 0.35)
+}
+function eligePez(p) {
+  const l = PECES[p.zona].filter((f) => !f[4] || esNoche())
+  const pesos = p.punto ? [36, 34, 21, 9] : p.muelle ? [50, 31, 15, 4] : [60, 28, 10, 2.5]
+  const hay = [0, 1, 2, 3].filter((rz) => l.some((f) => f[3] === rz))
+  let x = Math.random() * hay.reduce((s, rz) => s + pesos[rz], 0), rz = hay[0]
+  for (const q of hay) { x -= pesos[q]; if (x <= 0) { rz = q; break } }
+  const op = l.filter((f) => f[3] === rz)
+  return op[Math.floor(Math.random() * op.length)]
+}
+function pescando(g, dt) {
+  const p = juego.pesca; p.t += dt; g.anda = false; g.corre = false
+  const mueve = !control.quieto && Math.hypot(control.x, control.y) > 0.5, pulsa = control.accion
+  control.accion = false
+  if (p.fase === 'lanza') { g.accion = 'lanza'; g.pasoT = p.t; if (p.t >= LANZA_DUR) { p.fase = 'espera'; p.t = 0; efecto('plop') } }
+  else if (p.fase === 'espera') {
+    g.accion = 'pesca'; g.pasoT = p.t
+    if (mueve || pulsa) { p.fase = 'recoge'; p.t = 0; p.ok = false }
+    else if (p.t >= p.espera) { p.pez = eligePez(p); p.fase = 'pica'; p.t = 0; p.ventana = [1, 0.85, 0.72, 0.6][p.pez[3]]; g.emote = { c: [3, 12], t: 1 }; efecto('pique') }
+  } else if (p.fase === 'pica') {
+    g.accion = 'pica'; g.pasoT = p.t
+    if (pulsa) { p.fase = 'recoge'; p.t = 0; p.ok = true; efecto('zas', 0.5) }
+    else if (mueve || p.t > p.ventana) { p.fase = 'recoge'; p.t = 0; p.ok = false; p.escapo = true }
+  } else if (p.fase === 'recoge') {
+    g.accion = 'recoge'; g.pasoT = p.t
+    if (p.t >= RECOGE_DUR) {
+      if (!p.ok) { juego.pesca = null; g.accion = ''; if (p.escapo) { efecto('escapa'); avisa('mensaje', { titulo: 'Se escapó…', texto: 'Cuando el corcho se hunda y salga el «!», tira enseguida.' }) } return }
+      p.fase = 'saca'; p.t = 0; efecto('atrapa')
+      const [k, nombre, , rz] = p.pez, n = guardaPez(k)
+      avisa('mensaje', { titulo: '¡' + nombre + '!', texto: RAREZA[rz] + (n === 1 ? ' · es la primera vez que lo pescas.' : ' · llevas ' + n + '.') })
+      if (p.punto && playa) playa.nuevoPunto(p.punto) // ese banco de peces se va a otro lado
+    }
+  } else if (p.fase === 'saca') { g.accion = 'saca'; g.pasoT = Math.min(p.t, 3.5 / 6); if (p.t >= SACA_DUR) { juego.pesca = null; g.accion = '' } }
+}
+// corcho flotando (rojo y blanco); al picar se hunde y salpica. En la mano, lo atrapado sobre la cabeza.
+function dibujaBoya(t) {
+  const p = juego.pesca; if (!p) return
+  const g = gente[0]
+  if (p.fase === 'saca') { const pez = A.I['pez:' + p.pez[0]]; if (pez) { const sube = Math.min(1, p.t / 0.35), y = Math.round(g.y - 30 - sube * 8); ctx.globalAlpha = Math.min(1, p.t / 0.15); ctx.drawImage(pez, 0, 0, 16, 16, Math.round(g.x) - 8, y - 8, 16, 16); if (Math.floor(t * 8) % 2) { ctx.fillStyle = '#fff6c0'; ctx.fillRect(Math.round(g.x) + 7, y - 9, 1, 1); ctx.fillRect(Math.round(g.x) - 9, y - 3, 1, 1) } ctx.globalAlpha = 1 } return }
+  if (p.fase !== 'espera' && p.fase !== 'pica') return
+  const x = Math.round(p.bx), hunde = p.fase === 'pica' ? (Math.floor(p.t * 10) % 2 ? 2 : 1) : 0, y = Math.round(p.by + (calmo ? 0 : Math.sin(t * 3) * 0.6)) + hunde
+  const r = (p.fase === 'pica' ? 3 : 2) + ((t * 1.6) % 1) * 3 // anillo que se abre en el agua
+  ctx.strokeStyle = `rgba(230,250,255,${0.55 * (1 - ((t * 1.6) % 1))})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x + 0.5, y + 1.5, r, r * 0.45, 0, 0, 7); ctx.stroke()
+  ctx.fillStyle = '#2a1a22'; ctx.fillRect(x - 2, y - 3, 5, 6 - hunde)
+  ctx.fillStyle = '#e83b3b'; ctx.fillRect(x - 1, y - 2, 3, 2)
+  if (hunde < 2) { ctx.fillStyle = '#f4f4f4'; ctx.fillRect(x - 1, y, 3, 2 - hunde) }
+  if (p.fase === 'pica') { ctx.fillStyle = '#e8fbff'; for (let i = 0; i < 4; i++) { const a = i * 1.6 + t * 9; ctx.fillRect(Math.round(x + Math.cos(a) * 5), Math.round(y - 2 - Math.abs(Math.sin(a)) * 4), 1, 1) } }
+}
 // dormir en el modo jugar: se acuesta, la pantalla se oscurece, amanece y se levanta junto a la cama
 const SUEÑO = { acostarse: 0.5, negro: 1.4, amanece: 2.2, claro: 3.4, despierta: 4.2 }
 function dormir() {
@@ -1071,6 +1374,7 @@ function juega(dt) {
     return
   }
   if (juego.uso) { const u = juego.uso; u.t += dt; g.accion = u.accion; g.pasoT = u.t; if (!u.hecho && u.t >= u.dur * 0.55) { u.hecho = true; u.fn?.() } if (u.t >= u.dur) juego.uso = null; control.accion = false; return }
+  if (juego.pesca) { pescando(g, dt); return }
   const parado = control.quieto || juego.cambio || g.desmayado
   let ix = parado ? 0 : control.x, iy = parado ? 0 : control.y
   const n = Math.hypot(ix, iy); g.anda = n > 0.15
@@ -1078,25 +1382,42 @@ function juega(dt) {
   // energía: se gasta corriendo y se recupera caminando o quieto. Si se agota, queda «agotado» y solo camina hasta
   // recuperar un 35 % (antes se alternaba correr/caminar cuadro a cuadro y la animación se veía rara)
   if (juego.energia <= 0) juego.agotado = true; else if (juego.energia >= 0.35) juego.agotado = false
-  g.corre = g.anda && !juego.agotado && control.corre
+  g.corre = g.anda && !juego.agotado && control.corre && !g.nada // nadando no se corre
   juego.energia = Math.max(0, Math.min(1, juego.energia + (g.corre ? -0.11 : 0.16) * dt))
+  const mont = montado(), enBici = !!mont
   if (g.anda) {
     ix /= Math.max(1, n); iy /= Math.max(1, n)
     g.dir = Math.abs(ix) > Math.abs(iy) ? (ix < 0 ? 'izq' : 'der') : iy > 0 ? 'abajo' : 'arriba'
-    const v = (g.corre ? 118 : 66) * dt, libre = juego.modo === 'dentro' ? libreDentro : juego.modo === 'bosque' ? libreBosque : libreFuera
-    if (libre(g.x + ix * v, g.y)) g.x += ix * v
-    if (libre(g.x, g.y + iy * v)) g.y += iy * v
+    const v = (enBici ? (g.corre ? VEL_TURBO : VEL_BICI) : g.nada ? VEL_NADO : g.corre ? 118 : 66) * dt, libre = juego.modo === 'dentro' ? libreDentro : juego.modo === 'bosque' ? libreBosque : juego.modo === 'playa' ? librePlaya : libreFuera
+    const atorado = !libre(g.x, g.y) // si quedó dentro de algo (un mueble, una roca), se le deja salir caminando
+    if (atorado || libre(g.x + ix * v, g.y)) g.x += ix * v
+    if (atorado || libre(g.x, g.y + iy * v)) g.y += iy * v
   }
+  if (enBici) { // pedalea / trota mientras avanza (con turbo, más rápido o al galope); quieto, se detiene
+    const b = mont, M = MONTURAS[b.k]; b.paso += dt * (g.anda && g.corre && M.turbo === M.mueve ? 1.5 : 1); b.z = juego.modo; b.x = g.x; b.y = g.y; b.dir = g.dir
+    g.accion = g.anda ? (g.corre ? M.turbo : M.mueve) : M.quieto; g.pasoT = b.paso
+  }
+  // nadando en el mar o la laguna de la playa: solo asoma la cabeza; al entrar y al salir del agua, chapuzón
+  const nada = juego.modo === 'playa' && !!playa && !enBici && playa.aguaEn(g.x, g.y)
+  if (nada !== !!g.nada) { efecto('plop'); if (nada && !juego.vioNado) { juego.vioNado = true; avisa('mensaje', { titulo: 'A nadar', texto: 'El agua está tibia. Nadando se avanza más despacio y no se puede correr; mar adentro se pone muy hondo.' }) } }
+  g.nada = nada
+  if (nada) { g.accion = g.anda ? 'nada' : 'flota'; g.pasoT = g.t }
   let cerca = null, ella = null
+  // puertas: se entra caminando hacia ellas (sin tarjeta de «E para entrar»); se vuelve un poco más abajo para no reentrar
+  const alPie = (px, py, ancho = 8) => Math.abs(g.x - px) < ancho && g.y < py + 4 && g.y > py - 14 && iy < 0
+  const pasa = (destino, modo) => entra(destino, { modo, x: g.x, y: g.y + 10 })
   if (juego.modo === 'fuera') {
     const [px, py] = puertaGranja(), [nx, ny] = puertaNathaly()
     if (Math.abs(g.x - px) < 10 && g.y < py + 8 && g.y > py - 10 && iy < 0) entra('darlan')
     if (Math.abs(g.x - nx) < 8 && g.y < ny + 8 && g.y > ny - 10 && iy < 0) entra('nathaly')
-    for (const c of CASAS) if (!c.granja && !c.id) { const [qx, qy] = puerta(c).map((v) => v * T); if (Math.hypot(g.x - qx, g.y - qy - 6) < 16) cerca = { id: 'cerrada', titulo: 'Casa de un vecino', texto: 'Está cerrada. La que tiene la puerta abierta es la mía, en la granja.' } }
-    if (Math.hypot(g.x - nx, g.y - ny - 6) < 16) cerca = { id: 'puerta', titulo: 'Casa de Nathaly', texto: ellaEnCasa() ? 'Hay luz adentro. Sube a la puerta para entrar.' : 'Sube a la puerta para entrar.' }
+    CASAS.forEach((c, i) => {
+      const v = VECINO_CASA[i]; if (!v) return
+      const [qx, qy] = puerta(c).map((v) => v * T)
+      if (Math.abs(g.x - qx) < 8 && g.y < qy + 8 && g.y > qy - 10 && iy < 0) entra(v[0], { modo: 'fuera', x: qx, y: qy + 12 }) // como en la de Nathaly: se entra subiendo a la puerta
+    })
+    if (alPie(GALLINERO[0] * T + 10, GALLINERO[1] * T + 9)) pasa('gallinero', 'fuera') // la puerta grande roja (la portezuela es de las gallinas)
     for (const a of animales) if (a.tipo === 'kirara' && !a.oculto && Math.hypot(a.x - g.x, a.y - g.y) < 16) cerca = { id: 'kirara', titulo: 'Kirara', a }
     for (const o of gente) if (o !== g && !o.enLinea && o.alfa > 0.5 && Math.hypot(o.x - g.x, o.y - g.y) < 18) cerca = o.especial ? { id: o.id, titulo: o.id === 'nathaly' ? 'Nathaly' : o.id } : { id: 'vecino', titulo: o.nombre || 'Vecino', texto: o.saludo || '¡Hola! Bienvenido al pueblo.', g: o }
-    if (!cerca && Math.hypot(g.x - px, g.y - py - 26) < 34) cerca = { id: 'puerta', titulo: 'Mi casa', texto: 'Sube los escalones para entrar.' }
     // frutales y cultivos: se sacuden o se riegan / cosechan con la herramienta elegida
     if (!cerca) for (const o of A.frutales) if (Math.hypot(o.x - g.x, (o.y - g.y) * 1.4) < 24) { const F = FRUTALES[o.f]; cerca = { id: 'frutal', titulo: F.nombre, verbo: estAhora() === F.fruta && !(o.cosechado > 0) ? 'Sacudir' : 'Golpear', o } }
     if (!cerca && estAhora() < 3) {
@@ -1108,6 +1429,17 @@ function juega(dt) {
     const enCamino = Math.abs(g.y - CAMINO_Y * T) < 2.4 * T
     if (enCamino && g.x < 2 * T && ix < 0) entraBosque()
     if (!cerca && enCamino && g.x < 30 * T) cerca = { id: 'puerta', titulo: 'Camino al bosque', texto: 'Sigue al oeste para entrar al bosque. ¡Cuidado con los slimes!' }
+    // el camino que baja de la granja hacia el sur termina en la playa
+    const bajada = Math.abs(g.x - CAMINO_PLAYA_X * T) < 3 * T
+    if (bajada && g.y > MH - 2.6 * T && iy > 0) entraPlaya()
+    if (!cerca && bajada && g.y > MH - 12 * T) cerca = { id: 'puerta', titulo: 'Camino a la playa', texto: 'Sigue al sur para bajar a la playa.' }
+  } else if (juego.modo === 'playa' && playa) {
+    if (g.y < playa.entrada.y - 4 && iy < 0) { salePlaya(); return }
+    if (g.y < playa.entrada.y + 5 * T && Math.abs(g.x - playa.entrada.x) < 4 * T) cerca = { id: 'puerta', titulo: 'Camino al pueblo', texto: 'Sigue al norte para volver al pueblo.' }
+    const s = playa.sirena
+    if (Math.hypot(g.x - s.x, g.y - s.y) < 70 && playa.aguaEn(...frente(g, 20))) cerca = { id: 'cerrada', titulo: 'Sirena', verbo: 'Hablar', texto: DICHOS_SIRENA[Math.floor(juego.t / 6) % DICHOS_SIRENA.length] }
+    for (const o of playa.objetos) if (o.info && o.info !== 'casa' && Math.hypot(g.x - o.x - (o.infoX || 0), (g.y - o.y + (o.infoY || 0)) * 1.3) < (o.infoY ? 56 : o.infoX ? 18 : 26)) cerca = { id: 'cerrada', ...INFO_PLAYA[o.info] }
+    { const o = playa.objetos.find((o) => o.info === 'casa'); if (o && alPie(o.x + 16, o.y + 3)) pasa('pescador', 'playa') }
   } else if (juego.modo === 'bosque' && bosque) {
     if (g.x > bosque.MW - 8 && ix > 0) { saleBosque(); return }
     // zonas dentro del bosque (para las tarjetas de título): entra cerca del estanque y sale un poco más lejos, así no parpadea en el borde
@@ -1117,13 +1449,15 @@ function juega(dt) {
     if (Math.hypot(g.x - bosque.altar.x, g.y - bosque.altar.y - 18) < 26) cerca = { id: 'cerrada', titulo: 'Altar antiguo', verbo: 'Mirar', texto: 'Una piedra con una nota musical grabada. Brilla un poco… como si esperara una melodía.' }
     if (bosque.orillaFuente(g.x, g.y) < 1.5 && bosque.santuario(g.x, g.y)) cerca = { id: 'cerrada', titulo: 'Manantial de las hadas', verbo: 'Mirar', texto: 'El agua brilla desde el fondo y unas lucecitas con alas giran sobre el estanque. Quédate junto a la orilla para recuperar corazones.' }
     if (bosque.banco && Math.hypot(g.x - bosque.banco.x, g.y - bosque.banco.y) < 22) cerca = { id: 'banco', titulo: 'Banco del manantial', verbo: 'Sentarse', texto: 'Siéntate a escuchar el agua y la música de las hadas.' }
-    if (Math.hypot(g.x - bosque.cripta.x, g.y - bosque.cripta.y - 18) < 30) cerca = { id: 'cerrada', titulo: 'Escalera antigua', verbo: 'Mirar', texto: 'Unos escalones de piedra bajan a la oscuridad. Sale un aire frío… mejor no bajar todavía.' }
+    if (alPie(bosque.cripta.x, bosque.cripta.y + 15, 10)) pasa('cripta', 'bosque') // se baja caminando escaleras abajo
+    if (bosque.torre && alPie(bosque.torre.x, bosque.torre.y)) pasa('mago', 'bosque')
     if (Math.hypot(g.x - bosque.portal.x, g.y - bosque.portal.y - 4) < 34) cerca = { id: 'cerrada', titulo: 'Portal de raíces', verbo: 'Mirar', texto: 'Las raíces están cerradas. Quizá algún día se abran hacia otra parte del bosque.' }
   } else if (casa) {
     if (g.y > (casa.AL - 1) * T - 2) { sale(); return }
     let dm = 1.5 * T
     for (const p of casa.puntos) { const d = Math.hypot(g.x - p.x * T, g.y - p.y * T); if (d < dm) { dm = d; cerca = p } }
     cerca = mueveMascotas(dt, g) || cerca
+    if (casa.npc) { const n = casa.npc; n.t += dt; n.pasoT += dt; if (n.emote) n.emote.t -= dt; if (Math.hypot(g.x - n.x, g.y - n.y) < 44) mira(n, g.x, g.y); else n.dir = n.dir0 }
     if (casa.ella) {
       const e = casa.ella, n = nathaly(), enCasa = ['entrando', 'dentro'].includes(n.est), SITIO = [4 * T, 7.7 * T], ent = [casa.entrada.x, casa.entrada.y - 8]
       e.t += dt; e.pasoT += dt; if (e.emote) e.emote.t -= dt; e.anda = false
@@ -1135,6 +1469,10 @@ function juega(dt) {
       if (e.est !== 'fuera') { ella = e; if (e.est === 'sentada' && Math.hypot(g.x - e.x, g.y - e.y) < 26) cerca = { id: 'nathaly', titulo: 'Nathaly' } }
     }
   }
+  // la bici: subirse si está cerca (y no hay nada más importante delante); montado y quieto, la opción de bajarse
+  let bq = null
+  if (enBici) { if (!cerca && !g.anda) cerca = { id: 'bici', titulo: MONTURAS[mont.k].titulo, verbo: 'Bajarse' } }
+  else for (const m of monturasAqui(juego.modo)) if (Math.hypot(g.x - m.x, (g.y - m.y) * 1.3) < MONTURAS[m.k].radio) { bq = m; cerca = { id: 'bici', titulo: MONTURAS[m.k].titulo, verbo: 'Montar' } } // pegado a la montura, subirse va primero (antes el manantial o un letrero la tapaban)
   marcaCerca(cerca)
   // al acercarse a Nathaly, los dos se saludan con una carita feliz
   if (ella) {
@@ -1145,13 +1483,22 @@ function juega(dt) {
   if (control.accion) {
     control.accion = false
     const h = HERRAMIENTAS[inv.sel]
+    if (enBici) { bajaMontura(g, g.dir === 'izq' ? 10 : -10, 2); g.x += g.dir === 'izq' ? -6 : 6; marcaCerca(null); return } // montado, usar = bajarse
+    if (cercaDe?.id === 'bici' && bq) { subeMontura(g, bq); marcaCerca(null); return }
     if (cercaDe?.id === 'banco' && bosque?.banco) { // sentarse en el banco del manantial
       const b = bosque.banco; juego.sentado = { x: b.x, y: b.y, dir: b.dir, sale: [g.x, g.y], t: 0 }; marcaCerca(null)
       if (!juego.vioBanco) { juego.vioBanco = true; avisa('mensaje', { titulo: 'Sentado junto al manantial', texto: 'Quédate escuchando todo lo que quieras. Muévete o pulsa usar para levantarte.' }) }
       return
     }
+    if (cercaDe?.id === 'entrar') { entra(cercaDe.destino, cercaDe.salida); marcaCerca(null); return }
+    if (g.nada && (!cercaDe || cercaDe.id === 'puerta')) return // nadando no se usan herramientas
+    if (h.k === 'red' && (!cercaDe || cercaDe.id === 'puerta')) { usa('atrapa', () => atrapaBicho(g)); return } // red: atrapa bichos (en el bosque no es un arma)
+    // la caña: frente al agua (playa, lago o estanque del pueblo) lanza el anzuelo
+    if (h.k === 'cana' && (!cercaDe || cercaDe.id === 'puerta') && (juego.modo === 'playa' || juego.modo === 'fuera')) { pescar(g); if (juego.pesca) marcaCerca(null); return }
+    if (juego.modo === 'playa' && (!cercaDe || cercaDe.id === 'puerta')) { usa(h.accion, null); return } // las demás herramientas: solo el gesto
     // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
-    // (con la regadera solo se riega: no es un arma)
+    // (con la regadera solo se riega: no es un arma; la caña tampoco)
+    if (juego.modo === 'bosque' && h.k === 'cana' && !(cercaDe && cercaDe.id !== 'puerta')) { avisa('mensaje', { titulo: 'Caña de pescar', texto: 'Aquí mejor defiéndete con la hoz o el hacha. Para pescar, ve a la playa o al lago del pueblo.' }); return }
     if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { if (h.k === 'regadera') { usa('riega', null); return } usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { const f = h.k === 'hacha' ? 2 : 1; efecto('zas', f === 2 ? 1 : 0.5); golpeaBosque(bosque, g, f); if (!juego.anfitrionB) mandaEv({ k: 'golpe', x: Math.round(g.x), y: Math.round(g.y), dir: g.dir, f }) }); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
     if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
@@ -1169,7 +1516,7 @@ async function jugar(si) {
   // si se pulsa «Modo jugar» antes de que la granja termine de cargar, se espera a que esté lista en vez de romper
   if (!gente.length) await new Promise((ok) => addEventListener('granja:lista', ok, { once: true }))
   const g = gente[0]
-  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null; juego.vida = 10; juego.sentado = null; juego.escena = 'pueblo'; juego.escenaI = 0; juego.escenaT = 0; juego.vuelta = null; g.ruta = null; juego.invul = 0; g.empuje = null; g.desmayado = false
+  juego.durmiendo = null; g.duerme = false; g.aCasa = null; g.casaEst = null; juego.vida = 10; juego.sentado = null; juego.escena = 'pueblo'; juego.escenaI = 0; juego.escenaT = 0; juego.vuelta = null; g.ruta = null; juego.invul = 0; g.empuje = null; g.desmayado = false; juego.pesca = null; juego.monturas = null
   if (si) {
     await interior('darlan')
     const [px, py] = puertaGranja()
@@ -1197,7 +1544,7 @@ function emociona(o, cara) {
 // el cuadro de conversación avisa cada línea: el que habla muestra su emoción
 addEventListener('dialogo:linea', (e) => {
   const { quien, cara } = e.detail
-  const o = quien === 'darlan' ? gente[0] : quien?.startsWith('v:') ? gente.find((g) => g.id === quien) : juego.modo === 'dentro' && casa?.ella ? casa.ella : nathaly()
+  const o = quien === 'darlan' ? gente[0] : quien?.startsWith('v:') ? gente.find((g) => g.id === quien) : juego.modo === 'dentro' && casa?.npc && quien === casa.npc.id ? casa.npc : juego.modo === 'dentro' && casa?.ella ? casa.ella : nathaly()
   emociona(o, cara)
 })
 const elige = (i) => { if (i >= 0 && i < HERRAMIENTAS.length && inv.sel !== i) { inv.sel = i; avisa('inv', inv) } }
@@ -1237,11 +1584,11 @@ let animsDarlan = null // las animaciones originales de Darlan, mientras juegas 
 const listaGranja = () => (gente.length ? Promise.resolve() : new Promise((ok) => addEventListener('granja:lista', ok, { once: true })))
 // el pack solo trae todas las variantes para estar quieto y caminar; correr y las herramientas se arman con el molde de cada
 // animación (adaptaCapas). Si alguna no se puede armar, en esa se les ve caminando o quietos.
-const usaTodo = () => ['quieto', 'anda', 'corre', 'riega', 'azada', 'hoz', 'hacha', 'pesca', 'sienta']
+const usaTodo = () => ['quieto', 'anda', 'corre', 'riega', 'azada', 'hoz', 'hacha', 'pesca', 'sienta', 'lanza', 'pica', 'recoge', 'saca', 'bici', 'pedalea', 'monta', 'trota', 'galopa', 'paraguas', 'paraguasAnda', 'paraguasCorre', 'herido', 'muere', 'flota', 'nada', 'atrapa']
 // En dos tiempos, para que el personaje aparezca al instante: primero quieto y caminando (el pack los trae listos), y
 // enseguida, en segundo plano, correr, herramientas y sentarse (que hay que recolorear) se suman al mismo objeto.
 // Se guarda por aspecto: si ya se empezó a armar (p. ej. al pulsar «En línea»), se reutiliza.
-const armados = new Map(), ORDEN_EXTRA = ['corre', 'hoz', 'hacha', 'riega', 'azada', 'pesca', 'sienta']
+const armados = new Map(), ORDEN_EXTRA = ['corre', 'paraguasAnda', 'paraguas', 'paraguasCorre', 'pedalea', 'bici', 'trota', 'monta', 'galopa', 'hoz', 'hacha', 'riega', 'azada', 'pesca', 'sienta', 'lanza', 'pica', 'recoge', 'saca', 'flota', 'nada', 'herido', 'muere', 'atrapa']
 function armaVecino(capas) {
   const k = JSON.stringify(capas)
   if (!armados.has(k)) {
@@ -1268,7 +1615,7 @@ async function ponRemoto(id, { capas, dueno, nombre, z, x, y, d }) {
 // Predicción de movimiento (dead reckoning): con las dos últimas posiciones recibidas se calcula hacia dónde y qué tan rápido
 // camina cada jugador; entre un mensaje y el siguiente se le sigue moviendo así (como máximo 0,25 s), en vez de dejarlo
 // esperando. Con red lenta se ve fluido; el mensaje siguiente corrige cualquier diferencia.
-const PREDICE_MAX = 0.25, VEL_MAX = 130
+const PREDICE_MAX = 0.25, VEL_MAX = 185 // (en bici con turbo se va a 170)
 function mueveRemoto(id, { z, x, y, d, a, c, ac }) {
   const r = remotos.get(id); if (!r) return
   const ahora = performance.now(), dtm = (ahora - (r.tRec || 0)) / 1000
@@ -1279,8 +1626,8 @@ function mueveRemoto(id, { z, x, y, d, a, c, ac }) {
     r.vx = vx; r.vy = vy
   } else r.vx = r.vy = 0
   r.rx = x; r.ry = y; r.tRec = ahora; r.pred = 0
+  if (ac && ac !== r.accion) r.pasoT = 0 // la animación empieza cuando cambia la acción (no en cada mensaje: pescar dura varios segundos)
   Object.assign(r, { z, tx: x, ty: y, dir: d, anda: a, corre: c, accion: ac || '' })
-  if (ac) r.pasoT = 0
 }
 function quitaRemoto(id) {
   turnosR.set(id, (turnosR.get(id) || 0) + 1); remotos.delete(id)
@@ -1296,7 +1643,7 @@ function actualizaRemotos(dt) {
     // sigue su trayectoria mientras llega el próximo mensaje (afuera no atraviesa paredes ni árboles)
     if (r.anda && (r.vx || r.vy) && r.pred < PREDICE_MAX) {
       const k = Math.min(dt, PREDICE_MAX - r.pred), nx = r.tx + r.vx * k, ny = r.ty + r.vy * k
-      if (r.z === 'fuera' ? libreFuera(nx, ny) : r.z === 'bosque' ? !bosque || libreBosque(nx, ny) : true) { r.tx = nx; r.ty = ny }
+      if (r.z === 'fuera' ? libreFuera(nx, ny) : r.z === 'bosque' ? !bosque || libreBosque(nx, ny) : r.z === 'playa' ? !playa || librePlaya(nx, ny, r) : true) { r.tx = nx; r.ty = ny }
       r.pred += k
     }
     const dx = r.tx - r.x, dy = r.ty - r.y, dist = Math.hypot(dx, dy)
@@ -1306,7 +1653,7 @@ function actualizaRemotos(dt) {
   }
 }
 // en qué zona estoy yo, y mi estado para mandarlo a los demás
-const miZona = () => (juego.modo === 'dentro' && casa ? casa.id : juego.modo === 'fuera' ? 'fuera' : juego.modo === 'bosque' ? 'bosque' : null)
+const miZona = () => (juego.modo === 'dentro' && casa ? (['darlan', 'nathaly'].includes(casa.id) ? casa.id : null) : juego.modo === 'fuera' ? 'fuera' : juego.modo === 'bosque' ? 'bosque' : juego.modo === 'playa' ? 'playa' : null)
 function miEstado() {
   const g = gente[0], z = miZona(); if (!g || !z) return null
   return { z, x: Math.round(g.x * 10) / 10, y: Math.round(g.y * 10) / 10, d: g.dir, a: !!g.anda, c: !!g.corre, ac: g.accion || '' }
@@ -1328,7 +1675,7 @@ function aPantalla(x, y) {
 }
 const online = { conectaRed, recibeEv, precarga, horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
-window.__granja = { conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
+window.__granja = { coleccion, conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, entraPlaya, get playa() { return playa }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
@@ -1351,11 +1698,16 @@ function actualizar(dt) {
       juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1; mandaEv({ k: 'dano', f: juego.vida <= 0 ? 1 : 0 }) // los demás te ven parpadear
       efecto(juego.vida <= 0 ? 'desmayo' : 'dolor')
       const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
-      if (juego.vida <= 0) { g.desmayado = true; juego.uso = null; setTimeout(() => saleBosque(true), 500) }
+      // el golpe se ve (el personaje se encoge y destella); si era el último corazón, cae al suelo y despierta en la entrada
+      if (montado() && juego.vida <= 0) bajaMontura(g)
+      if (!montado()) { g.pasoT = 0; juego.uso = juego.vida <= 0 ? { accion: 'muere', t: 0, dur: 1e9, hecho: true } : { accion: 'herido', t: 0, dur: 0.34, hecho: true } }
+      if (juego.vida <= 0) { g.desmayado = true; setTimeout(() => saleBosque(true), 1700) }
     }
     if (r.manantial && juego.vida < 10) { efecto('manantial'); mandaEv({ k: 'cura' }); juego.vida = Math.min(10, juego.vida + r.manantial); if (!juego.vioManantial) { juego.vioManantial = true; avisa('mensaje', { titulo: 'Manantial de las hadas', texto: 'Las hadas te curan mientras descansas junto al agua. Aquí los enemigos no se acercan.' }) } }
     if (r.cura && juego.vida < 10) { efecto('cura'); mandaEv({ k: 'cura' }); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
     if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreBosque(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreBosque(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
+  } else if (juego.modo === 'playa' && playa) {
+    for (const [k, v] of muevePlaya(playa, dt, gente[0], { camara: { x: juego.camx, y: juego.camy } })) efecto(k, v) // gaviotas, delfines…
   } else if (enEscenaBosque()) mueveBosque(bosque, dt, LEJOS, true) // corte del fondo: el bosque sigue vivo (hadas, mariposas, enemigos paseando)
   const duermen = esNoche()
   for (const a of animales) {
@@ -1364,6 +1716,8 @@ function actualizar(dt) {
     else if (a.temporada) a.oculto = !a.temporada.includes(Math.round(vivo.est))
     a.alfa = Math.max(0, Math.min(1, (a.alfa ?? (a.oculto ? 0 : 1)) + (a.oculto ? -dt : dt) * 1.2)) // aparecen y se van con un fundido, nunca de golpe
     a.duerme = duermen && a.tipo !== 'gato' && !BESTIARIO[a.tipo].nada // de noche se quedan quietos (el gato no: es nocturno; los patos siguen flotando)
+    if (a.gallinero && refugio(a, dt)) continue // con lluvia (o de noche) las gallinas y pollitos se meten al gallinero
+    if (a.tipo === 'cuervo' && vuelaCuervo(a, dt)) continue // los cuervos del huerto salen volando si alguien se acerca
     if (a.duerme) { a.vx = a.vy = 0; a.espera = 0.5 + Math.random() * 2; continue }
     if (a.espera <= 0) {
       if (a.vx || a.vy) { a.vx = a.vy = 0; a.espera = 2 + Math.random() * 4 } else { const ang = Math.random() * 6.283; a.vx = Math.cos(ang) * a.v; a.vy = Math.sin(ang) * a.v * 0.5; a.espera = 1.2 + Math.random() * 2.5 }
@@ -1414,7 +1768,7 @@ function actualizar(dt) {
   if (enPlano) { const f = bosque.fuente, sx = (juego.sentado ?? bosque.banco).x; tx = jugando || innerWidth <= 900 ? f.x + (sx - f.x) * 0.3 : (sx - 8 + f.x + f.rx) / 2 - W * 0.28; ty = f.y - 6 } // en el fondo ancho: banco y estanque a la derecha del panel
   const k = Math.min(1, dt * ((jugando ? 6 : 1.4) - (jugando ? 4.9 : 0.5) * juego.plano))
   juego.camx += (tx - juego.camx) * k; juego.camy += (ty - juego.camy) * k
-  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : (juego.modo === 'bosque' || enEscenaBosque()) && bosque ? [bosque.MW, bosque.MH] : [MW, MH]
+  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : (juego.modo === 'bosque' || enEscenaBosque()) && bosque ? [bosque.MW, bosque.MH] : juego.modo === 'playa' && playa ? [playa.MW, playa.MH] : [MW, MH]
   // en el fondo, dentro de la casa, la cámara puede pasar del borde izquierdo (margen oscuro) para que Darlan no quede bajo el panel
   const margen = juego.modo === 'fondo' && (juego.enCasa || enEscenaBosque()) && innerWidth > 900 ? W * 0.5 : 0
   juego.camx = mw + margen <= W ? (mw - margen) / 2 : Math.min(Math.max(juego.camx, W / 2 - margen), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
@@ -1436,12 +1790,14 @@ function zetas(x, y, t) {
 }
 function dibujaPersona(g, t) {
   if (g.duerme && g.anims.duerme) { const fr = calmo ? 0 : Math.floor(g.t * ANIMS.duerme.vel) % 2; ctx.globalAlpha = g.alfa; ctx.drawImage(g.anims.duerme.img, fr * 32, 0, 32, 32, Math.round(g.camaX), Math.round(g.camaY), 32, 32); ctx.globalAlpha = 1; zetas(g.camaX + 21, g.camaY + 9, g.t); return }
-  const modo = g.accion && g.anims[g.accion] ? g.accion : g.anda ? (g.corre && g.anims.corre ? 'corre' : 'anda') : 'quieto', h = g.anims[modo], a = h.def || ANIMS[modo]
-  const di = DIR_I[g.dir], voltea = g.dir === 'izq', paso = Math.floor((g.accion ? g.pasoT : g.t) * a.vel), fr = a.cuadros ? a.cuadros[paso % a.cuadros.length] : paso % a.n, col = di * a.n + fr
+  let modo = g.accion && g.anims[g.accion] ? g.accion : g.anda ? (g.corre && g.anims.corre ? 'corre' : 'anda') : 'quieto'
+  if (!g.accion && vivo.lluvia > 0.35 && !adentro()) { const p = { quieto: 'paraguas', anda: 'paraguasAnda', corre: 'paraguasCorre' }[modo]; if (g.anims[p]) modo = p } // llueve: abre el paraguas
+  const h = g.anims[modo], a = h.def || ANIMS[modo]
+  const di = DIR_I[g.dir], voltea = g.dir === 'izq', paso = Math.floor((g.accion ? g.pasoT : g.t) * a.vel), fr = a.cuadros ? a.cuadros[paso % a.cuadros.length] : a.unaVez ? Math.min(paso, a.n - 1) : paso % a.n, col = di * a.n + fr
   const x = Math.round(g.x), y = Math.round(g.y), alza = modo === 'sienta' ? -6 : 0 // sentado en el sofá: el dibujo sube al cojín (la posición en el piso no cambia, así el sofá no lo tapa)
-  ctx.globalAlpha = g.alfa; if (!alza) sombra(x, y, 5, 0.25 * g.alfa)
+  ctx.globalAlpha = g.alfa; if (!alza && modo !== 'nada' && modo !== 'flota') sombra(x, y, 5, 0.25 * g.alfa) // en el agua, sin sombra (la hoja ya trae su ondita)
   ctx.save(); ctx.translate(x, y); if (voltea) ctx.scale(-1, 1)
-  ctx.drawImage(h.img, col * 32, 0, 32, 32, -16, -25 + alza, 32, 32)
+  const H = h.img.height; ctx.drawImage(h.img, col * 32, 0, 32, H, -16, -25 + alza - (H - 32), 32, H) // a caballo la hoja mide 48: sube para que los cascos pisen el suelo
   if (h.arma) { const c = h.arma.height, o = (c - 32) / 2; ctx.drawImage(h.arma, col * c, 0, c, c, -16 - o, -25 - o, c, c) }
   ctx.restore(); ctx.globalAlpha = 1
   if (!A.I.emojis) return
@@ -1459,12 +1815,63 @@ function dibujaPersona(g, t) {
 // globos de la hoja de emojis (columna, fila): caras alegres, risas, guiño, brillos, signos (sin corazones)
 const REACCIONES = [[0, 7], [1, 7], [3, 7], [5, 7], [8, 7], [5, 8], [7, 8], [0, 9], [5, 9], [2, 12], [3, 12], [7, 13], [8, 13], [4, 8], [6, 9]]
 const ALEGRES = [[0, 7], [1, 7], [3, 7], [5, 7], [5, 8], [7, 8], [0, 9], [5, 9], [6, 9], [7, 13], [8, 13]]
+// gallinas y pollitos de la granja: cuando llueve o anochece corren a la portezuela del gallinero y entran; al
+// escampar (o amanecer) salen de a uno y vuelven a su patio
+function refugio(a, dt) {
+  const quiere = vivo.lluvia > 0.5 || esNoche(), px = GALLINERO[0] * T - 10, py = GALLINERO[1] * T + 3
+  a.refugio ??= 'fuera'
+  const camina = (x, y, v) => { const dx = x - a.x, dy = y - a.y, d = Math.hypot(dx, dy); if (d < 2) { a.vx = a.vy = 0; return true } a.vx = (dx / d) * v; a.vy = (dy / d) * v; a.x += a.vx * dt; a.y += a.vy * dt; a.volteo = a.vx > 0; return false }
+  if (quiere && (a.refugio === 'fuera' || a.refugio === 'sale')) { a.refugio = 'va'; a.oculto = false; a.retraso = Math.random() * 1.2 }
+  if (a.refugio === 'va') { if ((a.retraso -= dt) > 0) return true; if (camina(px, py, a.v * 2.6)) { a.refugio = 'dentro'; a.oculto = true } return true }
+  if (a.refugio === 'dentro') { a.vx = a.vy = 0; if (!quiere) { a.refugio = 'sale'; a.retraso = Math.random() * 3; a.x = px; a.y = py; const z = a.zona; a.meta = [(z.x + 1.5 + Math.random() * (z.w - 3)) * T, (z.y + 1.5 + Math.random() * (z.h - 3)) * T] } return true }
+  if (a.refugio === 'sale') { if ((a.retraso -= dt) > 0) return true; a.oculto = false; if (camina(a.meta[0], a.meta[1], a.v * 1.4)) { a.refugio = 'fuera'; a.espera = 1 + Math.random() * 2 } return true }
+  return false
+}
+// cuervos: si te acercas (tú, Darlan paseando o un jugador en línea) alzan el vuelo, se alejan aleteando y se posan
+// en otro lado del huerto, lejos de quien los espantó. La hoja no trae vuelo: se alternan los cuadros de alas abiertas.
+function vuelaCuervo(a, dt) {
+  const quien = [gente[0], ...[...remotos.values()].filter((r) => r.z === 'fuera')] // solo tú y los jugadores en línea (la vecina que cosecha vive en el huerto: con ella ya están acostumbrados)
+  let cerca = null, dc = 1e9
+  if (juego.modo === 'fuera' || juego.modo === 'fondo') for (const g of quien) { const d = Math.hypot(g.x - a.x, g.y - a.y); if (d < dc) { dc = d; cerca = g } }
+  const v = a.vuelo
+  if (!v) {
+    if (!cerca || dc > 34) return false
+    const ang = Math.atan2(a.y - cerca.y, a.x - cerca.x) + (Math.random() - 0.5) * 0.9
+    a.vuelo = { z: 0, vx: Math.cos(ang) * 78, vy: Math.sin(ang) * 52, t: 1.6 + Math.random() * 1.2, dest: null }
+    a.volteo = a.vuelo.vx > 0
+    const yo = gente[0], vol = juego.modo === 'fuera' ? Math.max(0, 1 - Math.hypot(yo.x - a.x, yo.y - a.y) / 220) : 0
+    if (vol > 0.05) efecto('aleteo', vol)
+    return true
+  }
+  const z = a.zona
+  if (!v.dest) { // alejándose
+    v.z = Math.min(40, v.z + dt * 55); a.x += v.vx * dt; a.y += v.vy * dt; v.t -= dt
+    if (v.t <= 0) { // busca dónde posarse: dentro del huerto, lejos de quien lo espantó
+      let mejor = null, dm = -1
+      for (let k = 0; k < 14; k++) { const x = (z.x + 1 + Math.random() * (z.w - 2)) * T, y = (z.y + 1.2 + Math.random() * (z.h - 1.8)) * T; if (enSolido(x, y)) continue; const d = cerca ? Math.hypot(x - cerca.x, y - cerca.y) : 99; if (d > dm) { dm = d; mejor = [x, y] } }
+      v.dest = mejor || [(z.x + z.w / 2) * T, (z.y + z.h / 2) * T]
+    }
+  } else { // vuelve y baja
+    const dx = v.dest[0] - a.x, dy = v.dest[1] - a.y, d = Math.hypot(dx, dy)
+    if (d > 2) { a.x += (dx / d) * Math.min(d, 70 * dt); a.y += (dy / d) * Math.min(d, 70 * dt); a.volteo = dx > 0 }
+    v.z = d > 2 ? Math.max(0, Math.min(v.z, d * 0.4)) : Math.max(0, v.z - dt * 45)
+    if (d <= 2 && v.z <= 0) { a.vuelo = null; a.vx = a.vy = 0; a.espera = 1.5 + Math.random() * 2 }
+  }
+  a.vx = a.vy = 0
+  return true
+}
 function dibujaAnimal(a) {
   const al = a.alfa ?? (a.oculto ? 0 : 1); if (al <= 0) return
   ctx.globalAlpha = al; dibujaAnimal2(a); ctx.globalAlpha = 1
 }
 function dibujaAnimal2(a) {
   if (a.emote && A.I.emojis) { const [ex, ey] = a.emote.c; ctx.globalAlpha = Math.min(1, a.emote.t / 0.3); ctx.drawImage(A.I.emojis, ex * 16, ey * 16, 16, 16, Math.round(a.x) - 8, Math.round(a.y) - 36, 16, 16); ctx.globalAlpha = a.alfa ?? 1 }
+  if (a.vuelo) { // cuervo en el aire: sombra en el suelo y aleteo rápido (fila de alas abiertas)
+    const E = BESTIARIO[a.tipo], fr = calmo ? 0 : [0, 1, 2, 1][Math.floor(juego.t * 14) % 4]
+    sombra(a.x, a.y, 4 + 3 * (1 - a.vuelo.z / 40), 0.18)
+    ctx.save(); ctx.translate(Math.round(a.x), Math.round(a.y - a.vuelo.z)); if (a.volteo) ctx.scale(-1, 1)
+    ctx.drawImage(a.img, fr * E.cel, E.anda * E.cel, E.cel, E.cel, -E.ax, -E.ay, E.cel, E.cel); ctx.restore(); return
+  }
   const E = BESTIARIO[a.tipo], anda = a.vx || a.vy, vert = E.abajo != null && Math.abs(a.vy) > Math.abs(a.vx) * 1.2
   const fila = anda ? (vert ? E[a.vy > 0 ? 'abajo' : 'arriba'] : E.anda) : E.quieta, fr = anda || (E.picotea && !a.duerme) || E.nada ? Math.floor(a.f) % E.n : 0
   if (!E.nada) sombra(a.x, a.y, E.cel * 0.28, 0.2)
@@ -1514,6 +1921,7 @@ function dibujaDentro() {
   lista.push({ y: gente[0].y, g: gente[0] })
   if (juego.modo === 'dentro') for (const r of remotos.values()) if (r.z === casa.id) lista.push({ y: r.y, g: r }) // jugadores en línea en esta misma casa
   if (casa.ella && casa.ella.est !== 'fuera') lista.push({ y: casa.ella.y, g: casa.ella })
+  if (casa.npc) lista.push({ y: casa.npc.y, g: casa.npc })
   lista.sort((a, b) => a.y - b.y)
   for (const o of lista) {
     if (o.m) { const m = o.m, fr = m.anima && !calmo ? m.anima[0] * (Math.floor(t * 6) % 3) : 0; ctx.drawImage(m.img, m.sx + fr, m.sy, m.w, m.h, m.x, m.y, m.w, m.h) }
@@ -1527,7 +1935,8 @@ function dibujaDentro() {
   ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = `rgb(${Math.round(lerp(255, 150, noche))},${Math.round(lerp(242, 132, noche))},${Math.round(lerp(226, 175, noche))})`; ctx.fillRect(0, 0, W, H)
   ctx.globalCompositeOperation = 'lighter'
   const fl = 0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 23) * 0.05
-  brillo(casa.fuego[0] * T - cx, casa.fuego[1] * T - cy, 46, 0.32 * fl)
+  if (casa.oscuro) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(120,105,150)'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter' } // la cripta: bajo tierra, solo la luz de las velas
+  if (casa.fuego) brillo(casa.fuego[0] * T - cx, casa.fuego[1] * T - cy, 46, 0.32 * fl)
   for (const [lx, ly, c] of casa.luces) brillo(lx * T - cx, ly * T - cy, 30, 0.2 + 0.3 * noche, c)
   for (const [lx, ly] of casa.pantallas) brillo(lx * T - cx, ly * T - cy, 22, 0.08 + 0.25 * noche, '140,200,255')
   if (vivo.rayo > 0) { ctx.fillStyle = `rgba(200,210,255,${0.18 * vivo.rayo})`; ctx.fillRect(0, 0, W, H) }
@@ -1538,15 +1947,74 @@ function dibujaDentro() {
 }
 function dibujaZonaBosque() {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, g = gente[0]
-  const parpadea = juego.invul > 0 && Math.floor(t * 14) % 2 === 0
+  const parpadea = juego.invul > 0 && !juego.uso && !g.desmayado && Math.floor(t * 14) % 2 === 0 // mientras se ve el golpe (o el desmayo) no parpadea: esa animación ya destella
   const extra = [{ y: g.y, dibuja: () => { if (!parpadea) dibujaPersona(g, t) } }]
+  for (const m of monturasAqui('bosque')) extra.push({ y: m.y, dibuja: () => dibujaMonturaSola(m) })
   for (const r of remotos.values()) if (r.z === 'bosque') extra.push({ y: r.y, dibuja: () => { if (!(r.invul > 0 && Math.floor(t * 14) % 2 === 0)) dibujaPersona(r, t) } }) // jugadores en línea en el bosque (parpadean si los golpean)
-  dibujaBosque(ctx, bosque, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()) })
+  dibujaBosque(ctx, bosque, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()), yo: g })
+  lluvia(W, H, t, 0)
+}
+function dibujaZonaPlaya() {
+  const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, g = gente[0]
+  const extra = [{ y: g.y, dibuja: () => { dibujaPersona(g, t); if (juego.pesca?.fase === 'saca') dibujaBoya(t) } }]
+  if (juego.pesca && juego.pesca.fase !== 'saca') extra.push({ y: juego.pesca.by - 2, dibuja: () => dibujaBoya(t) })
+  for (const m of monturasAqui('playa')) extra.push({ y: m.y, dibuja: () => dibujaMonturaSola(m) })
+  for (const r of remotos.values()) if (r.z === 'playa') extra.push({ y: r.y, dibuja: () => dibujaPersona(r, t) }) // jugadores en línea en la playa
+  dibujaPlaya(ctx, playa, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()), yo: g })
   lluvia(W, H, t, 0)
 }
 function dibuja() {
-  if ((juego.modo === 'bosque' || enEscenaBosque()) && bosque) dibujaZonaBosque(); else if (adentro()) dibujaDentro(); else dibujaFuera()
+  if ((juego.modo === 'bosque' || enEscenaBosque()) && bosque) dibujaZonaBosque(); else if (juego.modo === 'playa' && playa) dibujaZonaPlaya(); else if (adentro()) dibujaDentro(); else dibujaFuera()
   if (juego.fundido > 0) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(10,6,12,${juego.fundido})`; ctx.fillRect(0, 0, cv.width, cv.height) }
+}
+// ---------- hojas que caen de los árboles (efectos del pack: «FX Effects … Leafs») ----------
+// cada hoja de efectos trae hojitas sueltas de 2 a 4 px en distintas vueltas: se recortan una vez (manchas conexas) y al caer
+// se van alternando, así parece que giran. Al tocar el suelo se quedan un rato y se desvanecen.
+const recortesHoja = new WeakMap()
+function hojitas(img) {
+  if (recortesHoja.has(img)) return recortesHoja.get(img)
+  const W = img.width, H = img.height, c = lienzo(W, H), g = c.getContext('2d'); g.drawImage(img, 0, 0)
+  const D = g.getImageData(0, 0, W, H).data, visto = new Uint8Array(W * H), out = []
+  for (let i = 0; i < W * H; i++) {
+    if (visto[i] || D[i * 4 + 3] < 30) continue
+    let x0 = W, x1 = 0, y0 = H, y1 = 0; const pila = [i]; visto[i] = 1
+    while (pila.length) {
+      const j = pila.pop(), px = j % W, py = (j / W) | 0; x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py)
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const qx = px + dx, qy = py + dy, q = qy * W + qx; if (qx >= 0 && qy >= 0 && qx < W && qy < H && !visto[q] && D[q * 4 + 3] >= 30) { visto[q] = 1; pila.push(q) } }
+    }
+    if (x1 - x0 < 6 && y1 - y0 < 6) out.push([x0, y0, x1 - x0 + 1, y1 - y0 + 1])
+  }
+  recortesHoja.set(img, out); return out
+}
+const HOJAS_EST = [['hojaPrimavera'], ['hojaVerano'], ['hojaOtono1', 'hojaOtono2'], []], RITMO_HOJAS = [2.4, 0.6, 9, 0] // hojas por segundo
+function hojasAlSuelo(I, eo, cx, cy, W, H, t) { // mueve todas y dibuja las que ya están en el suelo (debajo de personas y objetos)
+  const L = A.hojasCaen ??= [], dt = Math.min(0.1, Math.max(0, t - (A.hojaT ?? t))); A.hojaT = t
+  const fuentes = HOJAS_EST[eo].map((k) => I[k]).filter(Boolean)
+  if (fuentes.length && !calmo && vivo.lluvia < 0.6) {
+    A.hojaAcum = (A.hojaAcum || 0) + dt * RITMO_HOJAS[eo]
+    const arb = A.hojaArb && A.hojaArbT > t - 1 ? A.hojaArb : (A.hojaArbT = t, A.hojaArb = objetos.filter((o) => (o.tipo === 'arbol' || o.tipo === 'frutal') && o.x > cx && o.x < cx + W && o.y > cy + 40 && o.y < cy + H + 10))
+    while (A.hojaAcum >= 1) {
+      A.hojaAcum -= 1; if (!arb.length || L.length > 140) break
+      const a = arb[Math.floor(Math.random() * arb.length)], img = fuentes[Math.floor(Math.random() * fuentes.length)], R = hojitas(img); if (!R.length) break
+      L.push({ img, R, k: Math.floor(Math.random() * R.length), x: a.x + (Math.random() - 0.5) * 22, y: a.y + 2 + Math.random() * 8, z: 16 + Math.random() * 22, vz: 8 + Math.random() * 6, vx: (Math.random() - 0.3) * 8, f: Math.random() * 6.28, edad: 0, suelo: 0 })
+    }
+  }
+  for (let i = L.length - 1; i >= 0; i--) {
+    const h = L[i]; h.edad += dt
+    if (h.z > 0) { h.z = Math.max(0, h.z - h.vz * dt); h.x += (h.vx + Math.sin(h.edad * 2.6 + h.f) * 12) * dt } else h.suelo += dt
+    if (h.suelo > 5 || h.x < cx - 200 || h.x > cx + W + 200 || h.y < cy - 200 || h.y > cy + H + 200) { L.splice(i, 1); continue }
+    if (h.z > 0) continue
+    const r = h.R[h.k]; ctx.globalAlpha = Math.min(1, (5 - h.suelo) / 1.5); ctx.drawImage(h.img, r[0], r[1], r[2], r[3], Math.round(h.x), Math.round(h.y), r[2], r[3])
+  }
+  ctx.globalAlpha = 1
+}
+function hojasAlAire(I) { // las que todavía caen, encima de todo; cambian de vuelta cada poco (parece que giran)
+  for (const h of A.hojasCaen || []) {
+    if (h.z <= 0) continue
+    const r = h.R[(h.k + Math.floor(h.edad / 0.22)) % h.R.length]
+    ctx.globalAlpha = 0.18; ctx.fillStyle = '#1a1a10'; ctx.fillRect(Math.round(h.x), Math.round(h.y) + 1, 2, 1); ctx.globalAlpha = 1
+    ctx.drawImage(h.img, r[0], r[1], r[2], r[3], Math.round(h.x), Math.round(h.y - h.z), r[2], r[3])
+  }
 }
 function dibujaFuera() {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, { I } = A
@@ -1561,17 +2029,20 @@ function dibujaFuera() {
   if (eo < 3 && I.charca) for (const n of A.nenufares) { if (!vis(n.x, n.y, 20)) continue; const fr = calmo ? 0 : Math.floor(t * 1.5 + n.f) % 4; ctx.drawImage(I.charca, n.c * 16, fr * 16, 16, 16, n.x - 8, n.y - 8, 16, 16) }
   if (eo < 3) { for (const j of A.juncos) if (vis(j.x, j.y)) lista.push({ y: j.y, tipo: 'junco', j }); for (const d of A.caidas) if (vis(d.x, d.y)) lista.push({ y: d.y, tipo: 'caida', d }) }
   else for (const d of A.caidas) if (vis(d.x, d.y)) lista.push({ y: d.y, tipo: 'caida', d })
-  for (const b of A.bichitos) if ((b.k === 'oruga' ? eo < 2 : eo === 0 || eo === 2) && vis(b.x, b.y)) lista.push({ y: b.y - 1, tipo: 'bichito', b })
+  for (const b of A.bichitos) if ((b.k === 'oruga' ? eo < 2 : eo === 0 || eo === 2) && !(b.vuelve > t) && vis(b.x, b.y)) lista.push({ y: b.y - 1, tipo: 'bichito', b })
   if (eo < 3) for (const c of cultivos) if (vis(c.x, c.y)) lista.push({ y: c.y, tipo: 'cult', c })
   // ranas y grillos van en el suelo: se ordenan por profundidad con personas y animales (antes salían encima de todo)
   if (eo < 2 && I.rana) for (const n of A.ranas) if (vis(n.x, n.y, 20)) lista.push({ y: n.y - 2, tipo: 'rana', n })
-  if (eo < 3 && I.grillo) for (const q of A.grillos || []) if (vis(q.x, q.y)) lista.push({ y: q.y - 2, tipo: 'grillo', q })
+  if (eo < 3 && I.grillo) for (const q of A.grillos || []) if (!(q.vuelve > t) && vis(q.x, q.y)) lista.push({ y: q.y - 2, tipo: 'grillo', q })
   for (const o of objetos) if (vis(o.x, o.y)) { if (o.tipo === 'muneco' && eo !== 3) continue; lista.push(o) }
-  for (const a of animales) if (vis(a.x, a.y)) lista.push({ y: a.y - (BESTIARIO[a.tipo].nada ? 8 : 0), tipo: 'animal', a })
+  for (const a of animales) if (vis(a.x, a.y)) lista.push({ y: a.y - (BESTIARIO[a.tipo].nada ? 8 : 0) + (a.vuelo?.z > 10 ? 1e5 : 0), tipo: 'animal', a }) // en el aire, encima de todo
   for (const g of gente) if (!g.enLinea && vis(g.x, g.y)) lista.push({ y: g.y, tipo: 'persona', g })
   if (juego.modo !== 'fondo') for (const r of remotos.values()) if (r.z === 'fuera' && vis(r.x, r.y)) lista.push({ y: r.y, tipo: 'persona', g: r }) // jugadores en línea
+  if (juego.pesca && juego.modo === 'fuera') lista.push({ y: juego.pesca.fase === 'saca' ? gente[0].y + 0.1 : juego.pesca.by - 2, tipo: 'boya' }) // pescando en el lago o el estanque
   const deDia = !esNoche() && vivo.lluvia < 0.5
   for (const b of A.bicis || []) if (b.alfa > 0 && vis(b.x, b.y)) lista.push({ y: b.y, tipo: 'bici', b })
+  for (const m of monturasAqui('fuera')) if (vis(m.x, m.y)) lista.push({ y: m.y, tipo: 'biciSola', b: m }) // mi bici y el caballo, quietos
+  hojasAlSuelo(I, eo, cx, cy, W, H, t)
   lista.sort((a, b) => (a.plano ? -1e6 : a.y) - (b.plano ? -1e6 : b.y))
   for (const o of lista) {
     switch (o.tipo) {
@@ -1588,7 +2059,7 @@ function dibujaFuera() {
       case 'caida': { const d = o.d, ic = icono(d.k); sombra(d.x, d.y, 4, 0.22); if (ic?.img) ctx.drawImage(ic.img, ic.sx, ic.sy, 16, 16, Math.round(d.x) - 8, Math.round(d.y - 13 - d.z + (d.z === 0 && !d.va ? Math.sin(t * 4 + d.x) * 1 : 0)), 16, 16); break }
       case 'bichito': { const b = o.b, im = b.k === 'oruga' ? I.oruga : I.caracol; if (!im) break; const fr = Math.floor(b.f * (b.k === 'oruga' ? 5 : 3)) % 4; ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); if (b.k === 'caracol' ? b.dir < 0 : b.dir > 0) ctx.scale(-1, 1); ctx.drawImage(im, fr * 16, 0, 16, 16, -8, -12, 16, 16); ctx.restore(); break } // en invierno buena parte del bosque son pinos nevados
       case 'planta': ctx.drawImage(I.props, o.i * T, eo * T, T, T, o.x - 8, o.y - 14, T, T); break
-      case 'spr': { const fr = o.anim && !calmo ? Math.floor(t * o.anim[1]) % o.anim[0] : 0; ctx.drawImage(o.img, o.sx + fr * o.w, o.sy, o.w, o.h, o.x - o.ax, o.y - o.ay, o.w, o.h); break }
+      case 'spr': { const fr = o.anim && !calmo ? Math.floor(t * o.anim[1]) % o.anim[0] : 0; if (o.espejo) { ctx.save(); ctx.translate(o.x * 2, 0); ctx.scale(-1, 1) } ctx.drawImage(eo === 3 && o.inv ? o.inv : o.img, o.sx + fr * o.w, o.sy, o.w, o.h, o.x - o.ax, o.y - o.ay, o.w, o.h); if (o.espejo) ctx.restore(); break }
       case 'bici': { const b = o.b; ctx.globalAlpha = b.alfa ?? 1; const fila = { abajo: 0, arriba: 1, der: 2, izq: 2 }[b.dir || 'der'], fr = b.anda ? Math.floor(t * 10) % 4 : 0; sombra(b.x, b.y, 7); ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); if (b.dir === 'izq') ctx.scale(-1, 1); ctx.drawImage(b.img, fr * 32, fila * 32, 32, 32, -16, -27, 32, 32); ctx.restore(); ctx.globalAlpha = 1; break }
       case 'pozo': ctx.drawImage(I.pozo, 0, eo === 3 ? 58 : 10, 32, 38, o.x - 16, o.y - 36, 32, 38); break
       case 'fuente': { const fr = calmo ? 0 : Math.floor(t * 6) % 4; ctx.drawImage(I.fuente, 1 + fr * 48, eo === 3 ? 81 : 14, 46, 50, o.x - 23, o.y - 46, 46, 50); break }
@@ -1604,21 +2075,22 @@ function dibujaFuera() {
         ctx.save(); ctx.translate(Math.round(q.x + dx * (ciclo < 0.5 ? ciclo * 12 : 6)), Math.round(q.y - salto)); if (dx > 0) ctx.scale(-1, 1); ctx.drawImage(I.grillo, fr * 16, 0, 16, 16, -8, -12, 16, 16); ctx.restore(); break
       }
       case 'persona': if (!(o.g.grupo === 'cuerda' && A.cuerdaJunta)) dibujaPersona(o.g, t); break
+      case 'boya': dibujaBoya(t); break
+      case 'biciSola': dibujaMonturaSola(o.b); break
       case 'cuerda': if (A.cuerdaJunta && I.cuerda) { const fr = calmo ? 0 : Math.floor(t * 8) % 8; sombra(o.x - 22, o.y, 5); sombra(o.x, o.y, 5); sombra(o.x + 22, o.y, 5); ctx.drawImage(I.cuerda, fr * 80, 0, 80, 32, o.x - 40, o.y - 27, 80, 32) } break
     }
   }
-  // partículas por estación
-  if (eo === 0) for (let i = 0; i < 40; i++) { const u = (t * 0.05 + i * 0.137) % 1, x = cx + ((i * 97.3 + t * 18) % (W + 20)) - 10, y = cy + u * H; ctx.fillStyle = i % 3 ? '#ffd6e8' : '#fff'; ctx.fillRect(Math.round(x + Math.sin(t + i) * 6), Math.round(y), 2, 1) }
-  if (eo === 2) for (let i = 0; i < 46; i++) { const u = (t * 0.07 + i * 0.173) % 1, x = cx + ((i * 61.7 + t * 22) % (W + 20)) - 10, y = cy + u * H; ctx.fillStyle = ['#e0662a', '#c23a2a', '#f2a33a'][i % 3]; ctx.fillRect(Math.round(x + Math.sin(t * 1.5 + i) * 8), Math.round(y), 2, 2) }
+  // partículas por estación: hojas (pétalos en primavera) que se desprenden de los árboles a la vista; la nieve, de todo el cielo
+  hojasAlAire(I)
   if (eo === 3) for (const s of copos) { const y = cy + ((s.y * H + t * 14 * s.v) % H), x = cx + ((s.x * W + Math.sin(t * 0.8 + s.f) * 10 + t * 4) % W); ctx.fillStyle = s.c > 0.7 ? '#fff' : 'rgba(255,255,255,.75)'; ctx.fillRect(Math.round(x), Math.round(y), s.c > 0.85 ? 2 : 1, s.c > 0.85 ? 2 : 1) }
   if (juego.modo === 'fuera') { const [px, py] = puertaGranja(); marca(px, py - 30, t, cercaDe?.id === 'puerta') }
   // colmenas colgando y abejas zumbando alrededor de algunos árboles (primavera y verano, de día)
   if (eo < 2 && deDia) for (const a of A.abejas || []) {
     if (!vis(a.x, a.y)) continue
     if (a.colmena && I.colmena) ctx.drawImage(I.colmena, (Math.floor(t * 4 + a.f) % 7) * 16, 0, 16, 32, a.x + 3, a.y - 34, 16, 32)
-    if (I.abejas) for (let k = 0; k < 3; k++) { const u = t * (1.6 + k * 0.4) + a.f + k * 2.1, bx = a.x + Math.cos(u) * (10 + k * 3), by = a.y - 28 + Math.sin(u * 1.7) * 6; ctx.drawImage(I.abejas, (Math.floor(t * 12 + k) % 4) * 16, 0, 16, 16, Math.round(bx) - 8, Math.round(by) - 8, 16, 16) }
+    if (I.abejas && !(a.vuelve > t)) for (let k = 0; k < 3; k++) { const u = t * (1.6 + k * 0.4) + a.f + k * 2.1, bx = a.x + Math.cos(u) * (10 + k * 3), by = a.y - 28 + Math.sin(u * 1.7) * 6; ctx.drawImage(I.abejas, (Math.floor(t * 12 + k) % 4) * 16, 0, 16, 16, Math.round(bx) - 8, Math.round(by) - 8, 16, 16) }
   }
-  if (eo < 2 && I.mariposa0 && vivo.lluvia < 0.3) for (const m of mariposas) { if (m.x < cx - 10 || m.x > cx + W || m.y < cy - 10 || m.y > cy + H) continue; const fr = Math.floor(t * 10 + m.f) % 7; ctx.drawImage(I.mariposa0, fr * 16, m.fila * 16, 16, 16, Math.round(m.x) - 8, Math.round(m.y) - 8, 16, 16) }
+  if (eo < 2 && I.mariposa0 && vivo.lluvia < 0.3) for (const m of mariposas) { if (m.vuelve > t || m.x < cx - 10 || m.x > cx + W || m.y < cy - 10 || m.y > cy + H) continue; const fr = Math.floor(t * 10 + m.f) % 7; ctx.drawImage(I.mariposa0, fr * 16, m.fila * 16, 16, 16, Math.round(m.x) - 8, Math.round(m.y) - 8, 16, 16) }
   ctx.restore()
 
   // ===== luz del día =====

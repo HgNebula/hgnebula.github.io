@@ -24,6 +24,13 @@ export const AREA_TITLE_CARDS = {
     espera: { kf: [{ transform: 'translateY(0)' }, { transform: 'translateY(2px)' }], ms: 2500, direction: 'alternate' },
     sale: { kf: [{ opacity: 0, filter: 'brightness(.5)', transform: `${X} translateY(3px)` }], ms: 800, easing: 'ease-in' },
   },
+  // alegre: entra meciéndose como una ola, se balancea suave al sol y se va hacia un costado con la marea
+  playa: {
+    nombre: 'La playa', sonido: 'tituloPlaya', particula: 'destello',
+    entra: { kf: [{ opacity: 0, transform: `${X} translateY(-12px) rotate(-3deg)` }, { opacity: 1, transform: `${X} translateY(2px) rotate(1deg)`, offset: 0.7 }, { opacity: 1, transform: `${X} translateY(0) rotate(0)` }], ms: 650, easing: 'cubic-bezier(.3,1.2,.4,1)' },
+    espera: { kf: [{ transform: 'rotate(-0.6deg)' }, { transform: 'rotate(0.6deg)' }], ms: 1800, direction: 'alternate' },
+    sale: { kf: [{ opacity: 0, transform: `${X} translateX(24px) translateY(-4px)` }], ms: 700, easing: 'ease-in' },
+  },
   // etéreo: sube flotando con un destello cian, levita mientras se ve y se disuelve flotando hacia arriba
   manantial: {
     nombre: 'Manantial de las hadas', sonido: 'tituloManantial', particula: 'destello',
@@ -86,5 +93,5 @@ export async function muestraTitulo(id) {
 export function ocultaTitulo() { const t = actual; actual = null; retira(t, true) }
 
 // cruces de zona que avisa la granja
-addEventListener('granja:modo', (e) => { if (e.detail === 'bosque') muestraTitulo('bosque') })
+addEventListener('granja:modo', (e) => { if (e.detail === 'bosque' || e.detail === 'playa') muestraTitulo(e.detail) })
 addEventListener('granja:zona', (e) => muestraTitulo(e.detail))
