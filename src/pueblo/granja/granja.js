@@ -495,7 +495,7 @@ const ANIMS = {
   paraguasCorre: { dir: '17.2 Umbrela - Run', n: 8, vel: 15, paraguas: 'Red', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   // golpe y desmayo en el bosque (el golpe trae sus propios cuadros en blanco: el destello del impacto); el desmayo se ve una vez y se queda en el suelo
   herido: { dir: '10. Damage', n: 4, vel: 12, cuadros: [0, 2], molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
-  muere: { dir: '11. Death', n: 4, vel: 5, unaVez: true, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
+  muere: { dir: '11. Death', n: 4, vel: 5, unaVez: true, ojos: 'Green', molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   // nadando en el mar de la playa: solo asoman la cabeza y los brazos (el pack no trae ropa para estas)
   flota: { dir: '24. Swim - Idle', n: 4, vel: 4, sinRopa: true, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
   nada: { dir: '24.3 Swim - Swim', n: 4, vel: 8, sinRopa: true, molde: { piel: 4, ropa: 'Red', pelo: 'Standard/Black' } },
@@ -524,8 +524,9 @@ async function arma(p) {
     }
     return out
   }
-  for (const [k, a] of Object.entries(ANIMS)) {
-    if (!p.usa.includes(k)) continue
+  // todas las animaciones a la vez (antes una tras otra: con las ~30 de Darlan la carga se quedaba un buen rato en el 90 %)
+  await Promise.all(Object.entries(ANIMS).map(async ([k, a]) => {
+    if (!p.usa.includes(k)) return
     const capas = a.dormir
       ? { piel: `Skins/${p.piel}.png`, ojos: `Eyes/${p.ojos.split('/')[0]}/Green.png`, pelo: `Hair's/${p.pelo}.png` } // dormido: ojos cerrados (una sola versión por género)
       : { piel: `Skins/${p.piel}.png`, ropa: !a.sinRopa && `Clothers/Farm/${p.ropa}.png`, ojos: `Eyes/${a.ojos ? p.ojos.split('/')[0] + '/' + a.ojos : p.ojos}.png`, pelo: `${a.pelos || "Hair's"}/${p.pelo}.png`, acc: p.acc && `Acc/${p.acc}.png`, acc2: p.acc2 && `Acc/${p.acc2}.png` }
@@ -541,7 +542,7 @@ async function arma(p) {
     let exactos = null
     if (a.molde && Object.entries(capas).some(([q, u]) => u && !ims[q])) {
       exactos = await adaptaCapas(a, capas, ims)
-      if (!exactos) continue
+      if (!exactos) return
       for (const [q, D] of Object.entries(exactos)) { const cc = lienzo(D.width, 32); cc.getContext('2d').putImageData(D, 0, 0); ims[q] = cc }
     }
     if (p.retoque && !a.dormir) retocaSprite(p.retoque, ims, a.n) // Darlan: gorro, lentes, ropa negra… (ver personajes.js)
@@ -566,7 +567,7 @@ async function arma(p) {
     if (bici) g.drawImage(bici, 2 * V, 0, 2 * V, 32, 2 * V, 0, 2 * V, 32) // de lado: el cuadro y la canasta delante de la pierna
     if (a.paraguas) { const im = await cargar(PJ + a.dir + '/Umbrela/' + a.paraguas + '.png'); if (im) g.drawImage(im, 0, 0) }
     out[k] = { img: c, arma: a.arma ? await capasArma(a) : null }
-  }
+  }))
   return out
 }
 
