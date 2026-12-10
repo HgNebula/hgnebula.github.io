@@ -87,3 +87,12 @@ const pide = () => { if (!pend) { pend = true; requestAnimationFrame(() => { pen
 addEventListener('scroll', pide, { passive: true }); addEventListener('resize', pide)
 estado()
 void calmo
+
+// ---------- «Mi equipo» en 3D: three.js se descarga solo al acercarse al libro (no frena la carga inicial) ----------
+const equipo = document.getElementById('equipo')
+if (equipo && !calmo && 'IntersectionObserver' in window) {
+  new IntersectionObserver(([e], o) => {
+    if (!e.isIntersecting) return
+    o.disconnect(); import('./libro3d.js').then((m) => m.monta(equipo)).catch(() => {}) // si falla, queda el libro plano
+  }, { rootMargin: '700px 0px' }).observe(equipo)
+}

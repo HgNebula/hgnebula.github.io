@@ -1,5 +1,5 @@
 // Música de fondo original, compuesta y tocada en el navegador (Web Audio, sin archivos de audio).
-// Una canción por estación con versión de día y de noche (canciones.js); al cambiar la estación o caer la noche,
+// Una canción por estación con versión de día y de noche (canciones.js), más bosque, manantial, playa, cripta y jefe; al cambiar la estación o caer la noche,
 // la canción actual se apaga despacio y entra la otra al empezar el siguiente compás.
 // Instrumentos por síntesis FM (como los chips de 16 bits): campana, caja de música, piano eléctrico, arpa, marimba y guitarra;
 // además flauta, colchón de acordes, bajo y percusión suave. Con lluvia suena más apagada (filtro).
@@ -31,7 +31,7 @@ const COMPILADOS = Object.fromEntries(Object.keys(TEMAS).map((k) => [k, compila(
 // ---------- motor de audio ----------
 let ctx = null, volMusica = null, maestro = null, filtro = null, ruido = null, encendida = false, siguiente = 0, reloj = 0
 let sonando = null, cruzando = null // { tema, variante, arr, bus, paso, vuelta }; cruzando = la canción que se va mientras entra la nueva
-const CRUCE = 4 // segundos del fundido cruzado entre canciones
+const CRUCE = 1.2 // segundos del fundido cruzado entre canciones (corto: al cambiar de zona la nueva entra casi enseguida)
 const curvaCruce = (de, a) => Float32Array.from({ length: 32 }, (_, i) => { const p = i / 31, s = de < a ? Math.sin(p * Math.PI / 2) : Math.cos(p * Math.PI / 2); return Math.max(0.0001, (de < a ? a : de) * s) })
 function prepara() {
   ctx = new (window.AudioContext || window.webkitAudioContext)()
@@ -123,6 +123,10 @@ function quiere() {
     return [enManantial ? 'manantial' : 'bosque', v]
   }
   enManantial = false
+  // la cripta y la cámara: la música se apaga y queda un fondo de suspenso; con el ojo despierto, su tema de pelea
+  const c = G?.casa
+  if (G?.juego?.modo === 'dentro' && c && (c.id === 'cripta' || c.id === 'camara')) return [c.jefe && c.jefe.est !== 'muerto' ? 'jefe' : 'cripta', 'dia']
+  if (G?.juego?.modo === 'playa' || (G?.juego?.modo === 'fondo' && !G.juego.enCasa && G.juego.escena === 'playa')) return ['playa', v]
   return [NOMBRES[e], v]
 }
 function empieza([nombre, variante], t, fundido) {
@@ -135,8 +139,8 @@ function bucle() {
   filtro.frequency.setTargetAtTime(Math.min(sonando?.arr.filtro ?? 6000, ll > 0.5 ? 1300 : 99999), ctx.currentTime, 0.8)
   while (siguiente < ctx.currentTime + 0.3) {
     const q = quiere()
-    // al empezar un compás: si cambió la estación o el día/noche, la canción actual se va apagando y entra la nueva
-    if (sonando && sonando.paso % 8 === 0 && sonando.clave !== q.join('/')) {
+    // en el siguiente tiempo (no hace falta esperar al compás): si cambió la estación o el día/noche, la canción actual se va apagando y entra la nueva
+    if (sonando && sonando.paso % 2 === 0 && sonando.clave !== q.join('/')) {
       // fundido cruzado: la vieja sigue sonando mientras baja y la nueva sube a la vez (potencia constante: no hay hueco en medio)
       const viejo = sonando.bus, nv = sonando.arr.nivel ?? 1, viejoS = sonando
       try { viejo.gain.cancelScheduledValues(siguiente); viejo.gain.setValueCurveAtTime(curvaCruce(nv, 0), siguiente, CRUCE) } catch { viejo.gain.cancelScheduledValues(0); viejo.gain.setValueAtTime(nv * 0.6, siguiente); viejo.gain.linearRampToValueAtTime(0.0001, siguiente + CRUCE) } // si aún estaba entrando (cambios muy seguidos)

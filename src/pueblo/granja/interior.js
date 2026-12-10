@@ -15,6 +15,8 @@ const HOJAS = {
   mazmorra: 'Tileset/Dungeon tileset.png', granero: 'Tileset/Barn tileset.png', herrero: IN + 'Blacksmith.png', templo: IN + 'Temple.png', velas: IN + 'Candle 1.png',
   cristales: 'Objects/Exterior/Deep Forest/Decor.png', columna: 'Objects/Exterior/Deep Forest/Stone Column.png', heno: 'Objects/Exterior/Hay Bales.png',
   pez1: 'Icons/Fish/Sea/Red Snapper.png', pez2: 'Icons/Fish/Sea/Salmon.png', pez3: 'Icons/Fish/Sea/Albacore.png',
+  // la cámara del jefe (misión «El bucle infinito»): el arco de raíces por el que se llega y el ojo (Ren Kronen, «Animated Pixel Bosses»)
+  raices: 'Objects/Exterior/Deep Forest/Root portal.png', jefeQuieto: 'Enemy/Boss/eye_stalker_idle.png', jefeAtaca: 'Enemy/Boss/eye_stalker_attack.png',
 }
 
 // ============ plano (36 × 25 losetas) ============
@@ -202,7 +204,7 @@ const MUEBLES_MAGO = [
   M('p1', [96, 148, 16, 30], 1.6, 7.6, { caja: true, huella: [1, 1] }), M('p1', [128, 148, 16, 30], 1.6, 8.8, { caja: true, huella: [1, 1] }),
 ]
 const PUNTOS_MAGO = [
-  { x: 5, y: 8.4, id: 'cosa', titulo: 'Selene', verbo: 'Hablar', lineas: [
+  { x: 5, y: 8.4, id: 'cosa', titulo: 'Selene', verbo: 'Hablar', mision: 'bruja', lineas: [
     H('bruja', 'feliz', '¡Un visitante! Pasa, pasa. Soy Selene, la bruja de este bosque. Y no toques el caldero, que está de mal humor.'),
     D('normal', 'Mucho gusto. ¿Qué estás preparando?'),
     H('bruja', 'normal', 'Un hechizo de luz. Los hechizos son como recetas: si cambias un paso de orden… ¡puf! Sale humo morado.'),
@@ -226,7 +228,7 @@ const MUEBLES_PESCADOR = [
   M('p1', [1, 160, 11, 16], 13.4, 9.7, { huella: [1, 1] }),
 ]
 const PUNTOS_PESCADOR = [
-  { x: 9, y: 8.2, id: 'cosa', titulo: 'Jack', verbo: 'Hablar', lineas: [
+  { x: 9, y: 8.2, id: 'cosa', titulo: 'Jack', verbo: 'Hablar', mision: 'pirata', lineas: [
     H('pirata', 'feliz', '¡Arr! Un marinero de tierra firme. Soy Jack. La casa es del pescador, pero me deja quedarme cuando el mar se pone bravo.'),
     D('sorpresa', '¿Eres pirata de verdad?'),
     H('pirata', 'guino', 'Retirado. Ahora solo busco tesoros en la arena… y bugs en mis mapas del tesoro. Una X mal puesta y cavas en el lugar equivocado.'),
@@ -249,15 +251,26 @@ const MUEBLES_CRIPTA = [
   M('cristales', [48, 8, 16, 24], 2, 8.4, { caja: true, huella: [1, 1] }), M('cristales', [48, 8, 16, 24], 17, 8.4, { caja: true, huella: [1, 1] }),
 ]
 const PUNTOS_CRIPTA = [
-  { x: 9.5, y: 8.6, id: 'cosa', titulo: 'Libro antiguo', verbo: 'Leer', lineas: [
+  { x: 9.5, y: 8.6, id: 'cosa', titulo: 'Libro antiguo', verbo: 'Leer', mision: 'libro', lineas: [
     D('sorpresa', 'Un libro de piedra. Las páginas tienen algo que parece… ¿pseudocódigo?'),
     D('normal', '«mientras (sello == cerrado) { esperar(heroe) }»'),
     D('risa', 'Alguien aquí programaba en piedra. Y dejó un bucle infinito.')] },
-  { x: 9.5, y: 6.4, id: 'cosa', titulo: 'Puerta sellada', lineas: [
+  { x: 9.5, y: 6.4, id: 'cosa', titulo: 'Puerta sellada', mision: 'puerta', lineas: [
     D('serio', 'Una puerta con un sello que brilla. Del otro lado se oye algo enorme respirando…'),
     D('timida', 'Mejor vuelvo cuando esté más preparado.')] },
-  { x: 2.2, y: 13.4, id: 'cosa', titulo: 'Cofre', lineas: [D('normal', 'Cerrado con un candado oxidado. Tiene grabado un 404.'), D('risa', 'Tesoro no encontrado.')] },
+  { x: 2.2, y: 13.4, id: 'cosa', titulo: 'Cofre', mision: 'cofre', lineas: [D('normal', 'Cerrado con un candado oxidado. Tiene grabado un 404.'), D('risa', 'Tesoro no encontrado.')] },
 ]
+
+// ----- cámara del jefe: detrás de la puerta sellada (abajo, la que da a la cripta) y el arco de raíces del bosque al fondo -----
+const MUEBLES_CAMARA = [
+  M('raices', [96, 0, 48, 48], 4, 4.6, { caja: true, huella: [2, 1] }), // por aquí se llega desde el portal del bosque (y se vuelve)
+  M('columna', [8, 13, 17, 49], 8, 4.6, { huella: [1, 1] }), M('columna', [8, 13, 17, 49], 13, 4.6, { huella: [1, 1] }),
+  M('columna', [40, 13, 17, 49], 2, 11.6, { huella: [1, 1] }), M('columna', [40, 13, 17, 49], 19, 11.6, { huella: [1, 1] }),
+  M('velas', [0, 0, 16, 32], 10.5, 4.4, { caja: true, huella: [1, 1], anima: [16, 3] }), M('velas', [0, 0, 16, 32], 17.5, 4.4, { caja: true, huella: [1, 1], anima: [16, 3] }),
+  M('cristales', [48, 8, 16, 24], 16, 4.6, { caja: true, huella: [1, 1] }),
+  M('templo', [104, 20, 32, 40], 10.5, 13.4, { caja: true, suelo: true }), // alfombra hacia la puerta de la cripta
+]
+export const CAMARA = { raices: [4, 5.4], llegada: [4, 6.6], puerta: [9, 10, 11], fuerte: [10.5, 12.4] } // en losetas: arco, donde se aparece, columnas de la puerta y frente a ella
 
 // ----- gallinero por dentro: heno, nidos y las gallinas que se refugian (las pone granja.js) -----
 const MUEBLES_GALLINERO = [
@@ -346,6 +359,9 @@ const CASAS = {
   cripta: { plano: cuarto(19, 14, 2, [8, 9, 10]), tiles: 'mazmorra', estilo: { s: { piso: [[6, 8], [6, 8], [5, 11], [6, 8], [6, 8], [7, 11], [6, 8]], pared: 1, filas: [4, 4] } },
     muebles: MUEBLES_CRIPTA, puntos: PUNTOS_CRIPTA, entrada: { x: 9.5 * T, y: 13 * T - 6 }, ventanas: [], fuego: null, oscuro: true,
     luces: [[2, 3.4], [17, 3.4], [2, 7.4, '255,80,90'], [17, 7.4, '255,80,90'], [9.5, 2.6, '200,120,255']] },
+  camara: { plano: cuarto(21, 15, 2, CAMARA.puerta), tiles: 'mazmorra', estilo: { s: { piso: [[6, 8], [6, 8], [5, 11], [6, 8], [6, 8], [7, 11], [6, 8]], pared: 1, filas: [4, 4] } },
+    muebles: MUEBLES_CAMARA, puntos: [], entrada: { x: 10.5 * T, y: 15 * T - 6 }, ventanas: [], fuego: null, oscuro: true,
+    luces: [[10.5, 3.2], [17.5, 3.2], [16, 3.4, '200,120,255'], [4, 3.6, '150,255,170']] },
   gallinero: { plano: cuarto(11, 9, 2, [5, 6]), tiles: 'granero', estilo: { s: { piso: [[6, 8], [6, 8], [6, 13]], pared: 1, filas: [4, 5], cols: [0, 0, 0] } },
     muebles: MUEBLES_GALLINERO, puntos: PUNTOS_GALLINERO, entrada: { x: 6 * T, y: 8 * T - 6 }, ventanas: [], fuego: null, luces: [] },
   ...Object.fromEntries(Object.entries(VECINOS).map(([k, v]) => ['v-' + k, v])),

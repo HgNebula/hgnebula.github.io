@@ -321,7 +321,7 @@ export function muevePlaya(P, dt, yo, { camara } = {}) {
 
 // ---------- dibujo ----------
 // extra: [{ y, dibuja() }] (el personaje, otros jugadores, el corcho de la pesca…) se ordenan con los objetos
-export function dibujaPlaya(ctx, P, { cx, cy, W, H, t, calmo, extra, ambiente, yo }) {
+export function dibujaPlaya(ctx, P, { cx, cy, W, H, t, calmo, extra, ambiente, yo, sinSirena }) {
   const I = P.I, noche = Math.min(1, Math.max(0, (ambiente.oscuro - 0.2) / 0.5))
   ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'
   ctx.fillStyle = '#1b6fa8'; ctx.fillRect(0, 0, W, H)
@@ -360,7 +360,7 @@ export function dibujaPlaya(ctx, P, { cx, cy, W, H, t, calmo, extra, ambiente, y
     // detrás de algo alto (farol, palmera, la casa): se vuelve medio transparente para que se vea el personaje
     const tapa = o.alto && yo && yo.y < o.y && yo.y > o.y - o.ay + 6 && Math.abs(yo.x - o.x) < o.w / 2 + 2
     ctx.globalAlpha = tapa ? 0.5 : 1
-    if (o.tipo === 'sirena') { const k = calmo ? 0 : Math.floor(t * 3) % 4; ctx.drawImage(I.sirena, k * 32, 0, 32, 32, o.x - 16, o.y - 36, 32, 32); continue }
+    if (o.tipo === 'sirena') { if (sinSirena) continue; const k = calmo ? 0 : Math.floor(t * 3) % 4; ctx.drawImage(I.sirena, k * 32, 0, 32, 32, o.x - 16, o.y - 36, 32, 32); continue }
     if (o.farol) { ctx.drawImage(o.img, noche > 0.25 ? 32 : 0, 0, 32, 48, o.x - o.ax, o.y - o.ay, 32, 48); ctx.globalAlpha = 1; continue } // de noche, encendido
     const fr = o.anim && !calmo ? Math.floor(t * o.anim[2] + (o.x % 7) * 0.3) % o.anim[0] : 0
     ctx.drawImage(o.img, o.sx + fr * (o.anim ? o.anim[1] : 0), o.sy, o.w, o.h, o.x - o.ax, o.y - o.ay, o.w, o.h)

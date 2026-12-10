@@ -61,7 +61,7 @@ addEventListener('granja:abrir', (e) => {
   if (p.id === 'vecino' || p.id === 'cerrada') return muestraAviso(p.titulo, p.texto, 3500)
   if (p.id === 'nathaly') return hablaCon('nathaly', charlaNathaly())
   if (p.id === 'kirara') return muestraAviso('Kirara', KIRARA[Math.floor(Math.random() * KIRARA.length)], 2600)
-  if (p.id === 'cosa') return hablaCon(null, p.lineas)
+  if (p.id === 'cosa') return hablaCon(null, p.lineas).then(() => p.alFin?.()) // alFin: lo que pasa al terminar de leer (p. ej. empieza la misión)
   const f = CONTENIDO[p.id]; if (!f) return
   const [titulo, nodo] = f()
   libroT.textContent = titulo; libroC.replaceChildren(nodo)

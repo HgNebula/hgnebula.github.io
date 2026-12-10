@@ -170,4 +170,67 @@ export const TEMAS = {
       pad: { vol: 0.055 },
     },
   },
+
+  // Playa: tranquila y soleada, con aire de bossa (Sol mayor con séptimas). Marimba al frente, guitarra punteada,
+  // bajo que salta a la octava y un shaker suave. De noche, piano eléctrico y más calma. Composición propia.
+  playa: {
+    acordes: ['Gmaj7', 'Em7', 'Am7', 'D7', 'Gmaj7', 'Em7', 'Cmaj7', 'D7', 'Bm7', 'Em7', 'Am7', 'D7', 'Cmaj7', 'Bm7', 'Am7', 'D7'],
+    melodia: [
+      'B5 - D6 - B5 A5 G5 -', 'E5 - G5 - B5 - - .', 'C6 - B5 A5 G5 - E5 -', 'F#5 - - - . . D5 E5',
+      'F#5 G5 B5 - D6 - B5 -', 'G5 - E5 - D5 - E5 G5', 'E5 - G5 - B5 - A5 G5', 'A5 - - - . . . .',
+      'D6 - C6 B5 A5 - F#5 -', 'G5 - B5 - E6 - D6 B5', 'C6 - B5 - A5 - G5 E5', 'F#5 - A5 - D6 - - .',
+      'E6 - D6 C6 B5 - G5 -', 'A5 - B5 - F#5 - D5 -', 'E5 - G5 - A5 - C6 B5', 'A5 - - - F#5 - . .',
+    ],
+    dia: {
+      nivel: 1.05,
+      bpm: 96, swing: 0.12, filtro: 5500,
+      mel: { inst: 'marimba', vol: 0.08 }, doble: { inst: 'flauta', vol: 0.03 },
+      arp: { inst: 'guitarra', vol: 0.04, base: 55, patron: [0, null, 2, 1, null, 2, 1, null] },
+      bajo: { inst: 'bajo', vol: 0.11, golpes: { 0: 0, 3: 7, 4: 12, 6: 7 } }, pad: { vol: 0.014 },
+      perc: { shaker: [1, 3, 5, 7], vol: 0.012 },
+    },
+    noche: {
+      nivel: 1.35,
+      bpm: 80, swing: 0.06, filtro: 2800,
+      mel: { inst: 'epiano', vol: 0.05 }, doble: null,
+      arp: { inst: 'guitarra', vol: 0.03, base: 55, patron: [0, null, 2, null, 1, null, 2, null] },
+      bajo: { inst: 'bajo', vol: 0.09, golpes: { 0: 0, 4: 7 } }, pad: { vol: 0.025 }, perc: null,
+    },
+  },
+
+  // Cripta: casi silencio. Un colchón grave muy bajo, un bajo que late una vez por compás y campanas sueltas,
+  // lejanas, con el Mi mayor (la sensible Sol#) y el Sib prestado para que nunca termine de sentirse a salvo.
+  cripta: {
+    acordes: ['Am', 'Am', 'Fmaj7', 'E', 'Dm', 'Am', 'Bb', 'E'],
+    melodia: [
+      'E5 - - - - - - -', '. . . . . . . .', '. . . . C6 - - -', 'B5 - - - G#5 - - -',
+      '. . . . . . . .', 'A5 - - - . . . .', '. . . . . . Bb5 -', 'G#5 - - - - - - -',
+    ],
+    dia: {
+      nivel: 1.3,
+      bpm: 52, swing: 0, filtro: 1800,
+      mel: { inst: 'campana', vol: 0.028, oct: -12 },
+      bajo: { inst: 'bajo', vol: 0.08, golpes: { 0: 0 } }, pad: { vol: 0.032 }, perc: null,
+    },
+  },
+
+  // Jefe (el ojo de la cámara): rápida y tensa, en Re menor con La mayor de dominante. Marimba en semicorcheas,
+  // bajo en corcheas que empuja, bombo en cada tiempo fuerte y una melodía de flauta que sube al agudo. Composición propia.
+  jefe: {
+    acordes: ['Dm', 'Bb', 'C', 'Dm', 'Dm', 'Bb', 'Gm', 'A', 'Bb', 'C', 'Dm', 'Am', 'Gm', 'Bb', 'A', 'A'],
+    melodia: [
+      'D5 - F5 - A5 - D6 -', 'C6 - Bb5 - A5 - F5 -', 'G5 - E5 - C5 - E5 G5', 'A5 - - - . . A5 C6',
+      'D6 - C6 - A5 - F5 A5', 'Bb5 - D6 - F6 - D6 -', 'D6 - Bb5 - G5 - Bb5 D6', 'C#6 - - - E6 - C#6 -',
+      'D6 - - F6 D6 - Bb5 -', 'C6 - - E6 C6 - G5 -', 'A5 - D6 - F6 - E6 D6', 'E6 - - - C6 - A5 -',
+      'Bb5 - A5 - G5 - Bb5 -', 'D6 - C6 - Bb5 - D6 -', 'E6 - D6 - C#6 - A5 -', 'E5 - A5 - C#6 - E6 -',
+    ],
+    dia: {
+      nivel: 0.85,
+      bpm: 150, swing: 0, filtro: 7000,
+      mel: { inst: 'flauta', vol: 0.06 }, doble: { inst: 'campana', vol: 0.02, oct: 12 },
+      arp: { inst: 'marimba', vol: 0.04, base: 50, dieci: [0, 2, 4, 2, 1, 3, 5, 3, 0, 2, 4, 2, 1, 3, 5, 3] },
+      bajo: { inst: 'bajo', vol: 0.12, golpes: { 0: 0, 1: 0, 2: 12, 3: 0, 4: 0, 5: 0, 6: 12, 7: 7 } }, pad: { vol: 0.015 },
+      perc: { shaker: [1, 3, 5, 7], bombo: [0, 4], vol: 0.014 },
+    },
+  },
 }

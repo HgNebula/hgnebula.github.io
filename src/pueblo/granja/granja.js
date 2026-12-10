@@ -1,7 +1,8 @@
 // Fondo «pueblo granja» estilo Stardew: mapa armado por código con el Farm RPG - Tiny Asset Pack (EmanuelleDev, versión completa con licencia comercial).
 // Cada estación usa sus propias losetas y árboles del paquete (primavera → verano → otoño → invierno con el scroll) y el día pasa solo.
 import { aprendeBlob, pintaBlob, lienzo, datos, T } from './teselas.js'
-import { armaInterior } from './interior.js'
+import { armaInterior, CAMARA } from './interior.js'
+import { creaJefe, mueveJefe, golpeaJefe, piezasJefe, lucesJefe, barraJefe } from './jefe.js'
 import { armaBosque, mueveBosque, golpeaBosque, dibujaBosque, fotoBosque, aplicaFoto } from './bosque.js'
 import { armaPlaya, muevePlaya, dibujaPlaya } from './playa.js'
 import { efecto } from '../voz.js'
@@ -456,8 +457,8 @@ const BESTIARIO = {
   capibara: { cel: 32, ax: 16, ay: 28, anda: 0, quieta: 0, n: 4, mira: 'izq', abajo: 1, arriba: 2 },
   conejo: { cel: 16, ax: 8, ay: 14, anda: 0, quieta: 0, n: 4, mira: 'izq' },
   cuervo: { cel: 32, ax: 16, ay: 30, anda: 2, quieta: 0, n: 5, mira: 'izq', picotea: true },
-  // pingüinos (solo en invierno, sobre el lago helado): fila 0 de frente, 1 de lado (mira a la izquierda), 2 de espaldas
-  pinguino: { cel: 16, ax: 8, ay: 15, anda: 1, quieta: 0, n: 4, mira: 'izq', abajo: 0, arriba: 2 },
+  // pingüinos (solo en invierno, sobre el lago helado): fila 0 de frente, 1 de lado, 2 de espaldas. El adulto mira a la derecha en su hoja; el bebé, a la izquierda
+  pinguino: { cel: 16, ax: 8, ay: 15, anda: 1, quieta: 0, n: 4, mira: 'der', abajo: 0, arriba: 2 },
   pinguinito: { cel: 16, ax: 8, ay: 15, anda: 1, quieta: 0, n: 4, mira: 'izq', abajo: 0, arriba: 2 },
 }
 
@@ -951,17 +952,19 @@ function gallinasDentro() {
   const lista = dentro.length ? dentro : [{ tipo: 'gallina', img: A.I.gallina1 }, { tipo: 'gallina', img: A.I.gallina2 }, { tipo: 'pollito', img: A.I.pollito0 }]
   return lista.slice(0, 8).map((a, i) => mascota(a.tipo, 2 + ((i * 2.3) % 7), 4.6 + (i % 3) * 0.9, z, a.tipo === 'pollito' ? 9 : 10, a.img))
 }
-function entra(id = 'darlan', salida = null) {
+function entra(id = 'darlan', salida = null, pos = null) { // pos: dónde aparecer, si no es la puerta de abajo
   if (juego.entrando) return
   juego.entrando = true
   if (montado()) bajaMontura(gente[0], 16, 26) // la bici o el caballo se quedan afuera, al lado de la puerta
   interior(id).then((c) => cambia(() => {
     juego.entrando = false; casa = c; juego.salida = salida
     if (id === 'gallinero') c.mascotas = gallinasDentro()
+    if (id === 'camara') preparaCamara(c)
+    if (id === 'cripta') preparaCripta(c)
     if (c.npc) c.npc.dir = c.npc.dir0
     { const g = gente[0]; g.x = c.entrada.x; g.y = c.entrada.y - 8; if (!libreDentro(g.x, g.y)) sitioLibre(g) } // por si algún mueble tapa la entrada
     if (c.ella) { const yaDentro = nathaly()?.est === 'dentro'; Object.assign(c.ella, { est: yaDentro ? 'sentada' : 'fuera', x: 4 * T, y: 7.7 * T, alfa: yaDentro ? 1 : 0, dir: 'abajo' }) }
-    const g = gente[0]; juego.modo = 'dentro'; g.x = c.entrada.x; g.y = c.entrada.y - 8; g.dir = 'arriba'; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro')
+    const g = gente[0]; juego.modo = 'dentro'; g.x = c.entrada.x; g.y = c.entrada.y - 8; g.dir = 'arriba'; if (pos) Object.assign(g, pos); g.empuje = null; ajustar(); juego.camx = g.x; juego.camy = g.y; avisa('modo', 'dentro')
   }))
 }
 // ---------- mundo compartido en el modo en línea ----------
@@ -1002,6 +1005,63 @@ function recibeEv(id, e) {
     else if (bosque && quien.z === 'bosque') { for (let i = 0; i < 8; i++) bosque.chispas.push({ x: quien.x + (Math.random() - 0.5) * 16, y: quien.y - Math.random() * 20, vy: -12 - Math.random() * 14, t: 0, vida: 0.8 + Math.random() * 0.6, c: Math.floor(Math.random() * 5) }); if (vol > 0.05) efecto('cura', vol * 0.6) }
   }
   else if (e.k === 'ene') { if (bosque && juego.modo === 'bosque' && juego.esperaFoto) { juego.ultFoto = juego.t; aplicaFoto(bosque, e) } }
+}
+// ---------- mini misión «El bucle infinito» ----------
+// 1) en la cripta, el libro antiguo habla de un bucle que espera a un héroe y la puerta no se abre desde ahí;
+// 2) el portal de raíces del bosque se abre y lleva a la cámara detrás de la puerta; 3) el ojo que la guarda cae y la
+// puerta queda abierta (y el cofre del 404 por fin se abre). Corta a propósito: unos minutos.
+const MISION = 'pueblo:bucle'
+let paso = 0
+try { paso = Number(localStorage.getItem(MISION)) || 0 } catch { /* sin almacenamiento: dura lo que la visita */ }
+const avanza = (n) => { if (n <= paso) return; paso = n; try { localStorage.setItem(MISION, String(n)) } catch { /* ídem */ } }
+// líneas de los puntos que cambian con la misión (los demás se abren tal cual)
+const D_ = (cara, texto) => ({ quien: 'darlan', cara, texto })
+function puntoMision(p) {
+  if (p.mision === 'libro') {
+    if (paso >= 2) return { ...p, lineas: [D_('feliz', '«mientras (sello == cerrado) { esperar(heroe) }»… y abajo, recién grabado: «break;».'), D_('risa', 'Bucle terminado. Hasta la piedra lo sabe.')] }
+    return { ...p, lineas: [...p.lineas, D_('serio', 'Para salir de un bucle hay que cambiar su condición. Pero esta puerta no se abre desde aquí…'), D_('sorpresa', 'Las raíces del techo vienen del oeste del bosque. ¡El portal de raíces! Quizá por ahí se llega al otro lado.')],
+      alFin: () => { if (paso < 1) { avanza(1); avisa('mensaje', { titulo: 'Misión: El bucle infinito', texto: 'Ve al portal de raíces, al oeste del bosque, y busca el otro lado de la puerta sellada.' }) } } }
+  }
+  if (p.mision === 'puerta' && paso === 1) return { ...p, lineas: [D_('serio', 'El sello brilla más fuerte. Del otro lado algo me está esperando…'), D_('normal', 'Desde aquí no se abre. Tengo que ir por el portal de raíces del bosque.')] }
+  if (p.mision === 'cofre' && paso >= 2) return { ...p, lineas: [D_('sorpresa', '¡El candado se abrió solo! Ahora dice 200 OK.'), D_('feliz', 'Adentro hay una nota: «Rompiste el bucle infinito. Gracias por jugar en mi pueblo». Y está firmada… por mí.'), D_('risa', 'El mejor tesoro: que alguien llegue hasta aquí.')], alFin: () => efecto('manantial') }
+  if (p.mision === 'bruja' && paso >= 2) return { ...p, lineas: [...p.lineas, { quien: 'bruja', cara: 'feliz', texto: '¿Rompiste el bucle de la cripta? ¡Lo sabía! Brujas y programadores: lo nuestro es cambiar condiciones.' }] }
+  if (p.mision === 'pirata' && paso >= 2) return { ...p, lineas: [...p.lineas, { quien: 'pirata', cara: 'feliz', texto: '¿Abriste la puerta de la cripta? ¡Arr! Eso merece una canción… pero canto fatal, así que te ahorro el castigo.' }] }
+  return p
+}
+// la cámara del jefe: sellada (y con el ojo) hasta vencerlo; después, la puerta de abajo lleva a la cripta
+function preparaCamara(c) {
+  const sellada = paso < 2
+  for (const x of CAMARA.puerta) c.bloque[c.AL - 1][x] = sellada
+  c.jefe = sellada ? creaJefe({ quieto: c.I.jefeQuieto, ataca: c.I.jefeAtaca }, [3 * T, 6.2 * T, (c.AN - 3) * T, (c.AL - 3.2) * T]) : null
+  c.vioJefe = false; c.salidaLista = false // el arco de raíces no te devuelve hasta soltar «arriba» (si no, al llegar caminando rebotas)
+}
+// en la cripta, ya vencido el jefe: sin el cordón y con la puerta abierta (la de la hoja del templo, x 144)
+function preparaCripta(c) {
+  if (paso < 2 || c.abierta) return
+  c.abierta = true
+  c.muebles = c.muebles.filter((m) => !(m.hoja === 'templo' && m.r[0] === 21)) // el cordón
+  for (let x = 8; x <= 10; x++) c.bloque[5][x] = false
+  c.puntos = c.puntos.filter((p) => p.mision !== 'puerta')
+}
+const entraCamara = (pos) => entra('camara', { modo: 'bosque', x: bosque.portal.x, y: bosque.portal.y + 16 }, pos) // las raíces devuelven al portal del bosque
+// desmayado ante el jefe: despiertas frente al portal de raíces, con todos tus corazones (y el ojo vuelve a empezar)
+function desmayoCamara() {
+  cambia(() => {
+    const g = gente[0]; juego.modo = 'bosque'; casa = null; juego.salida = null
+    Object.assign(g, { x: bosque.portal.x, y: bosque.portal.y + 18, dir: 'abajo', desmayado: false, accion: '' }); juego.uso = null; juego.vida = 10; juego.invul = 1.5
+    ajustar(); juego.camx = g.x; juego.camy = g.y
+    avisa('mensaje', { titulo: 'Te desmayaste…', texto: 'Despiertas frente al portal de raíces, con todos tus corazones. El ojo te sigue esperando.' })
+  })
+}
+// el golpe de un enemigo (bosque o jefe): resta vida, empuja y, si era el último corazón, desmaya
+function recibeGolpe(g, r, alDesmayo) {
+  juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1; mandaEv({ k: 'dano', f: juego.vida <= 0 ? 1 : 0 }) // los demás te ven parpadear
+  efecto(juego.vida <= 0 ? 'desmayo' : 'dolor')
+  const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
+  // el golpe se ve (el personaje se encoge y destella); si era el último corazón, cae al suelo
+  if (montado() && juego.vida <= 0) bajaMontura(g)
+  if (!montado()) { g.pasoT = 0; juego.uso = juego.vida <= 0 ? { accion: 'muere', t: 0, dur: 1e9, hecho: true } : { accion: 'herido', t: 0, dur: 0.34, hecho: true } }
+  if (juego.vida <= 0) { g.desmayado = true; setTimeout(alDesmayo, 1700) }
 }
 // ---------- bosque profundo (bosque.js): se entra por el oeste del camino principal ----------
 let bosque = null, armandoBosque = null, bosqueVisto = false
@@ -1162,7 +1222,21 @@ const ESCENAS_FONDO = [
   { id: 'pueblo', dura: 30 }, // su paseo de siempre
   { id: 'bosque', dura: 24 }, // entra al bosque por el este y camina por el sendero
   { id: 'manantial', dura: 36 }, // sentado en el banco, con el plano del estanque y la música de las hadas
+  { id: 'playa', dura: 34 }, // pescando en la punta del muelle este (lanza, espera, pica y saca un pez… y vuelve a lanzar)
 ]
+const MUELLE_FONDO = [70.3, 38.6] // dónde pesca en el fondo (losetas): la punta del muelle este, mirando al mar abierto
+const enEscenaPlaya = () => juego.modo === 'fondo' && !juego.enCasa && juego.escena === 'playa' && !!playa
+// la pesca del fondo: solo se ve (no guarda peces en la colección del visitante)
+function pescaFondo(g, dt) {
+  let p = juego.pesca
+  if (!p) { const [ox, oy] = BOYA[g.dir]; p = juego.pesca = { fase: 'lanza', t: 0, bx: g.x + ox, by: g.y + oy, espera: 4 + Math.random() * 4 } }
+  p.t += dt
+  if (p.fase === 'lanza') { g.accion = 'lanza'; g.pasoT = p.t; if (p.t >= LANZA_DUR) { p.fase = 'espera'; p.t = 0 } }
+  else if (p.fase === 'espera') { g.accion = 'pesca'; g.pasoT = p.t; if (p.t >= p.espera) { p.fase = 'pica'; p.t = 0; p.pez = eligePez({ zona: 'mar', muelle: true }); g.emote = { c: [3, 12], t: 1 } } }
+  else if (p.fase === 'pica') { g.accion = 'pica'; g.pasoT = p.t; if (p.t >= 0.55) { p.fase = 'recoge'; p.t = 0 } }
+  else if (p.fase === 'recoge') { g.accion = 'recoge'; g.pasoT = p.t; if (p.t >= RECOGE_DUR) { p.fase = 'saca'; p.t = 0 } }
+  else if (p.fase === 'saca') { g.accion = 'saca'; g.pasoT = Math.min(p.t, 3.5 / 6); if (p.t >= SACA_DUR + 0.8) { juego.pesca = null; g.accion = '' } }
+}
 const PRECARGA_ESCENA = 12 // s antes del corte en que se empieza a armar el bosque, para que el fundido no se trabe
 const enEscenaBosque = () => juego.modo === 'fondo' && !juego.enCasa && (juego.escena === 'bosque' || juego.escena === 'manantial') && !!bosque
 const LEJOS = { x: -1e5, y: -1e5 } // en el fondo los enemigos del bosque no persiguen a nadie: solo pasean
@@ -1174,6 +1248,7 @@ function cuentaEscena(g, dt) {
   const falta = ESCENAS_FONDO[0].dura - juego.escenaT, luz = clima.hora === 'dia' ? 1e9 : ((0.8 - vivo.h + 1) % 1) * DIA
   if (esNoche() || g.aCasa || luz < duraEscenas() + 8) { if (falta < 0) juego.escenaT = ESCENAS_FONDO[0].dura - 5; return false }
   if (falta < PRECARGA_ESCENA && !armandoBosque) armandoBosque = armaBosque(cargar)
+  if (falta < PRECARGA_ESCENA && !armandoPlaya) { armandoPlaya = armaPlaya(cargar); armandoPlaya.then((p) => { playa ||= p }).catch(() => {}) }
   if (falta > 0 || juego.cambio || g.alfa < 1) return false
   if (!bosque) { armandoBosque?.then((b) => { bosque = b }).catch(() => {}); return false } // aún armándose: espera un poco más
   juego.vuelta = Object.fromEntries(Object.entries(g).filter(([, v]) => v === null || typeof v !== 'object' && typeof v !== 'function')) // dónde iba de su paseo
@@ -1182,11 +1257,13 @@ function cuentaEscena(g, dt) {
 }
 function entraEscena(i) {
   const g = gente[0], e = ESCENAS_FONDO[i]
-  juego.escenaI = i; juego.escena = e.id; juego.escenaT = 0
+  if (e.id === 'playa' && !playa) return entraEscena(0) // la playa aún no está armada: de vuelta al pueblo
+  juego.escenaI = i; juego.escena = e.id; juego.escenaT = 0; juego.pesca = null
   Object.assign(g, { anda: false, corre: false, prisa: false, accion: '', charla: false, alfa: 1, pasoT: 0 })
   if (e.id === 'pueblo') { if (juego.vuelta) Object.assign(g, juego.vuelta); juego.vuelta = null }
   else if (e.id === 'bosque') { const [a, b] = bosque.paseo; Object.assign(g, { x: a[0] + (b[0] - a[0]) * 0.55, y: a[1] + (b[1] - a[1]) * 0.55, dir: 'izq' }); g.ruta = bosque.paseo.slice(1).map((p) => [...p]) } // ya unos pasos dentro del sendero, a la vista
   else if (e.id === 'manantial') { const b = bosque.banco; Object.assign(g, { x: b.x, y: b.y, dir: b.dir, accion: 'sienta' }) }
+  else if (e.id === 'playa') Object.assign(g, { x: MUELLE_FONDO[0] * T, y: MUELLE_FONDO[1] * T, dir: 'der' })
   ajustar(); juego.camx = g.x; juego.camy = g.y
 }
 // fuera del pueblo: cada ambiente hace lo suyo hasta que se le acaba el tiempo (o anochece) y la vista pasa al siguiente
@@ -1196,6 +1273,7 @@ function rutinaEscena(g, dt) {
   if (!bosque) { entraEscena(0); return }
   if (e.id === 'bosque') { g.accion = ''; if (g.ruta?.length && andaHacia(g, g.ruta[0], dt, 34)) g.ruta.shift() }
   else if (e.id === 'manantial') { const b = bosque.banco; Object.assign(g, { accion: 'sienta', x: b.x, y: b.y, dir: b.dir }) }
+  else if (e.id === 'playa') { Object.assign(g, { x: MUELLE_FONDO[0] * T, y: MUELLE_FONDO[1] * T, dir: 'der' }); if (playa) pescaFondo(g, dt) }
   if ((juego.escenaT > e.dura || esNoche()) && !juego.cambio) cambia(() => entraEscena(esNoche() ? 0 : (juego.escenaI + 1) % ESCENAS_FONDO.length))
 }
 // dentro de la casa: del tapete de la entrada al dormitorio, junto a la cama
@@ -1438,7 +1516,7 @@ function juega(dt) {
     if (g.y < playa.entrada.y - 4 && iy < 0) { salePlaya(); return }
     if (g.y < playa.entrada.y + 5 * T && Math.abs(g.x - playa.entrada.x) < 4 * T) cerca = { id: 'puerta', titulo: 'Camino al pueblo', texto: 'Sigue al norte para volver al pueblo.' }
     const s = playa.sirena
-    if (Math.hypot(g.x - s.x, g.y - s.y) < 70 && playa.aguaEn(...frente(g, 20))) cerca = { id: 'cerrada', titulo: 'Sirena', verbo: 'Hablar', texto: DICHOS_SIRENA[Math.floor(juego.t / 6) % DICHOS_SIRENA.length] }
+    if (Math.hypot(g.x - s.x, g.y - s.y) < 70 && playa.aguaEn(...frente(g, 20))) cerca = estAhora() === 3 ? { id: 'cerrada', titulo: 'Roca de la sirena', verbo: 'Mirar', texto: 'La roca está vacía. Con el frío, la sirena se fue a aguas más cálidas; volverá en primavera.' } : { id: 'cerrada', titulo: 'Sirena', verbo: 'Hablar', texto: DICHOS_SIRENA[Math.floor(juego.t / 6) % DICHOS_SIRENA.length] }
     for (const o of playa.objetos) if (o.info && o.info !== 'casa' && Math.hypot(g.x - o.x - (o.infoX || 0), (g.y - o.y + (o.infoY || 0)) * 1.3) < (o.infoY ? 56 : o.infoX ? 18 : 26)) cerca = { id: 'cerrada', ...INFO_PLAYA[o.info] }
     { const o = playa.objetos.find((o) => o.info === 'casa'); if (o && alPie(o.x + 16, o.y + 3)) pasa('pescador', 'playa') }
   } else if (juego.modo === 'bosque' && bosque) {
@@ -1452,8 +1530,15 @@ function juega(dt) {
     if (bosque.banco && Math.hypot(g.x - bosque.banco.x, g.y - bosque.banco.y) < 22) cerca = { id: 'banco', titulo: 'Banco del manantial', verbo: 'Sentarse', texto: 'Siéntate a escuchar el agua y la música de las hadas.' }
     if (alPie(bosque.cripta.x, bosque.cripta.y + 15, 10)) pasa('cripta', 'bosque') // se baja caminando escaleras abajo
     if (bosque.torre && alPie(bosque.torre.x, bosque.torre.y)) pasa('mago', 'bosque')
-    if (Math.hypot(g.x - bosque.portal.x, g.y - bosque.portal.y - 4) < 34) cerca = { id: 'cerrada', titulo: 'Portal de raíces', verbo: 'Mirar', texto: 'Las raíces están cerradas. Quizá algún día se abran hacia otra parte del bosque.' }
+    if (paso >= 1 && alPie(bosque.portal.x, bosque.portal.y + 6, 12)) { entraCamara({ x: CAMARA.llegada[0] * T, y: CAMARA.llegada[1] * T, dir: 'abajo' }); return } // abierto por la misión: se entra caminando
+    if (Math.hypot(g.x - bosque.portal.x, g.y - bosque.portal.y - 4) < 34) cerca = paso >= 1 ? { id: 'puerta', titulo: 'Portal de raíces', texto: paso >= 2 ? 'Lleva a la cámara bajo la cripta. Camina hacia el arco para entrar.' : 'Las raíces se abrieron. Camina hacia el arco para entrar.' }
+      : { id: 'cerrada', titulo: 'Portal de raíces', verbo: 'Mirar', texto: 'Las raíces están cerradas. Quizá algún día se abran hacia otra parte del bosque.' }
   } else if (casa) {
+    if (casa.id === 'camara') {
+      if (!(iy < 0)) casa.salidaLista = true
+      if (casa.salidaLista && alPie(CAMARA.raices[0] * T, CAMARA.raices[1] * T, 12)) { sale(); return } // el arco de raíces devuelve al bosque
+      if (g.y > (casa.AL - 1) * T - 2) { entra('cripta', { modo: 'bosque', x: bosque.cripta.x, y: bosque.cripta.y + 25 }, { x: 9.5 * T, y: 5.7 * T, dir: 'abajo' }); return } // la puerta abierta da a la cripta (delante, sin quedar tapado por el atril)
+    } else if (casa.id === 'cripta' && paso >= 2 && alPie(9.5 * T, 4.6 * T, 14)) { entra('camara', { modo: 'bosque', x: bosque.portal.x, y: bosque.portal.y + 16 }, { x: CAMARA.fuerte[0] * T, y: CAMARA.fuerte[1] * T, dir: 'arriba' }); return }
     if (g.y > (casa.AL - 1) * T - 2) { sale(); return }
     let dm = 1.5 * T
     for (const p of casa.puntos) { const d = Math.hypot(g.x - p.x * T, g.y - p.y * T); if (d < dm) { dm = d; cerca = p } }
@@ -1484,7 +1569,11 @@ function juega(dt) {
   if (control.accion) {
     control.accion = false
     const h = HERRAMIENTAS[inv.sel]
-    if (enBici) { bajaMontura(g, g.dir === 'izq' ? 10 : -10, 2); g.x += g.dir === 'izq' ? -6 : 6; marcaCerca(null); return } // montado, usar = bajarse
+    if (enBici) { // montado, usar = bajarse: un pasito hacia donde mira, pero solo si ahí se puede pisar (si no, frente al agua quedaba «atorado» y caminaba sobre ella)
+      const libre = juego.modo === 'dentro' ? libreDentro : juego.modo === 'bosque' ? libreBosque : juego.modo === 'playa' ? librePlaya : libreFuera, d = g.dir === 'izq' ? -6 : 6
+      bajaMontura(g, -d * 10 / 6, 2); const nx = [g.x + d, g.x - d, g.x].find((x) => libre(x, g.y)); if (nx !== undefined) g.x = nx
+      marcaCerca(null); return
+    }
     if (cercaDe?.id === 'bici' && bq) { subeMontura(g, bq); marcaCerca(null); return }
     if (cercaDe?.id === 'banco' && bosque?.banco) { // sentarse en el banco del manantial
       const b = bosque.banco; juego.sentado = { x: b.x, y: b.y, dir: b.dir, sale: [g.x, g.y], t: 0 }; marcaCerca(null)
@@ -1500,6 +1589,8 @@ function juega(dt) {
     // en el bosque la herramienta sirve de arma (el hacha pega más fuerte)
     // (con la regadera solo se riega: no es un arma; la caña tampoco)
     if (juego.modo === 'bosque' && h.k === 'cana' && !(cercaDe && cercaDe.id !== 'puerta')) { avisa('mensaje', { titulo: 'Caña de pescar', texto: 'Aquí mejor defiéndete con la hoz o el hacha. Para pescar, ve a la playa o al lago del pueblo.' }); return }
+    if (juego.modo === 'dentro' && casa?.jefe && !cercaDe && ['hoz', 'hacha'].includes(h.k)) { usa(h.k, () => { const f = h.k === 'hacha' ? 2 : 1; efecto('zas', f === 2 ? 1 : 0.5); golpeaJefe(casa.jefe, g, f) }); return }
+    if (juego.modo === 'dentro' && casa?.jefe && !cercaDe) { avisa('mensaje', { titulo: 'El Bucle Infinito', texto: 'Elige la hoz o el hacha para pelear.' }); return }
     if (juego.modo === 'bosque' && !(cercaDe && cercaDe.id !== 'puerta')) { if (h.k === 'regadera') { usa('riega', null); return } usa(h.k === 'hacha' ? 'hacha' : 'hoz', () => { const f = h.k === 'hacha' ? 2 : 1; efecto('zas', f === 2 ? 1 : 0.5); golpeaBosque(bosque, g, f); if (!juego.anfitrionB) mandaEv({ k: 'golpe', x: Math.round(g.x), y: Math.round(g.y), dir: g.dir, f }) }); return }
     if (cercaDe?.id === 'frutal') { const o = cercaDe.o; mira(g, o.x, o.y); usa('hacha', () => sacude(o)); return }
     if (cercaDe?.id === 'cultivo') { mira(g, cercaDe.c.x, cercaDe.c.y); usa(h.accion, h.k === 'hoz' ? () => corta(g) : null); return }
@@ -1510,7 +1601,7 @@ function juega(dt) {
     }
     if (cercaDe?.id === 'cama') { dormir(); return }
     if (cercaDe?.id === 'kirara') { cercaDe.a.emote = { c: [7, 13], t: 1.6 }; cercaDe.a.vx = cercaDe.a.vy = 0; cercaDe.a.espera = 2.5; mira(g, cercaDe.a.x, cercaDe.a.y) }
-    if (cercaDe && !['puerta'].includes(cercaDe.id)) avisa('abrir', cercaDe)
+    if (cercaDe && !['puerta'].includes(cercaDe.id)) avisa('abrir', cercaDe.mision ? puntoMision(cercaDe) : cercaDe)
   }
 }
 async function jugar(si) {
@@ -1676,7 +1767,7 @@ function aPantalla(x, y) {
 }
 const online = { conectaRed, recibeEv, precarga, horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
-window.__granja = { coleccion, conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, entraPlaya, get playa() { return playa }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
+window.__granja = { coleccion, conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, entraPlaya, get playa() { return playa }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get casa() { return casa }, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
@@ -1695,21 +1786,27 @@ function actualizar(dt) {
     juego.anfitrionB = !juego.esperaFoto || juego.t - (juego.ultFoto ?? -1e9) > 1.5 // si su foto no llega (servidor viejo, corte), simulas tú
     const r = mueveBosque(bosque, dt, g, juego.invul > 0 || !!juego.cambio || g.desmayado, { otros, espejo: !juego.anfitrionB, alRecoger: (id) => { if (!juego.anfitrionB) { (bosque.recogidos ??= new Set()).add(id); mandaEv({ k: 'corazon', id }) } } })
     if (juego.anfitrionB && ids.length && (juego.fotoT = (juego.fotoT || 0) + dt) > 0.1) { juego.fotoT = 0; mandaEv(fotoBosque(bosque, [g, ...otros])) }
-    if (r.dano) {
-      juego.vida = Math.max(0, juego.vida - r.dano); juego.invul = 1.1; mandaEv({ k: 'dano', f: juego.vida <= 0 ? 1 : 0 }) // los demás te ven parpadear
-      efecto(juego.vida <= 0 ? 'desmayo' : 'dolor')
-      const ang = Math.atan2(g.y - r.empuje.y, g.x - r.empuje.x); g.empuje = { vx: Math.cos(ang) * 150, vy: Math.sin(ang) * 150, t: 0.16 }
-      // el golpe se ve (el personaje se encoge y destella); si era el último corazón, cae al suelo y despierta en la entrada
-      if (montado() && juego.vida <= 0) bajaMontura(g)
-      if (!montado()) { g.pasoT = 0; juego.uso = juego.vida <= 0 ? { accion: 'muere', t: 0, dur: 1e9, hecho: true } : { accion: 'herido', t: 0, dur: 0.34, hecho: true } }
-      if (juego.vida <= 0) { g.desmayado = true; setTimeout(() => saleBosque(true), 1700) }
-    }
+    if (r.dano) recibeGolpe(g, r, () => saleBosque(true)) // con el último corazón, despierta en la entrada
     if (r.manantial && juego.vida < 10) { efecto('manantial'); mandaEv({ k: 'cura' }); juego.vida = Math.min(10, juego.vida + r.manantial); if (!juego.vioManantial) { juego.vioManantial = true; avisa('mensaje', { titulo: 'Manantial de las hadas', texto: 'Las hadas te curan mientras descansas junto al agua. Aquí los enemigos no se acercan.' }) } }
     if (r.cura && juego.vida < 10) { efecto('cura'); mandaEv({ k: 'cura' }); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
     if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreBosque(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreBosque(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
+  } else if (juego.modo === 'dentro' && casa?.jefe) {
+    const g = gente[0], J = casa.jefe
+    if (!casa.vioJefe) { casa.vioJefe = true; avisa('mensaje', { titulo: '¡El Bucle Infinito!', texto: 'El guardián del sello despierta. Esquiva sus orbes y golpéalo con la hoz o el hacha.' }) }
+    const choca = (px, py) => casa.bloque[Math.floor(py / T)]?.[Math.floor(px / T)] !== false
+    const r = mueveJefe(J, dt, g, choca)
+    if (r.dano && !(juego.invul > 0) && !juego.cambio && !g.desmayado) recibeGolpe(g, r, desmayoCamara)
+    if (r.cura && juego.vida < 10) { efecto('cura'); juego.vida = Math.min(10, juego.vida + r.cura); avisa('mensaje', { titulo: '¡Un corazón!', texto: 'Recuperas un poco de vida.' }) }
+    if (g.empuje) { const e = g.empuje; e.t -= dt; if (libreDentro(g.x + e.vx * dt, g.y)) g.x += e.vx * dt; if (libreDentro(g.x, g.y + e.vy * dt)) g.y += e.vy * dt; if (e.t <= 0) g.empuje = null }
+    if (r.cayo) { // el sello se rompe: la puerta de abajo queda libre
+      avanza(2); for (const x of CAMARA.puerta) casa.bloque[casa.AL - 1][x] = false
+      efecto('derrumbe', 0.8); vivo.rayo = 1
+      avisa('mensaje', { titulo: '¡Rompiste el bucle!', texto: 'break; El sello se deshizo y la puerta de la cripta quedó abierta. Quizá el cofre del 404 ya no esté cerrado…' })
+    }
   } else if (juego.modo === 'playa' && playa) {
     for (const [k, v] of muevePlaya(playa, dt, gente[0], { camara: { x: juego.camx, y: juego.camy } })) efecto(k, v) // gaviotas, delfines…
-  } else if (enEscenaBosque()) mueveBosque(bosque, dt, LEJOS, true) // corte del fondo: el bosque sigue vivo (hadas, mariposas, enemigos paseando)
+  } else if (enEscenaPlaya()) muevePlaya(playa, dt, gente[0], { camara: { x: juego.camx, y: juego.camy } }) // corte del fondo: gaviotas, delfines y olas siguen (sin sonidos)
+  else if (enEscenaBosque()) mueveBosque(bosque, dt, LEJOS, true) // corte del fondo: el bosque sigue vivo (hadas, mariposas, enemigos paseando)
   const duermen = esNoche()
   for (const a of animales) {
     a.espera -= dt; a.f += dt * 6; if (a.emote && (a.emote.t -= dt) <= 0) a.emote = null
@@ -1769,7 +1866,7 @@ function actualizar(dt) {
   if (enPlano) { const f = bosque.fuente, sx = (juego.sentado ?? bosque.banco).x; tx = jugando || innerWidth <= 900 ? f.x + (sx - f.x) * 0.3 : (sx - 8 + f.x + f.rx) / 2 - W * 0.28; ty = f.y - 6 } // en el fondo ancho: banco y estanque a la derecha del panel
   const k = Math.min(1, dt * ((jugando ? 6 : 1.4) - (jugando ? 4.9 : 0.5) * juego.plano))
   juego.camx += (tx - juego.camx) * k; juego.camy += (ty - juego.camy) * k
-  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : (juego.modo === 'bosque' || enEscenaBosque()) && bosque ? [bosque.MW, bosque.MH] : juego.modo === 'playa' && playa ? [playa.MW, playa.MH] : [MW, MH]
+  const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : (juego.modo === 'bosque' || enEscenaBosque()) && bosque ? [bosque.MW, bosque.MH] : (juego.modo === 'playa' || enEscenaPlaya()) && playa ? [playa.MW, playa.MH] : [MW, MH]
   // en el fondo, dentro de la casa, la cámara puede pasar del borde izquierdo (margen oscuro) para que Darlan no quede bajo el panel
   const margen = juego.modo === 'fondo' && (juego.enCasa || enEscenaBosque()) && innerWidth > 900 ? W * 0.5 : 0
   juego.camx = mw + margen <= W ? (mw - margen) / 2 : Math.min(Math.max(juego.camx, W / 2 - margen), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
@@ -1910,6 +2007,23 @@ function lluvia(W, H, t, eo) {
   }
   if (vivo.rayo > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(200,210,255,${0.45 * vivo.rayo * (vivo.rayo > 0.75 && vivo.rayo < 0.85 ? 0.3 : 1)})`; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over' }
 }
+// remolino morado dentro del arco de raíces (portal abierto); x, y = centro del arco, en coordenadas del mundo
+function remolino(x, y, t, a = 1) {
+  ctx.fillStyle = `rgba(20,8,34,${0.75 * a})`; ctx.beginPath(); ctx.ellipse(x, y, 7, 10, 0, 0, 7); ctx.fill()
+  for (let i = 0; i < 14; i++) {
+    const k = i / 14, ang = (calmo ? 0 : t * 2.4) + k * 9, r = 1 + k * 7
+    ctx.fillStyle = i % 3 ? `rgba(190,120,255,${a * (0.4 + 0.6 * k)})` : `rgba(255,230,255,${a})`
+    ctx.fillRect(Math.round(x + Math.cos(ang) * r * 0.75), Math.round(y + Math.sin(ang) * r), 1, 1)
+  }
+}
+// sello mágico sobre la puerta de abajo de la cámara mientras el jefe sigue vivo
+function sello(x0, x1, y, t) {
+  const a = 0.55 + (calmo ? 0 : Math.sin(t * 5) * 0.2)
+  ctx.fillStyle = `rgba(150,70,230,${a * 0.5})`; ctx.fillRect(x0, y - 18, x1 - x0, 18)
+  ctx.fillStyle = `rgba(230,180,255,${a})`
+  for (let x = x0; x < x1; x += 4) { const o = calmo ? 0 : Math.floor(t * 8 + x) % 18; ctx.fillRect(x, y - 1 - o, 1, 2) }
+  ctx.fillRect(x0, y - 18, x1 - x0, 1)
+}
 function dibujaDentro() {
   const W = cv.width, H = cv.height, t = juego.t
   const cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2)
@@ -1923,12 +2037,19 @@ function dibujaDentro() {
   if (juego.modo === 'dentro') for (const r of remotos.values()) if (r.z === casa.id) lista.push({ y: r.y, g: r }) // jugadores en línea en esta misma casa
   if (casa.ella && casa.ella.est !== 'fuera') lista.push({ y: casa.ella.y, g: casa.ella })
   if (casa.npc) lista.push({ y: casa.npc.y, g: casa.npc })
+  if (casa.jefe) for (const pz of piezasJefe(ctx, casa.jefe, t, calmo)) lista.push({ y: pz.y, d: pz.dibuja })
+  if (casa.id === 'camara') lista.push({ y: CAMARA.raices[1] * T - 0.5 * T, d: () => remolino(CAMARA.raices[0] * T, 4.6 * T - 12, t) })
   lista.sort((a, b) => a.y - b.y)
   for (const o of lista) {
-    if (o.m) { const m = o.m, fr = m.anima && !calmo ? m.anima[0] * (Math.floor(t * 6) % 3) : 0; ctx.drawImage(m.img, m.sx + fr, m.sy, m.w, m.h, m.x, m.y, m.w, m.h) }
+    if (o.d) o.d()
+    else if (o.m) {
+      const m = o.m, fr = m.anima && !calmo ? m.anima[0] * (Math.floor(t * 6) % 3) : 0; ctx.drawImage(m.img, m.sx + fr, m.sy, m.w, m.h, m.x, m.y, m.w, m.h)
+      if (casa.abierta && m.hoja === 'templo' && m.r[0] === 144) { ctx.fillStyle = '#0c0614'; ctx.fillRect(m.x + 10, m.y + 31, 12, 3); ctx.fillRect(m.x + 8, m.y + 33, 16, 22); ctx.fillStyle = 'rgba(150,80,220,.4)'; ctx.fillRect(m.x + 8, m.y + 52, 16, 3) } // la puerta de la cripta, ya abierta
+    }
     else if (o.a) dibujaAnimal(o.a)
     else dibujaPersona(o.g, t)
   }
+  if (casa.id === 'camara' && casa.bloque[casa.AL - 1][CAMARA.puerta[0]]) sello(CAMARA.puerta[0] * T, (CAMARA.puerta.at(-1) + 1) * T, casa.AL * T, t)
   if (juego.modo === 'dentro') for (const p of casa.puntos) marca(p.x * T, p.y * T - 30, t + p.x, cercaDe === p)
   ctx.restore()
   // luz cálida de interior; de noche se oscurece y brillan la chimenea, las lámparas y las pantallas
@@ -1940,11 +2061,14 @@ function dibujaDentro() {
   if (casa.fuego) brillo(casa.fuego[0] * T - cx, casa.fuego[1] * T - cy, 46, 0.32 * fl)
   for (const [lx, ly, c] of casa.luces) brillo(lx * T - cx, ly * T - cy, 30, 0.2 + 0.3 * noche, c)
   for (const [lx, ly] of casa.pantallas) brillo(lx * T - cx, ly * T - cy, 22, 0.08 + 0.25 * noche, '140,200,255')
+  if (casa.jefe) lucesJefe(casa.jefe, cx, cy, brillo, t)
+  if (casa.id === 'camara') brillo(CAMARA.raices[0] * T - cx, 4.6 * T - 12 - cy, 26, 0.3, '190,110,255')
   if (vivo.rayo > 0) { ctx.fillStyle = `rgba(200,210,255,${0.18 * vivo.rayo})`; ctx.fillRect(0, 0, W, H) }
   ctx.globalCompositeOperation = 'source-over'
   if (vivo.lluvia > 0.02) { ctx.fillStyle = `rgba(30,40,70,${0.12 * Math.min(1, vivo.lluvia)})`; ctx.fillRect(0, 0, W, H) }
   const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75)
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.35)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
+  if (casa.jefe) barraJefe(ctx, casa.jefe, W)
 }
 function dibujaZonaBosque() {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, g = gente[0]
@@ -1952,6 +2076,7 @@ function dibujaZonaBosque() {
   const extra = [{ y: g.y, dibuja: () => { if (!parpadea) dibujaPersona(g, t) } }]
   for (const m of monturasAqui('bosque')) extra.push({ y: m.y, dibuja: () => dibujaMonturaSola(m) })
   for (const r of remotos.values()) if (r.z === 'bosque') extra.push({ y: r.y, dibuja: () => { if (!(r.invul > 0 && Math.floor(t * 14) % 2 === 0)) dibujaPersona(r, t) } }) // jugadores en línea en el bosque (parpadean si los golpean)
+  if (paso >= 1) extra.push({ y: bosque.portal.y + 0.5, dibuja: () => remolino(bosque.portal.x, bosque.portal.y - 10, t) })
   dibujaBosque(ctx, bosque, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()), yo: g })
   lluvia(W, H, t, 0)
 }
@@ -1961,11 +2086,11 @@ function dibujaZonaPlaya() {
   if (juego.pesca && juego.pesca.fase !== 'saca') extra.push({ y: juego.pesca.by - 2, dibuja: () => dibujaBoya(t) })
   for (const m of monturasAqui('playa')) extra.push({ y: m.y, dibuja: () => dibujaMonturaSola(m) })
   for (const r of remotos.values()) if (r.z === 'playa') extra.push({ y: r.y, dibuja: () => dibujaPersona(r, t) }) // jugadores en línea en la playa
-  dibujaPlaya(ctx, playa, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()), yo: g })
+  dibujaPlaya(ctx, playa, { cx, cy, W, H, t, calmo, extra, ambiente: ambiente(hora()), yo: g, sinSirena: estAhora() === 3 }) // en invierno la sirena no está
   lluvia(W, H, t, 0)
 }
 function dibuja() {
-  if ((juego.modo === 'bosque' || enEscenaBosque()) && bosque) dibujaZonaBosque(); else if (juego.modo === 'playa' && playa) dibujaZonaPlaya(); else if (adentro()) dibujaDentro(); else dibujaFuera()
+  if ((juego.modo === 'bosque' || enEscenaBosque()) && bosque) dibujaZonaBosque(); else if ((juego.modo === 'playa' || enEscenaPlaya()) && playa) dibujaZonaPlaya(); else if (adentro()) dibujaDentro(); else dibujaFuera()
   if (juego.fundido > 0) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(10,6,12,${juego.fundido})`; ctx.fillRect(0, 0, cv.width, cv.height) }
 }
 // ---------- hojas que caen de los árboles (efectos del pack: «FX Effects … Leafs») ----------

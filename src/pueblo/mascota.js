@@ -82,11 +82,20 @@ async function iniciar() {
   let casaX = null // donde el usuario la soltó (null = esquina por defecto)
   const limiteX = (x, s) => lim(x, 0, innerWidth - CW * s)
   const rincon = () => { const s = escRincon(); return { x: limiteX(casaX ?? (innerWidth >= 761 ? 6 : -6), s), y: innerHeight - (CH - 6) * s, s } }
-  const enAncla = () => { const r = ancla.getBoundingClientRect(); return { x: r.left, y: r.top, s: r.width / CW } }
+  const enAncla = () => {
+    const L = window.__libro3d?.estado() // libro en 3D: se para en la página con el mismo giro, no sobre su rectángulo
+    if (!L) { const r = ancla.getBoundingClientRect(); return { x: r.left, y: r.top, s: r.width / CW } }
+    let x = L.x, y = L.y; for (let n = ancla; n && n !== L.libro; n = n.offsetParent) { x += n.offsetLeft + (n.offsetParent?.clientLeft || 0); y += n.offsetTop + (n.offsetParent?.clientTop || 0) } // offsetLeft no cuenta el borde (el marco) de la hoja
+    return { x, y, s: ancla.offsetWidth / CW, giro: L }
+  }
   const meta = (d) => (d === 'ancla' ? enAncla() : rincon())
   let modo = 'rincon', pos = rincon(), vj = null, vistaDock = 'abajo', arrastre = null, caida = null, bola = null, percha = null
   const aplica = () => {
-    cont.style.transform = `translate3d(${Math.round(pos.x)}px,${Math.round(pos.y)}px,0)`
+    const g = modo === 'ancla' && pos.giro
+    cont.style.transformOrigin = g ? '0 0' : ''
+    cont.style.transform = g
+      ? g.enHoja(pos.x, pos.y)
+      : `translate3d(${Math.round(pos.x)}px,${Math.round(pos.y)}px,0)`
     lienzo.style.width = Math.round(CW * pos.s) + "px"; lienzo.style.height = Math.round(CH * pos.s) + "px"
     cont.classList.toggle('viaja', modo === 'viaje' || !!arrastre || !!caida || !!bola)
     cont.classList.toggle('en-libro', modo === 'ancla')
