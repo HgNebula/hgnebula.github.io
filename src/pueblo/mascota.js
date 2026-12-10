@@ -358,6 +358,7 @@ async function iniciar() {
   }
   // se acomoda en el marco cuando el hueco del personaje está cerca del centro de la pantalla y sale antes de desaparecer por un borde
   const quiere = () => {
+    if (window.__libro3d?.cerrado?.()) return false // el libro aún está cerrado (o abriéndose): espera en su rincón
     const r = ancla.getBoundingClientRect(), vh = innerHeight, cy = (r.top + r.bottom) / 2
     const dentro = modo === 'ancla' || (modo === 'viaje' && vj.dest === 'ancla')
     return dentro ? (cy > vh * 0.12 && cy < vh * 0.9) : (cy > vh * 0.3 && cy < vh * 0.7)

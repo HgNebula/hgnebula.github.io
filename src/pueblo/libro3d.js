@@ -1,6 +1,8 @@
 // «Mi equipo» en 3D: las hojas siguen siendo HTML (botones, teclado y mascota funcionan igual) y se inclinan con CSS;
 // cada hoja se dobla un poco desde el lomo, como un libro abierto de verdad. Detrás, three.js dibuja el cuerpo
 // (tapa, grosor y esquinas doradas, doblado igual) con una cámara idéntica a la perspectiva de CSS, para que calcen al píxel.
+// Empieza cerrado (se ve la tapa) y se abre al bajar hasta él o al tocarlo; ya abierto se queda así.
+// En el modo jugar, la estantería de la casa lo presenta en primer plano y se abre solo (presenta()).
 // Para no pesar: este archivo y three se cargan solo al acercarse a la sección, sin luces ni modelos
 // (texturas de pocos píxeles hechas en un lienzo) y solo se dibuja mientras el libro se mueve.
 import {
@@ -19,6 +21,8 @@ const BORDE = { izq: 2, der: 2, arr: 2, aba: 2 }
 const COL = { linea: '#1c0a18', tapa: '#ae4924', tapa2: '#8a3625', oscuro: '#4a2123', oro: '#ffc71b', oro2: '#ff9d0e', oro3: '#ffeb47' }
 
 const lim = (v, [a, b]) => Math.min(b, Math.max(a, v))
+const suave = (u) => u * u * (3 - 2 * u)
+const QUIETO = matchMedia('(prefers-reduced-motion: reduce)')
 
 // textura de una columna: cada fila es un px del grosor, de delante (arriba) hacia atrás
 const franjas = (filas) => {
@@ -38,6 +42,7 @@ const cara = (a, b, c, d) => {
 }
 
 export function monta(equipo) {
+  if (equipo.__libro3d) return equipo.__libro3d // ya montado (lo pide la página y también el modo jugar)
   const libro = equipo.querySelector('.libro-eq'), cintas = equipo.querySelector('.cintas')
   let grupos = [] // cada grupo de cintas: su punto de enganche bajo el libro, relativo al centro
   const hojas = libro ? [...libro.querySelectorAll('.hoja')] : []
@@ -53,12 +58,20 @@ export function monta(equipo) {
   const mitades = [new Group(), new Group()]; for (const m of mitades) { m.matrixAutoUpdate = false; cuerpo.add(m) }
   const matTapa = new MeshBasicMaterial({ map: franjas([COL.linea, COL.tapa, COL.tapa, COL.tapa2, COL.tapa2, COL.oscuro, COL.linea]), side: DoubleSide })
   const matOro = new MeshBasicMaterial({ map: franjas([COL.linea, COL.oro3, COL.oro, COL.oro, COL.oro2, COL.oro2, COL.linea]), side: DoubleSide })
+  const matLomo = new MeshBasicMaterial({ map: franjas([COL.linea, COL.tapa2, COL.tapa, COL.tapa, COL.tapa, COL.tapa2, COL.linea]), side: DoubleSide })
+  let lomoMesh = null
+  // la tapa: va pegada al dorso de la hoja izquierda (se ve cuando esa hoja se cierra sobre la derecha)
+  const tapa = document.createElement('div')
+  tapa.className = 'eq-tapa'; tapa.setAttribute('aria-hidden', 'true')
+  tapa.innerHTML = '<em>&lt;/&gt;</em><b>Mi equipo</b><span>Tecnologías</span><i>Darlan Garcés</i>'
 
   // ---------- medidas: el cuerpo se arma a la medida de las hojas (cambia con la ventana) ----------
-  let k = 3, fondo = 21, giro = ''
+  let k = 3, fondo = 21, giro = '', ejeLomo = 0, anchoTapa = 0, centroD = 0
+  let ab = 1, enModal = false // ab: cuánto está abierto (0 cerrado, 1 abierto)
   const arma = () => {
     for (const g of grupos) g.el.style.translate = g.el.style.rotate = '' // se miden sin desplazar
     for (const g of mitades) for (const m of [...g.children]) { m.geometry.dispose(); g.remove(m) }
+    if (lomoMesh) { lomoMesh.geometry.dispose(); cuerpo.remove(lomoMesh); lomoMesh = null }
     k = parseFloat(getComputedStyle(equipo).getPropertyValue('--k')) || 3
     const W = libro.offsetWidth, H = libro.offsetHeight
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
@@ -80,13 +93,15 @@ export function monta(equipo) {
         pon(cara([ox, oy, z1], [ox + dx * e, oy, z1], [ox + dx * e, oy, z2], [ox, oy, z2]), matOro)
         pon(cara([ox, oy, z1], [ox, oy + dy * e, z1], [ox, oy + dy * e, z2], [ox, oy, z2]), matOro)
       }
-      // girar alrededor del lomo (en y la rotación es igual en CSS y en three)
-      const a = ((i === 0 ? 1 : -1) * DOBLEZ * Math.PI) / 180
-      mitades[i].matrix.makeTranslation(lomo, 0, 0).multiply(new Matrix4().makeRotationY(a)).multiply(new Matrix4().makeTranslation(-lomo, 0, 0))
-      mitades[i].matrixWorldNeedsUpdate = true
     })
-    hojas[0].style.transform = `rotateY(${DOBLEZ}deg)`; hojas[1].style.transform = `rotateY(${-DOBLEZ}deg)`
-    fondo = D
+    // el lomo: solo se ve con el libro cerrado (de canto, del lado izquierdo)
+    lomoMesh = new Mesh(cara([lomo, B, -D], [lomo, T, -D], [lomo, T, D], [lomo, B, D]), matLomo); cuerpo.add(lomoMesh)
+    hojas[1].style.transform = `rotateY(${-DOBLEZ}deg)`
+    fondo = D; ejeLomo = lomo
+    const h0 = hojas[0], h1 = hojas[1]
+    Object.assign(tapa.style, { left: h0.offsetLeft + 'px', top: h0.offsetTop + 'px', width: h0.offsetWidth + 'px', height: h0.offsetHeight + 'px' })
+    anchoTapa = h0.offsetWidth
+    centroD = h1.offsetLeft + h1.offsetWidth / 2 - W / 2 // cerrado, el libro se corre para quedar centrado
     // cintas: cada una se engancha de la tapa de atrás por su borde de arriba; el nombre sigue al centro de su grupo
     const ox = libro.offsetLeft + W / 2, oy = libro.offsetTop + H / 2
     const pos = (el) => { let x = 0, y = 0; for (let n = el; n && n !== equipo; n = n.offsetParent) { x += n.offsetLeft + (n.offsetParent?.clientLeft || 0); y += n.offsetTop + (n.offsetParent?.clientTop || 0) } return { x, y } }
@@ -109,7 +124,15 @@ export function monta(equipo) {
   const ang = { x: REPOSO.x, y: REPOSO.y }, vel = { x: 0, y: 0 }, meta = { ...REPOSO }
   const S = new Matrix4().makeScale(1, -1, 1), M = new Matrix4()
   const pinta = () => {
-    const css = `rotateX(${ang.x.toFixed(3)}deg) rotateY(${ang.y.toFixed(3)}deg)`
+    const u = suave(lim(ab, [0, 1])), th = 180 - DOBLEZ - u * (180 - 2 * DOBLEZ) // giro de la hoja izquierda: cerrada encima de la derecha → abierta
+    const tx = -(1 - u) * centroD
+    const css = `translateX(${tx.toFixed(2)}px) rotateX(${ang.x.toFixed(3)}deg) rotateY(${ang.y.toFixed(3)}deg)`
+    hojas[0].style.transform = `rotateY(${th.toFixed(3)}deg)`
+    tapa.style.transform = `rotateY(${th.toFixed(3)}deg) translateZ(${-fondo}px) translateX(${-anchoTapa}px) rotateY(180deg)`
+    equipo.classList.toggle('cerrado', ab < 1)
+    const giros = [th, -DOBLEZ]
+    mitades.forEach((m, i) => { m.matrix.makeTranslation(ejeLomo, 0, 0).multiply(new Matrix4().makeRotationY((giros[i] * Math.PI) / 180)).multiply(new Matrix4().makeTranslation(-ejeLomo, 0, 0)); m.matrixWorldNeedsUpdate = true })
+    if (lomoMesh) lomoMesh.visible = th > 110
     giro = `perspective(${P}px) ${css}`; libro.style.transform = giro
     // las cintas siguen su punto de enganche pero cuelgan derechas (gravedad) y se balancean con el giro
     if (grupos.length) {
@@ -167,7 +190,10 @@ export function monta(equipo) {
   }
   libro.addEventListener('pointerup', suelta); libro.addEventListener('pointercancel', suelta)
   libro.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !arr) { meta.x = REPOSO.x; meta.y = REPOSO.y; despierta() } })
-  libro.addEventListener('click', (e) => { if (supr) { e.preventDefault(); e.stopPropagation() } }, true) // soltar un giro no es un clic
+  libro.addEventListener('click', (e) => {
+    if (supr) { e.preventDefault(); e.stopPropagation(); return } // soltar un giro no es un clic
+    if (activo && ab < 1) { e.preventDefault(); e.stopPropagation(); abreYa() } // cerrado: tocarlo lo abre
+  }, true)
   libro.addEventListener('dragstart', (e) => e.preventDefault())
 
   // ---------- encendido: solo con el libro a dos hojas (en el celular se apilan y queda plano) ----------
@@ -175,17 +201,45 @@ export function monta(equipo) {
   const ancho = matchMedia('(min-width: 761px)')
   const obs = new ResizeObserver(() => activo && arma())
   const enciende = () => {
-    activo = true; equipo.classList.add('en-3d'); equipo.prepend(lienzo)
-    obs.observe(libro); if (cintas) obs.observe(cintas); arma()
+    activo = true; equipo.classList.add('en-3d'); equipo.prepend(lienzo); libro.append(tapa)
+    obs.observe(libro); if (cintas) obs.observe(cintas)
+    if (ab < 1 || !yaAbrio) { ab = QUIETO.matches || yaAbrio ? 1 : 0; if (ab < 1) addEventListener('scroll', porScroll, { passive: true }) }
+    arma(); porScroll()
   }
   const apaga = () => {
     activo = false; anda = false; arr = null; obs.disconnect()
-    equipo.classList.remove('en-3d', 'girando'); libro.style.transform = ''; lienzo.remove()
+    equipo.classList.remove('en-3d', 'girando', 'cerrado'); libro.style.transform = ''; lienzo.remove(); tapa.remove(); removeEventListener('scroll', porScroll)
     for (const h of hojas) h.style.transform = ''
     for (const g of grupos) g.el.style.translate = g.el.style.rotate = g.el.style.transformOrigin = ''
   }
+  // ---------- apertura ----------
+  let yaAbrio = false, animA = 0
+  const terminoDeAbrir = () => { yaAbrio = true; removeEventListener('scroll', porScroll); vel.y = -150; vel.x = 50; despierta() } // al abrirse, un balanceo: se nota que es 3D
+  // en la página: se abre a medida que se baja hasta él (y no se vuelve a cerrar)
+  function porScroll() {
+    if (!activo || enModal || ab >= 1) return
+    const r = libro.getBoundingClientRect(), vh = innerHeight
+    const p = lim((vh * 0.95 - r.top) / (vh * 0.6), [0, 1]) // empieza a abrirse al asomar y termina con la tapa ya en pantalla
+    if (p > ab) { ab = p; pinta(); if (ab >= 1) terminoDeAbrir() }
+  }
+  // de golpe pero animado (al tocarlo o al presentarlo en el juego)
+  function abreYa(dur = 900) {
+    if (!activo || ab >= 1) return
+    cancelAnimationFrame(animA)
+    const desde = ab, t0 = performance.now()
+    const paso = (ahora) => { const u = Math.min(1, (ahora - t0) / dur); ab = desde + (1 - desde) * u; pinta(); if (u < 1) animA = requestAnimationFrame(paso); else terminoDeAbrir() }
+    animA = requestAnimationFrame(paso)
+  }
+  const api = {
+    // modo jugar: aparece cerrado en primer plano y se abre solo, como si Darlan lo sacara de la estantería
+    presenta() { enModal = true; if (!activo) return; arma(); if (QUIETO.matches) { ab = 1; pinta(); return } cancelAnimationFrame(animA); ab = 0; pinta(); setTimeout(() => abreYa(1000), 280) },
+    vuelve() { enModal = false; if (activo) { ab = 1; arma() } }, // de vuelta en la página: ya abierto
+  }
+  equipo.__libro3d = api
+
   // la mascota (capa fija aparte) pregunta esto para pararse en la página con el mismo giro
   window.__libro3d = {
+    cerrado: () => activo && ab < 1, // cerrado o abriéndose: la mascota espera en su rincón
     estado: () => {
       if (!activo || !giro) return null
       const e = equipo.getBoundingClientRect(), x = e.left + libro.offsetLeft, y = e.top + libro.offsetTop
@@ -200,9 +254,5 @@ export function monta(equipo) {
   ancho.addEventListener('change', decide); decide()
   lienzo.addEventListener('webglcontextlost', (e) => { e.preventDefault(); apaga(); ancho.removeEventListener('change', decide) })
 
-  // al verlo por primera vez se balancea un poco, para que se note que es 3D
-  new IntersectionObserver(([en], o) => {
-    if (!en.isIntersecting || !activo) return
-    o.disconnect(); vel.y = -150; vel.x = 50; despierta()
-  }, { threshold: 0.45 }).observe(libro)
+  return api
 }

@@ -81,7 +81,7 @@ const MUEBLES = [
   M('p1', [96, 154, 48, 21], 14, 11.7, { huella: [2, 1] }), M('p1', [1, 160, 11, 16], 1.6, 11.7, { huella: [1, 1] }),
   // ----- estudio (proyectos) -----
   M('otros', [1, 46, 30, 34], 18.1, 4.9, { huella: [2, 1] }),
-  M('mesas', [136, 200, 51, 20], 21.3, 5.5, { huella: [3, 1] }), M('p2', [199, 73, 48, 22], 21.3, 5.0, { z: 0.6 }),
+  M('mesas', [136, 200, 51, 20], 21.3, 5.5, { huella: [3, 1] }), M('p2', [135, 72, 50, 24], 21.3, 5.1, { z: 0.6 }), // tres pantallas de frente, con teclado (la silla mira hacia ellas)
   M('mesas', [136, 200, 51, 20], 26, 5.5, { huella: [3, 1] }), M('p2', [69, 72, 20, 16], 26, 4.75, { z: 0.8 }), M('p2', [69, 89, 16, 6], 26, 5.2, { z: 0.8 }),
   M('mesas', [136, 200, 51, 20], 30.7, 5.5, { huella: [3, 1] }), M('p2', [69, 72, 20, 16], 30.7, 4.75, { z: 0.8 }), M('p2', [69, 89, 16, 6], 30.7, 5.2, { z: 0.8 }),
   M('sillas', [16, 32, 16, 32], 21.3, 6.7, { caja: true }), M('sillas', [16, 64, 16, 32], 26, 6.7, { caja: true }), M('sillas', [80, 64, 16, 32], 30.7, 6.7, { caja: true }),
@@ -117,13 +117,14 @@ const MUEBLES = [
 // puntos para interactuar: la sección del portafolio que abre cada uno
 export const PUNTOS = [
   { x: 8, y: 9.4, id: 'servicios', titulo: 'Recetario de servicios' },
-  { x: 21.3, y: 7, id: 'proyecto-0', titulo: 'Mercaderismo' },
-  { x: 26, y: 7, id: 'proyecto-1', titulo: 'MintakaRQ' },
-  { x: 30.8, y: 7, id: 'proyecto-2', titulo: 'App de marcación' },
-  { x: 26, y: 11.8, id: 'proyecto-3', titulo: 'RigelTrace' },
+  // las computadoras: cualquiera se enciende y muestra el escritorio con todos los proyectos (con el suyo marcado)
+  { x: 21.3, y: 7, id: 'pc', proyecto: 'mercaderismo', titulo: 'Computadora', verbo: 'Encender' },
+  { x: 26, y: 7, id: 'pc', proyecto: 'mintakarq', titulo: 'Computadora', verbo: 'Encender' },
+  { x: 30.8, y: 7, id: 'pc', proyecto: 'marcacion', titulo: 'Computadora', verbo: 'Encender' },
+  { x: 26, y: 11.8, id: 'pc', proyecto: 'rigeltrace', titulo: 'Computadora', verbo: 'Encender' },
   { x: 4, y: 17.4, id: 'sobre-mi', titulo: 'Sobre mí' },
   { x: 14, y: 20, id: 'contacto', titulo: 'Contacto' },
-  { x: 20.5, y: 17.4, id: 'tecnologias', titulo: 'Mi equipo' },
+  { x: 11, y: 17.4, id: 'tecnologias', titulo: 'Estantería', verbo: 'Sacar «Mi equipo»' }, // el libro de tecnologías sale de la estantería de la sala
   { x: 29.8, y: 18.6, id: 'cama', titulo: 'Mi cama', verbo: 'Dormir' },
 ]
 

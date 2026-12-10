@@ -11,7 +11,7 @@ import { viste } from '../vecinos-arte.js'
 import { pixelesRuta, recorta } from '../png-datos.js'
 const enc = (s) => s.replace(/,/g, '').split('/').map(encodeURIComponent).join('/')
 export const PACK = '/pueblo/farm/'
-const cv = document.getElementById('mundo'), ctx = cv.getContext('2d')
+let cv = document.getElementById('mundo'), ctx = cv.getContext('2d') // let: fotoPueblo los cambia un momento para pintar en otro lienzo
 const Q = new URLSearchParams(location.search)
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -1767,7 +1767,7 @@ function aPantalla(x, y) {
 }
 const online = { conectaRed, recibeEv, precarga, horaCompartida, ponRemoto, mueveRemoto, quitaRemoto, emoRemoto, miZona, miEstado, ponYo, quitaYo, aPantalla, get remotos() { return remotos } }
 
-window.__granja = { coleccion, conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, entraPlaya, get playa() { return playa }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get casa() { return casa }, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
+window.__granja = { coleccion, conectaRed, recibeEv, online, agregaVecino, quitaVecino, control, jugar, entra, entraBosque, get bosque() { return bosque }, entraPlaya, get playa() { return playa }, zoom, juego, clima, vivo, ponClima, hora, esNoche, inv, elige, icono, HERRAMIENTAS, ITEMS, get yo() { return gente[0] }, get casa() { return casa }, fotoPueblo, get gente() { return gente }, get animales() { return animales }, get objetos() { return objetos }, get cultivos() { return cultivos }, get caidas() { return A.caidas }, get vista() { return { w: cv.width, h: cv.height } } }
 
 function actualizar(dt) {
   juego.t += dt
@@ -1987,22 +1987,23 @@ function marca(x, y, t, cerca) {
   for (let i = -s; i <= s; i++) { const w = s - Math.abs(i); ctx.fillRect(X - w, Y + i, w * 2 + 1, 1) }
 }
 // lluvia / tormenta en coordenadas de pantalla (en invierno, nevada fuerte); los rayos iluminan todo un instante
+const densidad = (W, H) => Math.min(1, (W * H) / 60000) // en lienzos chicos (el retrato del libro) caen menos gotas
 function lluvia(W, H, t, eo) {
-  const L = vivo.lluvia
+  const L = vivo.lluvia, dn = densidad(W, H)
   if (L > 0.02) {
     const k = Math.min(1, L) * (eo === 3 ? 0.55 : 1)
     ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = `rgb(${Math.round(255 - 95 * k)},${Math.round(255 - 82 * k)},${Math.round(255 - 50 * k)})`; ctx.fillRect(0, 0, W, H)
     ctx.globalCompositeOperation = 'source-over'
     const fr = (v) => v - Math.floor(v)
     if (eo === 3) {
-      const n = Math.round(240 * Math.min(1.4, L))
+      const n = Math.ceil(240 * Math.min(1.4, L) * dn)
       for (let i = 0; i < n; i++) { const u = fr(i * 0.6180339), v = fr(i * 0.4142135), vel = 34 + (i % 5) * 9, y = fr(v + t * vel / H) * H, x = fr(u + (t * 26 + Math.sin(t + i) * 8 - y * 0.35) / W) * W; ctx.fillStyle = i % 3 ? 'rgba(255,255,255,.8)' : '#fff'; const s2 = i % 4 === 0 ? 2 : 1; ctx.fillRect(Math.round(x), Math.round(y), s2, s2) }
     } else {
-      const n = Math.round(190 * L)
+      const n = Math.ceil(190 * L * dn)
       ctx.fillStyle = 'rgba(196,214,245,.6)'
       for (let i = 0; i < n; i++) { const u = fr(i * 0.6180339), v = fr(i * 0.4142135), vel = 260 + (i % 7) * 26, y = fr(v + t * vel / (H + 20)) * (H + 20) - 10, x = fr(u + (t * 40 - y * 0.28) / W) * W; ctx.fillRect(Math.round(x), Math.round(y), 1, 3); ctx.fillRect(Math.round(x) - 1, Math.round(y) + 3, 1, 3) }
       ctx.fillStyle = 'rgba(214,230,255,.7)'
-      for (let i = 0; i < Math.round(70 * L); i++) { const f = fr(t * 1.7 + i * 0.37); if (f > 0.3) continue; const x = Math.round(fr(i * 0.7548776 + Math.floor(t * 1.7 + i * 0.37) * 0.31) * W), y = Math.round(fr(i * 0.5698403 + Math.floor(t * 1.7 + i * 0.37) * 0.17) * H), r = f < 0.15 ? 1 : 2; ctx.fillRect(x - r, y, 1, 1); ctx.fillRect(x + r, y, 1, 1); ctx.fillRect(x, y - 1, 1, 1) }
+      for (let i = 0; i < Math.ceil(70 * L * dn); i++) { const f = fr(t * 1.7 + i * 0.37); if (f > 0.3) continue; const x = Math.round(fr(i * 0.7548776 + Math.floor(t * 1.7 + i * 0.37) * 0.31) * W), y = Math.round(fr(i * 0.5698403 + Math.floor(t * 1.7 + i * 0.37) * 0.17) * H), r = f < 0.15 ? 1 : 2; ctx.fillRect(x - r, y, 1, 1); ctx.fillRect(x + r, y, 1, 1); ctx.fillRect(x, y - 1, 1, 1) }
     }
   }
   if (vivo.rayo > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(200,210,255,${0.45 * vivo.rayo * (vivo.rayo > 0.75 && vivo.rayo < 0.85 ? 0.3 : 1)})`; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over' }
@@ -2142,6 +2143,35 @@ function hojasAlAire(I) { // las que todavía caen, encima de todo; cambian de v
     ctx.drawImage(h.img, r[0], r[1], r[2], r[3], Math.round(h.x), Math.round(h.y - h.z), r[2], r[3])
   }
 }
+// «Mi equipo» en el modo jugar (donde ORI no está): Darlan frente a su casa, pintado con el mismo motor en un lienzo pequeño,
+// así la estación, la hora y el clima que se elijan con las cintas se ven ahí mismo. Pide prestados el lienzo y la cámara y los devuelve.
+// para el retrato: la casilla de pasto pleno más cercana a la puerta de la granja (sin árboles ni muros), en px
+let sitioFoto = null
+function buscaSitioFoto() {
+  const [dx, dy] = puerta(CASAS[0]), libreAqui = (x, y) => !solidos.some(([a, b, c, d]) => x + 12 > a && x - 12 < c && y + 4 > b && y - 18 < d)
+  let mejor = null, md = Infinity
+  for (let y = dy + 1; y <= dy + 7; y += 0.5) for (let x = dx - 8; x <= dx + 8; x += 0.5) {
+    let ok = true
+    for (let j = -1; j <= 1 && ok; j++) for (let i = -1; i <= 1 && ok; i++) ok = esPasto(Math.floor(x) + i, Math.floor(y) + j)
+    if (!ok || !libreAqui(x * T, y * T)) continue
+    const d = (x - dx) ** 2 + (y - dy) ** 2 * 1.5
+    if (d < md) { md = d; mejor = [x * T, y * T] }
+  }
+  return mejor || [dx * T, dy * T + 30]
+}
+function fotoPueblo(lienzo, { dir = 'abajo', anda = false } = {}) {
+  if (!suelos[0]) return
+  sitioFoto ||= buscaSitioFoto()
+  const g = gente[0], cvP = cv, ctxP = ctx, cam = [juego.camx, juego.camy], modo = juego.modo, pesca = juego.pesca
+  const guarda = { x: g.x, y: g.y, dir: g.dir, anda: g.anda, corre: g.corre, accion: g.accion, alfa: g.alfa, duerme: g.duerme, nada: g.nada, emote: g.emote, t: g.t }
+  const [px, fy] = sitioFoto
+  try {
+    cv = lienzo; ctx = lienzo.getContext('2d'); ctx.imageSmoothingEnabled = false
+    Object.assign(g, { x: px, y: fy, dir, anda, corre: false, accion: '', alfa: 1, duerme: false, nada: false, emote: null, t: performance.now() / 1000 })
+    juego.camx = px; juego.camy = fy - (lienzo.height / 2 - 10); juego.modo = 'fuera'; juego.pesca = null
+    dibujaFuera()
+  } finally { cv = cvP; ctx = ctxP; Object.assign(g, guarda); juego.camx = cam[0]; juego.camy = cam[1]; juego.modo = modo; juego.pesca = pesca }
+}
 function dibujaFuera() {
   const W = cv.width, H = cv.height, cx = Math.round(juego.camx - W / 2), cy = Math.round(juego.camy - H / 2), t = juego.t, { I } = A
   const est = estacion(), e0 = Math.floor(est), mezcla = suave(0.35, 0.65, est - e0), e1 = Math.min(3, e0 + 1), eo = mezcla > 0.5 ? e1 : e0
@@ -2208,7 +2238,7 @@ function dibujaFuera() {
   }
   // partículas por estación: hojas (pétalos en primavera) que se desprenden de los árboles a la vista; la nieve, de todo el cielo
   hojasAlAire(I)
-  if (eo === 3) for (const s of copos) { const y = cy + ((s.y * H + t * 14 * s.v) % H), x = cx + ((s.x * W + Math.sin(t * 0.8 + s.f) * 10 + t * 4) % W); ctx.fillStyle = s.c > 0.7 ? '#fff' : 'rgba(255,255,255,.75)'; ctx.fillRect(Math.round(x), Math.round(y), s.c > 0.85 ? 2 : 1, s.c > 0.85 ? 2 : 1) }
+  if (eo === 3) for (const s of copos.slice(0, Math.ceil(copos.length * densidad(W, H)))) { const y = cy + ((s.y * H + t * 14 * s.v) % H), x = cx + ((s.x * W + Math.sin(t * 0.8 + s.f) * 10 + t * 4) % W); ctx.fillStyle = s.c > 0.7 ? '#fff' : 'rgba(255,255,255,.75)'; ctx.fillRect(Math.round(x), Math.round(y), s.c > 0.85 ? 2 : 1, s.c > 0.85 ? 2 : 1) }
   if (juego.modo === 'fuera') { const [px, py] = puertaGranja(); marca(px, py - 30, t, cercaDe?.id === 'puerta') }
   // colmenas colgando y abejas zumbando alrededor de algunos árboles (primavera y verano, de día)
   if (eo < 2 && deDia) for (const a of A.abejas || []) {

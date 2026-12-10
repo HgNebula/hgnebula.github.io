@@ -7,6 +7,7 @@ import { retratoVecino } from './vecinos-retrato.js'
 import { API, reporta } from './vecinos.js'
 import { hojaFR, recorte } from './ui.js'
 import { muestraTitulo, ocultaTitulo } from './titulos.js'
+import { creaPC } from './pc.js'
 import { apaga as apagaOnline, abreRueda, cierraRueda, ruedaAbierta, enfocaChat, enLinea } from './online.js'
 const raiz = document.documentElement
 // las instrucciones del modo jugar se cierran con su × o con H (y se recuerda en este navegador)
@@ -27,10 +28,6 @@ const limpia = (n) => {
 }
 const CONTENIDO = {
   servicios: () => { const d = document.createElement('div'); d.className = 'menu'; document.querySelectorAll('#servicios article').forEach((a) => d.append(limpia(a))); return ['Recetario de servicios', d] },
-  'proyecto-0': () => ['Proyecto', limpia(document.querySelector('#proyectos [data-proyecto="mercaderismo"]'))],
-  'proyecto-1': () => ['Proyecto', limpia(document.querySelector('#proyectos [data-proyecto="mintakarq"]'))],
-  'proyecto-2': () => ['Proyecto de trabajo', limpia(document.querySelector('#proyectos [data-proyecto="marcacion"]'))],
-  'proyecto-3': () => ['Proyecto de trabajo', limpia(document.querySelector('#proyectos [data-proyecto="rigeltrace"]'))],
   'sobre-mi': () => ['Sobre mí', limpia(document.querySelectorAll('#sobre-mi .marco')[0])],
   tecnologias: () => ['Mi equipo', limpia(document.querySelectorAll('#sobre-mi .marco')[1])],
   contacto: () => ['Contacto', limpia(document.querySelector('#contacto .marco'))],
@@ -62,6 +59,8 @@ addEventListener('granja:abrir', (e) => {
   if (p.id === 'nathaly') return hablaCon('nathaly', charlaNathaly())
   if (p.id === 'kirara') return muestraAviso('Kirara', KIRARA[Math.floor(Math.random() * KIRARA.length)], 2600)
   if (p.id === 'cosa') return hablaCon(null, p.lineas).then(() => p.alFin?.()) // alFin: lo que pasa al terminar de leer (p. ej. empieza la misión)
+  if (p.id === 'pc') return abrePanel(() => pc.abre(p.proyecto), () => pc.escape()) // la computadora: escritorio con los proyectos
+  if (p.id === 'tecnologias' && document.getElementById('equipo')) return abrePanel(abreEquipo) // la estantería: sale el libro 3D
   const f = CONTENIDO[p.id]; if (!f) return
   const [titulo, nodo] = f()
   libroT.textContent = titulo; libroC.replaceChildren(nodo)
@@ -76,7 +75,32 @@ async function hablaCon(id, lineas) {
   if (o) o.conversa = false
   if (activo) { G().control.quieto = false; pintaCerca() }
 }
-function cierraLibro() { abierto = false; libro.hidden = true; G().control.quieto = false; pintaCerca() }
+function cierraLibro() { if (cierreExtra) { const f = cierreExtra; cierreExtra = escExtra = null; f() } abierto = false; libro.hidden = true; G().control.quieto = false; pintaCerca() }
+// paneles propios (la computadora, el libro de la estantería): abrir devuelve cómo cerrarlo; esc, si consume la tecla (p. ej. cierra una ventana)
+let cierreExtra = null, escExtra = null
+function abrePanel(abrir, esc = null) { abierto = true; aviso.hidden = true; G().control.quieto = true; cierreExtra = abrir(); escExtra = esc }
+const pc = creaPC({ limpia, alCerrar: () => cierraLibro() })
+// «Mi equipo» de la página pasa a primer plano (el mismo nodo, con su libro 3D y sus botones) y al cerrar vuelve a su lugar
+function abreEquipo() {
+  const eq = document.getElementById('equipo'), marca = document.createComment('equipo')
+  eq.before(marca)
+  const capa = document.createElement('div'); capa.className = 'eq-modal'
+  capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-modal', 'true'); capa.setAttribute('aria-label', 'Mi equipo: tecnologías con las que trabajo')
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'cerrar'; x.setAttribute('aria-label', 'Guardar el libro'); x.textContent = '✕'
+  x.addEventListener('click', () => cierraLibro())
+  capa.addEventListener('click', (e) => { if (e.target === capa) cierraLibro() })
+  capa.append(eq, x); hud.append(capa); x.focus()
+  import('./libro3d.js').then((m) => m.monta(eq)?.presenta()).catch(() => {})
+  // donde en la página se para ORI: Darlan frente a su casa (estación, hora y clima de las cintas); las flechas lo giran
+  const ancla = eq.querySelector('#yo-ancla'), mini = document.createElement('canvas')
+  mini.className = 'yo-mini'; mini.width = 48; mini.height = 56; mini.setAttribute('aria-hidden', 'true'); ancla?.append(mini)
+  let dir = 'abajo', andaHasta = 0, raf = 0, ult = 0
+  const vista = (e) => { dir = e.detail; andaHasta = performance.now() + 1200 } // al girarlo da unos pasitos en el sitio
+  addEventListener('yo-vista', vista)
+  const pinta = (ahora) => { raf = requestAnimationFrame(pinta); if (ahora - ult < 70) return; ult = ahora; G().fotoPueblo?.(mini, { dir, anda: ahora < andaHasta }) }
+  raf = requestAnimationFrame(pinta)
+  return () => { cancelAnimationFrame(raf); removeEventListener('yo-vista', vista); mini.remove(); marca.replaceWith(eq); capa.remove(); eq.__libro3d?.vuelve() }
+}
 libro.querySelector('.cerrar').addEventListener('click', cierraLibro)
 
 // ---------- HUD del personaje: retrato de Darlan, vida (corazones) y energía (baja al correr) ----------
@@ -200,7 +224,7 @@ addEventListener('keydown', (e) => {
   if (!activo || dialogoAbierto()) return
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return // escribiendo en el chat
   if (ruedaAbierta()) { if (e.code === 'Escape' || e.code === 'KeyQ') { e.preventDefault(); cierraRueda() } return }
-  if (e.code === 'Escape') { e.preventDefault(); abierto ? cierraLibro() : desactivar(); return }
+  if (e.code === 'Escape') { e.preventDefault(); if (abierto && escExtra?.()) return; abierto ? cierraLibro() : desactivar(); return }
   // modo online: T para escribir, Q para la rueda de emojis
   if (!abierto && enLinea() && !e.repeat && (e.code === 'KeyT' || e.key === '/' || e.code === 'NumpadDivide') && enfocaChat()) { e.preventDefault(); return }
   if (!e.repeat && e.code === 'KeyH') { e.preventDefault(); ponAyuda(ayuda.hidden); return }

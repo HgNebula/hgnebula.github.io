@@ -158,9 +158,12 @@ async function enciende() {
   ctx.resume().catch(() => {}); encendida = true
   siguiente = ctx.currentTime + 0.1
   if (!sonando) empieza(quiere(), siguiente, false)
-  maestro.gain.cancelScheduledValues(ctx.currentTime); maestro.gain.setTargetAtTime(0.5, ctx.currentTime, 0.4)
+  maestro.gain.cancelScheduledValues(ctx.currentTime); maestro.gain.setTargetAtTime(callada ? 0 : 0.5, ctx.currentTime, 0.4)
   clearInterval(reloj); reloj = setInterval(bucle, 90)
 }
+// callar un rato sin tocar la preferencia (p. ej. mientras suena el jueguito de la computadora, que trae su propia música)
+let callada = false
+function calla(v) { callada = v; if (ctx && encendida) { maestro.gain.cancelScheduledValues(ctx.currentTime); maestro.gain.setTargetAtTime(v ? 0 : 0.5, ctx.currentTime, 0.25) } }
 function apaga() {
   encendida = false; if (!ctx) return
   maestro.gain.setTargetAtTime(0, ctx.currentTime, 0.25)
@@ -169,6 +172,7 @@ function apaga() {
 
 // para escuchar cada canción por separado: toca una fija, vuelve a la automática, o la renderiza a WAV
 window.__musica = {
+  calla,
   toca: (nombre, variante = 'dia') => { forzado = [nombre, variante]; if (!encendida) alterna(true) },
   auto: () => { forzado = null },
   actual: () => sonando?.clave ?? null,
