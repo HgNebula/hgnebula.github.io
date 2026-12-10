@@ -9,6 +9,51 @@ const NOTA = '<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden=
 const MANDO = '<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#1f2340" d="M3 4h10v1h1v1h1v6h-1v1h-3v-1h-1v-1H7v1H6v1H3v-1H2v-1H1V6h1V5h1z"/><path fill="#4b5bd6" d="M3 5h10v1h1v6h-2v-1h-1v-1H5v1H4v1H2V6h1z"/><path fill="#fff" d="M4 7h1V6h1v1h1v1H6v1H5V8H4z"/><path fill="#ffc71b" d="M11 6h1v1h-1z"/><path fill="#e8434b" d="M12 7h1v1h-1zM10 7h1v1h-1z"/><path fill="#5ed36b" d="M11 8h1v1h-1z"/></svg>'
 const JUEGO = 'jueguito/index.html' // copia de la build del juego (public/jueguito), relativa a la página
 
+// fondo de escritorio: colina verde y cielo con nubes, pintado a 160×100 y ampliado en pixelado (dibujo propio)
+function pintaFondo() {
+  const W = 160, H = 100, c = document.createElement('canvas'); c.width = W; c.height = H; c.className = 'pc-fondo'; c.setAttribute('aria-hidden', 'true')
+  const g = c.getContext('2d')
+  let sem = 7; const azar = () => ((sem = (sem * 16807) % 2147483647) / 2147483647)
+  const px = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1) }
+  // cielo en franjas con tramado entre una y otra
+  const cielo = ['#1f5fc4', '#2a6fd0', '#3880da', '#4990e2', '#5ba1e8', '#70b2ee', '#86c2f2', '#9dd0f5']
+  const banda = 8
+  for (let y = 0; y < 66; y++) {
+    const f = y / banda, i = Math.min(cielo.length - 1, Math.floor(f)), j = Math.min(cielo.length - 1, i + 1), t = f - i
+    for (let x = 0; x < W; x++) px(x, y, t > 0.6 && (x + y) % 2 === 0 ? cielo[j] : t > 0.8 ? cielo[j] : cielo[i])
+  }
+  // nubes: grupos de círculos en bloque, con sombra abajo
+  const nube = (cx, cy, r) => {
+    const bolas = [[0, 0, r], [-r * 0.9, r * 0.25, r * 0.7], [r * 0.95, r * 0.2, r * 0.75], [r * 1.7, r * 0.45, r * 0.5], [-r * 1.6, r * 0.5, r * 0.45]]
+    for (let y = -r * 1.2; y <= r * 1.2; y++) for (let x = -r * 2.4; x <= r * 2.4; x++) {
+      let dentro = false, abajo = 0
+      for (const [bx, by, br] of bolas) { const d = Math.hypot(x - bx, y - by); if (d <= br) { dentro = true; abajo = Math.max(abajo, (y - by) / br) } }
+      if (!dentro || y > r * 0.75) continue
+      px(Math.round(cx + x), Math.round(cy + y), abajo > 0.45 ? '#d6e6f6' : abajo > 0.1 ? '#f1f7fd' : '#ffffff')
+    }
+  }
+  nube(138, 14, 5); nube(26, 36, 5); nube(102, 32, 4); nube(64, 44, 3); nube(150, 44, 2.5) // lejos de la fila de íconos
+  // colina lejana (más azulada) y la colina principal con su curva suave
+  const lejos = (x) => 58 + Math.sin(x * 0.045 + 2.2) * 4 + Math.sin(x * 0.11) * 1.2
+  const cerca = (x) => 62 - Math.sin((x / W) * Math.PI * 0.95 + 0.25) * 12 + Math.sin(x * 0.07) * 1.5
+  for (let x = 0; x < W; x++) for (let y = Math.round(lejos(x)); y < H; y++) px(x, y, y - lejos(x) < 1.5 ? '#8ccf8a' : '#6fb57a')
+  const verdes = ['#9ee26a', '#7fd352', '#64c040', '#52aa36', '#43952e', '#367f27', '#2b6b20']
+  for (let x = 0; x < W; x++) {
+    const top = Math.round(cerca(x))
+    for (let y = top; y < H; y++) {
+      const d = y - top, base = Math.min(verdes.length - 1, Math.floor(d / 6 + (y / H) * 1.5)), t = (d / 6) % 1
+      px(x, y, d < 2 ? '#b8ef7c' : t > 0.75 && (x + y) % 2 === 0 ? verdes[Math.min(verdes.length - 1, base + 1)] : verdes[base])
+    }
+  }
+  // matas de pasto y florecitas sueltas
+  for (let i = 0; i < 90; i++) {
+    const x = Math.floor(azar() * W), top = Math.round(cerca(x)), y = top + 4 + Math.floor(azar() * (H - top - 4))
+    if (azar() < 0.12) { px(x, y, azar() < 0.5 ? '#fff6c8' : '#ffd0e0'); continue }
+    px(x, y, '#2f7424'); px(x + 1, y - 1, '#2f7424'); px(x + 2, y, '#2f7424'); px(x + 1, y, '#5cb43a')
+  }
+  return c
+}
+
 export function creaPC({ limpia, alCerrar }) {
   const capa = document.createElement('div')
   capa.className = 'pc'; capa.hidden = true
@@ -32,6 +77,7 @@ export function creaPC({ limpia, alCerrar }) {
       <span class="pc-led" aria-hidden="true"></span>
     </div>`
   ;(document.getElementById('hud') || document.body).append(capa)
+  capa.querySelector('.pc-pantalla').prepend(pintaFondo())
   const pantalla = capa.querySelector('.pc-pantalla'), escritorio = capa.querySelector('.pc-escritorio')
   const ventana = capa.querySelector('.pc-ventana'), vTitulo = ventana.querySelector('h2'), vIcono = ventana.querySelector('.pc-v-ic'), vCuerpo = ventana.querySelector('.pc-v-cuerpo')
   const tarea = capa.querySelector('.pc-tarea'), hora = capa.querySelector('.pc-hora'), arranque = capa.querySelector('.pc-arranque')

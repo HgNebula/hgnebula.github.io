@@ -834,7 +834,7 @@ html.tipo-sencilla body,html.tipo-sencilla body :not(code,pre,kbd,samp){font-fam
 .pc-ic{width:56px;height:56px;display:grid;place-items:center;background:#f6dfb3;border:3px solid #3b2a1e;box-shadow:3px 3px 0 #10203088;overflow:hidden}
 .pc-ic img{width:100%;height:100%;object-fit:cover;image-rendering:auto}
 .pc-ic svg{width:40px;height:40px}
-.pc-nombre{max-width:92px;overflow-wrap:anywhere}
+.pc-nombre{max-width:92px;overflow-wrap:anywhere;text-shadow:1px 0 #10203a,-1px 0 #10203a,0 1px #10203a,0 -1px #10203a,1px 1px #10203a}
 .pc-ventana[hidden],.pc-tarea[hidden]{display:none}
 .pc-ventana{position:absolute;inset:14px 14px 52px;display:flex;flex-direction:column;background:#fbf2df;color:#4a2a1c;text-shadow:none;border:3px solid #2a1d14;box-shadow:6px 6px 0 #10203099}
 .pc-ventana.entra{animation:pcVentana .18s cubic-bezier(.2,.9,.3,1.2)}
@@ -872,3 +872,5 @@ html.tipo-sencilla body,html.tipo-sencilla body :not(code,pre,kbd,samp){font-fam
 .pc-juego{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;gap:6px;padding:6px;container-type:size}
 .pc-juego iframe{display:block;border:0;width:min(100cqw - 12px,(100cqh - 36px) * 16 / 9);aspect-ratio:16/9;background:#000}
 .pc-juego-ayuda{margin:0;font-size:12px;color:#cfd6ff;opacity:.8}
+/* fondo del escritorio de DarlanOS (lienzo de 160×100 ampliado sin suavizar) */
+.pc-fondo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 70%;image-rendering:pixelated;pointer-events:none}
