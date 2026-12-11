@@ -321,6 +321,36 @@ export async function armaBosque(cargar) {
   const caras = new Set()
   for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) if (borde(x, y)) caras.add(y * AN + x)
 
+  // ---------- más allá del borde oeste (solo se ve en el fondo animado) ----------
+  // En el fondo, la cámara se corre a la izquierda para que Darlan no quede bajo el panel; el manantial está pegado al borde
+  // oeste y se veía un vacío oscuro. Esta franja sigue el bosque con las mismas reglas del mapa (coordenadas negativas):
+  // suelo, meseta al norte, árboles tupidos y, a la altura del manantial, hongos gigantes. Nadie camina por aquí.
+  const RELLENO = 48 // losetas hacia el oeste
+  const relleno = lienzo(RELLENO * T, MH), gr = relleno.getContext('2d')
+  const gx = (x) => x - RELLENO // de la franja al mapa
+  for (let y = 0; y < AL; y++) for (let x = 0; x < RELLENO; x++) { const [sx, sy] = tierra[Math.floor(hash(gx(x) + 3, y + 9) * tierra.length)]; gr.drawImage(I.pasto, sx, sy, T, T, x * T, y * T, T, T) }
+  pintaBlob(gr, pastoClaro, RELLENO, AL, () => true, (x, y) => hash(gx(x) * 7, y * 11))
+  pintaBlob(gr, pastoOscuro, RELLENO, AL, (x, y) => !meseta(gx(x), y) && ruido(gx(x) * 0.13, y * 0.13) > 0.56, (x, y) => hash(gx(x) * 5, y * 13))
+  pintaBlob(gr, repisa, RELLENO, AL, (x, y) => meseta(gx(x), y), (x, y) => hash(gx(x) * 9, y * 4))
+  const azarO = semilla(123)
+  for (let k = 0; k < 400; k++) { const x = Math.floor(azarO() * RELLENO), y = Math.floor(azarO() * AL); if (borde(gx(x), y) || borde(gx(x), y + 1)) continue; gr.drawImage(I.props, [1, 3, 4, 5, 7, 8][Math.floor(azarO() * 6)] * T, 4 * T, T, T, x * T + 8, y * T + 8, T, T) }
+  // árboles en una rejilla con desorden (tupido, como el borde del mapa); cerca del manantial, hongos gigantes de colores
+  for (let ty = 1.2; ty < AL + 1; ty += 1.6) for (let tx = -0.7 - azarO() * 0.5; tx > -RELLENO; tx -= 1.7 + azarO() * 0.6) {
+    const x0 = tx + (azarO() - 0.5) * 0.7, y0 = ty + (azarO() - 0.5) * 0.6
+    if (borde(Math.floor(x0), Math.floor(y0)) || borde(Math.floor(x0), Math.floor(y0) + 1) || azarO() < 0.12 + 0.3 * ruido(x0 * 0.15 + 9, y0 * 0.15)) continue // claros sueltos, como en el resto del bosque
+    const x = x0 * T, y = y0 * T, hongos = ((x0 - ARBOLEDA[0]) / (ARBOLEDA[2] * 1.9)) ** 2 + ((y0 - ARBOLEDA[1]) / ARBOLEDA[3]) ** 2 < 1 && !meseta(Math.floor(x0), Math.floor(y0))
+    if (hongos && azarO() < 0.55) { spr(I.hongo, 65, Math.floor(azarO() * 6) * 48 + 2, 31, 46, x, y, { luz: Math.floor(azarO() * 6), relleno: true }); continue }
+    const h = hash(x | 0, y | 0), fila = h < 0.36 ? 1 : h < 0.7 ? 2 : h < 0.8 ? 0 : h < 0.88 ? 4 : h < 0.95 ? 5 : 3
+    spr(I.arbol, 64, fila * 48, 32, 48, x, y, { ay: 46, arbol: true, relleno: true })
+  }
+  // arbustos y hongos chicos entre los árboles
+  for (let k = 0; k < 500; k++) {
+    const tx = -azarO() * (RELLENO - 0.5) - 0.5, ty = 1 + azarO() * (AL - 1)
+    if (borde(Math.floor(tx), Math.floor(ty)) || borde(Math.floor(tx), Math.floor(ty) + 1)) continue
+    if (azarO() < 0.7) spr(I.arbusto, 9 + (azarO() < 0.5 ? 0 : 48), Math.floor(azarO() * 9) * 32, 32, 32, tx * T, ty * T, { ay: 29, relleno: true })
+    else spr(I.hongo, 40, Math.floor(azarO() * 6) * 48 + 20, 15, 24, tx * T, ty * T, { relleno: true })
+  }
+
   // ---------- enemigos ----------
   const enemigos = []
   const pon = (tipo, color, tx, ty) => {
@@ -370,7 +400,7 @@ export async function armaBosque(cargar) {
   const COLOR_HADA = ['255,170,230', '150,230,255', '255,240,150', '190,255,190', '210,170,255']
   const hadas = Array.from({ length: 9 }, (_, i) => ({ a: (i / 9) * 6.28, v: 0.25 + rs() * 0.3, rx: 1.5 + rs() * 5, ry: 1 + rs() * 2.6, alto: 14 + rs() * 22, f: rs() * 6.28, c: COLOR_HADA[i % COLOR_HADA.length], x: 0, y: 0, estela: [] }))
   const chispas = [] // suben del agua del manantial
-  const B = { AN, AL, MW, MH, I, fondo, objetos, solidos, enemigos, balas: [], corazones: [], luciernagas, motas, destellos, cascadas, puentes, caras, portal, altar: { x: ax * T, y: ay * T },
+  const B = { AN, AL, MW, MH, I, fondo, relleno: { img: relleno, ancho: RELLENO * T }, objetos, solidos, enemigos, balas: [], corazones: [], luciernagas, motas, destellos, cascadas, puentes, caras, portal, altar: { x: ax * T, y: ay * T },
     flotantes, mariposas, hadas, chispas, cripta, cristal, torre, banco, fuente: { x: fx * T, y: fy * T, rx: FUENTE[2] * T, ry: FUENTE[3] * T }, curaT: 0,
     santuario: (px, py, k = 1) => enSantuario(px / T, py / T, k), orillaFuente: (px, py) => anilloFuente(px / T, py / T),
     entrada: { x: ENTRADA[0] * T, y: ENTRADA[1] * T }, paseo: CAMINOS[0][0].map(([x, y]) => [x * T, y * T]) } // paseo: sendero de la entrada (para el fondo animado)
@@ -577,6 +607,7 @@ export function dibujaBosque(ctx, B, { cx, cy, W, H, t, calmo, extra, ambiente, 
   ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'
   ctx.fillStyle = '#0d1f1d'; ctx.fillRect(0, 0, W, H)
   ctx.drawImage(B.fondo, cx, cy, W, H, 0, 0, W, H)
+  if (cx < 0 && B.relleno) ctx.drawImage(B.relleno.img, -B.relleno.ancho - cx, -cy) // el bosque sigue más allá del borde oeste
   ctx.save(); ctx.translate(-cx, -cy)
   for (const d of B.destellos) { if (d.x < cx || d.x > cx + W || d.y < cy || d.y > cy + H) continue; const s = Math.sin(t * 2 + d.f); if (s > 0.6) { ctx.fillStyle = s > 0.88 ? '#ffffff' : '#bfe6ff'; ctx.fillRect(Math.round(d.x), Math.round(d.y), d.w, 1) } }
   const vis = (x, y, m = 80) => x > cx - m && x < cx + W + m && y > cy - 20 && y < cy + H + m

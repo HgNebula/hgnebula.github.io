@@ -1868,7 +1868,7 @@ function actualizar(dt) {
   juego.camx += (tx - juego.camx) * k; juego.camy += (ty - juego.camy) * k
   const [mw, mh] = adentro() ? [casa.AN * T, casa.AL * T] : (juego.modo === 'bosque' || enEscenaBosque()) && bosque ? [bosque.MW, bosque.MH] : (juego.modo === 'playa' || enEscenaPlaya()) && playa ? [playa.MW, playa.MH] : [MW, MH]
   // en el fondo, dentro de la casa, la cámara puede pasar del borde izquierdo (margen oscuro) para que Darlan no quede bajo el panel
-  const margen = juego.modo === 'fondo' && (juego.enCasa || enEscenaBosque()) && innerWidth > 900 ? W * 0.5 : 0
+  const margen = juego.modo === 'fondo' && (juego.enCasa || enEscenaBosque()) && innerWidth > 900 ? (!juego.enCasa && bosque?.relleno ? Math.min(W * 0.5, bosque.relleno.ancho) : W * 0.5) : 0 // en el bosque, sin pasar de la franja que sigue al oeste
   juego.camx = mw + margen <= W ? (mw - margen) / 2 : Math.min(Math.max(juego.camx, W / 2 - margen), mw - W / 2); juego.camy = mh <= H ? mh / 2 : Math.min(Math.max(juego.camy, H / 2), mh - H / 2)
 }
 
