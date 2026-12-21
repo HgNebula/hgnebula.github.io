@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="theme-color" content="#1b2a1a" />
+<meta property="og:type" content="website" />
+<meta property="og:locale" content="es_EC" />
+<meta property="og:title" content="Darlan Garcés · Desarrollo web y apps móviles" />
+<meta property="og:description" content="Páginas web, sistemas a medida y apps móviles para negocios. Cotización sin compromiso." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='28'>✦</text></svg>" />
+<title>Darlan Garcés · Desarrollo web y apps móviles</title>
+<meta name="description" content="Ingeniero en Sistemas en Guayaquil. Páginas web, sistemas a medida y apps móviles para negocios." />
+<link rel="preload" href="/pueblo/pixelify.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/src/pueblo/estilo.css" />
+<script>/* «Tipografía sencilla»: se aplica antes de pintar para que no parpadee la letra pixelada */try{if(localStorage.getItem('portafolio:tipografia')==='sencilla')document.documentElement.classList.add('tipo-sencilla')}catch(e){}</script>
+<style>
+/* pantalla de carga: va en la página misma para verse al instante, antes que los scripts y el arte */
+html.cargando{overflow:hidden}
+#carga{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#1b2a1a repeating-conic-gradient(#1f301d 0 25%,#1b2a1a 0 50%) 0 0/32px 32px;font:400 16px/1.4 'Pixelify','Courier New',monospace;color:#4a2a1c;transition:opacity .5s,visibility .5s}
+#carga.fuera{opacity:0;visibility:hidden}
+#carga .c-panel{width:min(440px,86vw);padding:22px 24px 18px;background:#f6dfb3;border:4px solid #6b3a22;box-shadow:0 0 0 4px #2e1a12,0 10px 0 4px rgba(0,0,0,.35);text-align:center;image-rendering:pixelated}
+#carga h1{margin:0 0 4px;font-size:24px;font-weight:400;font-synthesis:none;color:#8a3412;letter-spacing:.5px;text-shadow:none}
+#carga .c-sub{margin:0 0 22px;font-size:14px;color:#6b4a36}
+#carga .c-pista{position:relative;height:30px;margin:0 6px}
+#carga .c-pollo{position:absolute;bottom:0;left:0;width:30px;height:27px;transform:translateX(-50%);filter:drop-shadow(2px 0 0 #2e222f) drop-shadow(-2px 0 0 #2e222f) drop-shadow(0 2px 0 #2e222f) drop-shadow(0 -2px 0 #2e222f)}
+#carga .c-pollo svg{display:block;width:100%;height:100%;animation:c-salta .36s steps(1) infinite}
+@keyframes c-salta{50%{transform:translateY(-3px)}}
+#carga .c-barra{height:20px;margin:4px 6px 0;border:3px solid #6b3a22;background:#3b2417;box-shadow:0 3px 0 #2e1a12}
+#carga .c-lleno{height:100%;width:0;background:#7cc34a;box-shadow:inset 0 5px 0 #a6e06a,inset 0 -3px 0 #4f8f2c;background-image:repeating-linear-gradient(90deg,transparent 0 12px,rgba(46,26,18,.35) 12px 14px)}
+#carga .c-pie{display:flex;justify-content:space-between;gap:12px;margin:12px 6px 0;font-size:14px}
+#carga .c-pct{color:#a0461c;font-weight:700}
+@media (prefers-reduced-motion:reduce){#carga .c-pollo svg{animation:none}#carga{transition:none}}
+</style>
+</head>
+<body>
+<div id="carga" role="status" aria-live="polite" aria-label="Cargando el pueblo">
+  <div class="c-panel">
+    <h1>¡Bienvenido/a a mi portafolio!</h1>
+    <p class="c-sub">Estás entrando al pueblo</p>
+    <div class="c-pista"><div class="c-pollo"><svg viewBox="0 0 10 9" shape-rendering="crispEdges" aria-hidden="true"></svg></div></div>
+    <div class="c-barra"><div class="c-lleno"></div></div>
+    <div class="c-pie"><span class="c-tip">Preparando la tierra de la granja…</span><span class="c-pct">0%</span></div>
+  </div>
+</div>
+<script>
+// pantalla de carga: espera a que el mundo, la interfaz, las fuentes y las imágenes de la página estén listas
+(() => {
+  const raiz = document.documentElement, el = document.getElementById('carga'); raiz.classList.add('cargando')
+  // pollito en pixel art (mira a la derecha y avanza con la barra)
+  const PX = ['....yyy...', '...yyyyy..', '...yyyeyo.', '.yyyyyyy..', 'yyyysyyy..', 'yyyssyyy..', '.yyyyyy...', '..l..l....', '.ll.ll....'], COL = { y: '#ffd84a', s: '#e8a730', e: '#2e222f', o: '#f07a2a', l: '#f07a2a' }
+  el.querySelector('svg').innerHTML = PX.flatMap((f, y) => [...f].map((c, x) => COL[c] ? '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + COL[c] + '"/>' : '')).join('')
+  const lleno = el.querySelector('.c-lleno'), pollo = el.querySelector('.c-pollo'), pct = el.querySelector('.c-pct'), tip = el.querySelector('.c-tip')
+  const TIPS = ['Preparando la tierra de la granja…', 'Despertando a los vecinos…', 'Regando los cultivos…', 'Colgando los toldos del mercado…', 'Encendiendo los faroles…', 'Buscando a Kirara…', 'Afinando la música…']
+  let k = 0; const tt = setInterval(() => { tip.textContent = TIPS[++k % TIPS.length] }, 1700)
+  // siempre se entra por arriba: sin recordar el scroll anterior ni saltar al #ancla que quedó en la dirección
+  const conY = new URLSearchParams(location.search).has('y')
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+  const arriba = () => { if (!conY) scrollTo(0, 0) }
+  arriba()
+  // cargador común de imágenes: todos los módulos pasan por aquí, así la barra sabe cuánto falta.
+  // Si una imagen falla (pasa a veces en conexiones lentas), se reintenta antes de rendirse.
+  const C = (window.__carga = { total: 0, hechas: 0, ultima: performance.now() })
+  window.__img = (u) => new Promise((ok) => {
+    C.total++
+    const fin = (v) => { C.hechas++; C.ultima = performance.now(); ok(v) }
+    const prueba = (n) => {
+      const i = new Image()
+      i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => fin(i))
+      i.onerror = () => { if (n < 3) setTimeout(() => prueba(n + 1), 400 * (n + 1)); else { console.warn('No cargó', u); fin(null) } }
+      i.src = n ? u + (u.includes('?') ? '&' : '?') + 'r=' + n : u
+    }
+    prueba(0)
+  })
+  let paginaLista = document.readyState === 'complete'; addEventListener('load', () => { paginaLista = true })
+  const t0 = performance.now(); let visto = 0, quieto = 0, fin = false
+  // listo = mundo e interfaz armados, la página cargada y ninguna imagen pendiente durante un momento
+  const listo = () => raiz.classList.contains('mundo-listo') && raiz.classList.contains('gui-lista') && paginaLista && C.hechas >= C.total
+  function paso(ahora) {
+    const ok = listo(); quieto = ok ? quieto || ahora : 0
+    const firme = ok && ahora - quieto > 350
+    // la barra nunca retrocede: si aparecen imágenes nuevas, solo avanza más despacio
+    const meta = firme ? 1 : Math.min(0.96, (C.total ? (C.hechas / C.total) * 0.86 : 0) + (raiz.classList.contains('gui-lista') ? 0.05 : 0) + (raiz.classList.contains('mundo-listo') ? 0.05 : 0))
+    if (meta > visto) visto += (meta - visto) * (firme ? 0.3 : 0.08)
+    if (firme && visto > 0.99) visto = 1
+    const p = Math.floor(visto * 100); lleno.style.width = p + '%'; pollo.style.left = p + '%'; pct.textContent = p + '%'
+    // red de seguridad: si nada avanza en 20 s, se muestra igual para no dejar la página bloqueada
+    const atascado = ahora - t0 > 30000 && ahora - C.ultima > 20000
+    if (!fin && ((firme && visto >= 1) || atascado)) { fin = true; termina(); return }
+    requestAnimationFrame(paso)
+  }
+  function termina() {
+    clearInterval(tt)
+    Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      arriba()
+      el.classList.add('fuera'); el.setAttribute('aria-hidden', 'true'); raiz.classList.remove('cargando')
+      setTimeout(() => el.remove(), 600)
+    })))
+  }
+  requestAnimationFrame(paso)
+})()
+</script>
+<canvas id="mundo" aria-hidden="true"></canvas>
+
+<header class="cab">
+  <a class="logo marco" href="#inicio">✦ Darlan Garcés</a>
+  <a class="reloj" id="reloj" href="#tecnologias" aria-label="Reloj del pueblo" title="Cambiar estación, hora y clima" hidden>
+    <canvas class="esfera" width="32" height="32"></canvas>
+    <span class="r-hora">08:00</span><span class="r-dia"><i class="r-ic"></i><b>Primavera</b></span>
+  </a>
+  <button class="despejar" id="despejar" type="button" aria-pressed="false" aria-label="Despejar pantalla para ver el fondo" title="Despejar pantalla">
+    <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" shape-rendering="crispEdges"><path class="ojo" d="M2 7h1V6h2V5h6v1h2v1h1v2h-1v1h-2v1H5v-1H3V9H2z"/><path class="pupila" d="M7 6h2v1h1v2H9v1H7V9H6V7h1z"/><path class="tacha" d="M2 13h1v-1h1v-1h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H5v1H4v1H3v1H2z"/></svg>
+  </button>
+  <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu-movil" aria-label="Abrir menú">
+    <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z"/></svg>
+  </button>
+  <div class="menu-movil marco" id="menu-movil" hidden>
+    <nav aria-label="Menú"></nav>
+    <div class="mm-ajustes" role="group" aria-label="Ajustes"></div>
+  </div>
+  <nav class="principal" aria-label="Principal">
+    <a class="boton chico" href="#servicios">Servicios</a>
+    <a class="boton chico" href="#tecnologias">Equipo</a>
+    <a class="boton chico" href="#proyectos">Proyectos</a>
+    <a class="boton chico" href="#sobre-mi">Sobre mí</a>
+    <a class="boton chico" href="#contacto">Contacto</a>
+  </nav>
+</header>
+
+<main>
+  <section class="escena inicio" id="inicio">
+    <div class="marco grande">
+      <p class="etiqueta">Ingeniero en Sistemas · Full stack · Guayaquil</p>
+      <h1>Páginas web, sistemas <span class="dorado">a medida</span> y apps móviles para negocios.</h1>
+      <p>Reemplazo hojas de cálculo y procesos manuales por sistemas simples de usar: paneles de reportes, inventarios, reservas y citas, y aplicaciones que funcionan sin conexión.</p>
+      <div class="acciones">
+        <a class="boton" href="https://wa.me/593997524611?text=Hola%20Darlan%2C%20quiero%20cotizar%20un%20proyecto" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="boton" href="#proyectos">Ver proyectos</a>
+        <button class="boton morado" type="button" data-jugar>Modo jugar ▶</button>
+      </div>
+      <p class="nota">Cotización sin compromiso. Respondo de 18:00 a 21:00 (lunes a viernes) y sábados de 09:00 a 13:00.</p>
+    </div>
+    <p class="baja" aria-hidden="true">▼ desliza · en «Mi equipo» cambias la estación, la hora y el clima</p>
+  </section>
+
+  <section class="escena" id="servicios" aria-labelledby="t-servicios">
+    <h2 class="cinta" id="t-servicios">Qué hago</h2>
+    <div class="rejilla">
+      <article class="marco"><h3>Páginas web</h3><p>Sitios rápidos y claros para tu negocio, con botón de WhatsApp, mapa, catálogo o formulario de contacto, listos para verse bien en el celular.</p></article>
+      <article class="marco"><h3>Sistemas web a medida</h3><p>Inventarios, citas, cotizaciones, requerimientos o lo que tu operación necesite, con usuarios, permisos e historial de cambios.</p></article>
+      <article class="marco"><h3>Apps móviles</h3><p>Aplicaciones para Android con cámara, GPS y modo sin conexión que sincronizan cuando vuelve el internet.</p></article>
+      <article class="marco"><h3>De Excel a un sistema</h3><p>Migro tus hojas de cálculo y procesos manuales a una herramienta web ordenada, sin perder tu información.</p></article>
+      <article class="marco"><h3>Paneles de reportes</h3><p>Tableros para ver ventas, inventario o incidencias en tiempo real, en lugar de armar reportes a mano.</p></article>
+    </div>
+  </section>
+
+  <section class="escena" id="tecnologias" aria-labelledby="t-tec">
+    <h2 class="banner" id="t-tec" data-anim="zoom">Mi equipo <small>Tecnologías con las que trabajo</small></h2>
+    <div class="equipo" id="equipo" data-anim="arriba">
+      <div class="eq-cols libro-eq">
+        <div class="hoja hoja-i eq-izq" id="eq-izq">
+          <div class="yo-ancla" id="yo-ancla" aria-hidden="true"></div>
+          <div class="eq-nombre"><b>Darlan Garcés</b><span>Ingeniero en Sistemas · Full stack</span></div>
+          <div class="eq-flechas" role="group" aria-label="Girar al personaje">
+            <button class="flecha izq" type="button" data-v="izq" aria-label="Mirar a la izquierda"></button>
+            <button class="flecha arr" type="button" data-v="arriba" aria-label="Mirar hacia arriba"></button>
+            <button class="flecha aba sel" type="button" data-v="abajo" aria-label="Mirar hacia abajo"></button>
+            <button class="flecha der" type="button" data-v="der" aria-label="Mirar a la derecha"></button>
+          </div>
+        </div>
+        <div class="hoja hoja-d eq-der">
+          <p class="eq-titulo">Tecnologías</p>
+          <div class="inv" id="inv" role="list" aria-label="Tecnologías"></div>
+          <div class="detalle" id="detalle" aria-live="polite"><b>Elige una casilla</b><span>Pasa el cursor o toca una tecnología para ver con qué la uso.</span></div>
+          <div class="eq-pie"><div class="redes" data-redes><a class="red" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener"><span>LinkedIn</span></a><a class="red" href="https://github.com/HgNebula" target="_blank" rel="noopener"><span>GitHub</span></a><a class="red" href="https://wa.me/593997524611" target="_blank" rel="noopener"><span>WhatsApp</span></a><a class="red" href="mailto:darlangarces.dev@gmail.com"><span>Correo</span></a></div><a class="boton chico morado" href="#proyectos">Ver proyectos</a></div>
+        </div>
+      </div>
+      <div class="cintas" id="cintas" role="toolbar" aria-label="Clima del pueblo: estación, hora y tiempo"></div>
+    </div>
+  </section>
+
+  <section class="escena" id="proyectos" aria-labelledby="t-proyectos">
+    <h2 class="cinta" id="t-proyectos">Proyectos</h2>
+    <p class="marco intro">Elige un proyecto para ver el detalle. Los que dicen «Demo en vivo» se prueban en tu navegador, sin instalar nada y con datos de ejemplo. Los de trabajo nacieron en un entorno real: por confidencialidad no publico datos ni nombres de clientes.</p>
+
+    <article class="marco proyecto" data-proyecto="saiphfield" data-nombre="SaiphField" data-lema="Servicio técnico a domicilio, con GPS" data-sellos="Personal|Demo en vivo|Código abierto">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
+      <p class="etiqueta">Proyecto personal · código abierto</p>
+      <h3>SaiphField · .NET + Angular</h3>
+      <p>Sistema para empresas de servicio técnico a domicilio: el técnico ve sus visitas del día, llega a cada casa con un mapa que lo guía, registra su llegada y el trabajo terminado con foto y GPS aunque no tenga señal, y el coordinador revisa lo dudoso desde un panel web.</p>
+      <ul class="puntos">
+        <li><b>Funciona sin conexión.</b> Los registros se guardan en el teléfono y se envían al volver la señal, con reintentos que nunca duplican.</li>
+        <li><b>La ubicación se valida en el servidor</b> (margen de 200 m), no en la app, para que no se pueda falsear.</li>
+        <li><b>App instalable desde un link</b> (PWA) con mapa y seguimiento hasta el domicilio.</li>
+        <li><b>Calidad:</b> Clean Architecture, 138 pruebas del backend y 30 del frontend, integración continua en GitHub Actions y Docker.</li>
+      </ul>
+      <ul class="tec"><li>C#</li><li>ASP.NET Core</li><li>SQL Server</li><li>Entity Framework</li><li>Angular</li><li>TypeScript</li><li>PWA</li><li>Docker</li></ul>
+      </div>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de SaiphField">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/saiphfield-hoy.webp" width="240" height="516" loading="lazy" alt="Pantalla Hoy con las visitas del día" /><figcaption>Visitas de hoy</figcaption></figure>
+          <figure><img src="/proyectos/saiphfield-marcar.webp" width="240" height="516" loading="lazy" alt="Registro de llegada con foto y distancia al domicilio" /><figcaption>Llegada con foto y GPS</figcaption></figure>
+          <figure><img src="/proyectos/saiphfield-panel.webp" width="550" height="326" loading="lazy" alt="Panel del coordinador" /><figcaption>Panel del coordinador (Angular)</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 3" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 3"></button><button type="button" aria-label="Ver captura 3 de 3"></button></div></div>
+      </div>
+      </div>
+      <p class="demo-nota"><b>Demo en vivo:</b> la app real corriendo entera en tu navegador, con datos de ejemplo. La API se simula con una base SQLite compilada a WebAssembly; entra como coordinador o como técnico y registra una visita. Al entrar, ORI te ofrece un recorrido guiado y responde tus preguntas.</p>
+      <div class="acciones"><a class="boton" href="/demos/saiphfield/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/saiphfield" target="_blank" rel="noopener">Ver código en GitHub</a></div>
+    </article>
+
+    <article class="marco proyecto" data-proyecto="mintakarq" data-nombre="MintakaRQ" data-lema="Requerimientos con Kanban y roles" data-sellos="Demostración|Demo en vivo|Código abierto">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
+      <p class="etiqueta">Versión de demostración · datos de ejemplo</p>
+      <h3>MintakaRQ · gestor de requerimientos</h3>
+      <p>Plataforma web para gestionar los requerimientos de un equipo de desarrollo en lugar de una hoja de cálculo: grilla, flujo de estados controlado por rol, tablero Kanban, cronograma, editor de documentos e indicadores.</p>
+      <ul class="puntos">
+        <li><b>Flujo de estados estricto.</b> Cada rol solo hace las transiciones que le corresponden.</li>
+        <li><b>Cuatro vistas de los mismos datos:</b> tabla, Kanban, calendario y cronograma, con presencia en vivo.</li>
+        <li><b>Acceso con Microsoft 365</b> (Entra ID) o usuario y contraseña, adjuntos en Azure Blob Storage.</li>
+        <li><b>Dos implementaciones de la API</b> (Spring Boot y PHP) sobre la misma base MySQL.</li>
+      </ul>
+      <ul class="tec"><li>React</li><li>TypeScript</li><li>Tailwind CSS</li><li>Spring Boot</li><li>PHP</li><li>MySQL</li><li>Azure</li></ul>
+      </div>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de MintakaRQ">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/mintaka-tabla.webp" width="550" height="344" loading="lazy" alt="Tabla de requerimientos" /><figcaption>Tabla de requerimientos</figcaption></figure>
+          <figure><img src="/proyectos/mintaka-kanban.webp" width="400" height="250" loading="lazy" alt="Tablero Kanban" /><figcaption>Kanban</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 2" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 2"></button></div></div>
+      </div>
+      </div>
+      <p class="demo-nota"><b>Demo en vivo:</b> la API PHP real del proyecto corriendo dentro de tu navegador, con PHP 8.3 compilado a WebAssembly y una base SQLite. Entra con cualquier rol (coordinador, desarrollador, analista…) y mueve un requerimiento. ORI te ofrece un recorrido guiado y responde tus preguntas. La primera carga descarga unos 7 MB.</p>
+      <div class="acciones"><a class="boton" href="/demos/mintakarq/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/MintakaDemo" target="_blank" rel="noopener">Ver código en GitHub</a></div>
+    </article>
+
+    <article class="marco proyecto" data-proyecto="chinesewithori" data-nombre="ChineseWithOri" data-lema="App Android para estudiar chino" data-sellos="Personal|Demo en vivo|Código abierto">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
+      <p class="etiqueta">Proyecto personal · Android nativo</p>
+      <h3>ChineseWithOri · app para estudiar chino</h3>
+      <p>App Android que hice para mis propias clases de chino: mezcla práctica tipo juego, lecturas graduadas y escritura de caracteres trazo a trazo, todo en español. La uso a diario en mi teléfono y la estoy preparando para Google Play.</p>
+      <ul class="puntos">
+        <li><b>Escribir caracteres de verdad.</b> Animación del orden de los trazos, trazo guiado y de memoria; la app revisa cada trazo que dibujas con el dedo.</li>
+        <li><b>Repaso espaciado y ejercicios variados</b> que se generan solos: significado, tonos con audio, armar frases y gramática.</li>
+        <li><b>Lecturas graduadas</b> en novelas, artículos y cursos, con pinyin, audio a tres velocidades, traducción por frase y 30 puntos de gramática detectados y explicados.</li>
+        <li><b>Chino simplificado y tradicional</b> en toda la app, sin conexión y sin cuentas: el progreso nunca sale del teléfono.</li>
+        <li><b>Calidad:</b> Kotlin y Jetpack Compose, pruebas con Robolectric que recorren todas las sesiones y sacan capturas sin emulador, y versión optimizada con R8 de 2,5 MB.</li>
+      </ul>
+      <ul class="tec"><li>Kotlin</li><li>Jetpack Compose</li><li>Material 3</li><li>Android</li><li>Compose Multiplatform</li><li>WebAssembly</li><li>kotlinx.serialization</li><li>Robolectric</li></ul>
+      </div>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de ChineseWithOri">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/chinesewithori-inicio.webp" width="240" height="516" loading="lazy" alt="Inicio con la semana como un tramo de muralla" /><figcaption>Tu semana en la muralla</figcaption></figure>
+          <figure><img src="/proyectos/chinesewithori-leer.webp" width="240" height="516" loading="lazy" alt="Pestaña de lecturas con novelas, artículos y cursos" /><figcaption>Novelas, artículos y cursos</figcaption></figure>
+          <figure><img src="/proyectos/chinesewithori-lector.webp" width="240" height="516" loading="lazy" alt="Lector con pinyin sobre cada carácter" /><figcaption>Lector con pinyin y audio</figcaption></figure>
+          <figure><img src="/proyectos/chinesewithori-obra.webp" width="240" height="516" loading="lazy" alt="Página de una novela con sus capítulos" /><figcaption>Página de cada obra</figcaption></figure>
+          <figure><img src="/proyectos/chinesewithori-escritura.webp" width="240" height="516" loading="lazy" alt="Práctica de escritura con el orden de los trazos" /><figcaption>Escritura trazo a trazo</figcaption></figure>
+          <figure><img src="/proyectos/chinesewithori-oscuro.webp" width="240" height="516" loading="lazy" alt="Lector en modo oscuro con la gramática subrayada" /><figcaption>Modo oscuro y gramática</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 6" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 6"></button><button type="button" aria-label="Ver captura 3 de 6"></button><button type="button" aria-label="Ver captura 4 de 6"></button><button type="button" aria-label="Ver captura 5 de 6"></button><button type="button" aria-label="Ver captura 6 de 6"></button></div></div>
+      </div>
+      </div>
+      <p class="demo-nota"><b>Demo en vivo:</b> la misma app Android, con su código Kotlin y Jetpack Compose, compilada a WebAssembly con Compose Multiplatform. Corre entera en tu navegador dentro de un teléfono, con el contenido de ejemplo que escribí (diálogos, la novela «ORI en Pekín» y artículos cortos). ORI, con su traje Tang, te da la bienvenida y te muestra la app paso a paso. La primera carga descarga unos 6 MB. La versión que uso en clase trae el material de mis libros de chino, que no publico por derechos de autor.</p>
+      <div class="acciones"><a class="boton" href="/demos/chinesewithori/index.html" target="_blank" rel="noopener">Probar demo en vivo</a><a class="boton" href="https://github.com/HgNebula/ChineseWithOri" target="_blank" rel="noopener">Ver código en GitHub</a></div>
+    </article>
+
+    <h3 class="cinta chica">Proyectos de trabajo</h3>
+
+    <article class="marco proyecto" data-proyecto="rigeltrace" data-nombre="RigelTrace" data-lema="Errores de apps Android, en un panel" data-sellos="Trabajo|Demo en vivo">
+      <div class="pr-cuerpo">
+      <div class="pr-texto">
+      <p class="etiqueta">Proyecto de trabajo · demo con datos de ejemplo</p>
+      <h3>RigelTrace · monitoreo de errores de apps Android</h3>
+      <p>En el trabajo no había un control de los errores de las apps móviles que usa el personal de campo: un cierre o un congelamiento se conocía solo cuando alguien se quejaba, y sin datos para reproducirlo. Creé RigelTrace: una librería Android y una API propias que registran cada fallo, y un panel web donde el equipo los ve agrupados, con su tendencia y una sugerencia de qué revisar.</p>
+      <ul class="puntos">
+        <li><b>Librería Android propia.</b> Se agrega a una app con tres líneas en el manifiesto, sin tocar su código. Captura cierres, congelamientos (ANR), cierres del sistema por memoria o ahorro de batería y errores atrapados, y los envía cuando hay internet.</li>
+        <li><b>API receptora propia.</b> Valida cada reporte, descarta el mismo error repetido en el mismo minuto (una app que se cierra en ciclo no inunda la base) y separa los datos de cada app. Desde el panel se puede pausar la captura de una app a distancia.</li>
+        <li><b>Errores agrupados por huella</b>, al estilo de Sentry: reportes, usuarios afectados, versiones, tendencia de 14 días, la pila con el código de la app resaltado, las últimas pantallas antes del fallo y los datos del equipo.</li>
+        <li><b>Seguimiento en equipo:</b> cada error tiene estado, responsable y nota, con usuarios por rol (administrador, editor y lector) y permisos por app.</li>
+      </ul>
+      <ul class="tec"><li>PHP</li><li>MySQL</li><li>JavaScript</li><li>Java</li><li>Android</li><li>WebAssembly</li><li>SQLite</li></ul>
+      </div>
+      <div class="capturas carrusel" role="region" aria-roledescription="carrusel" aria-label="Capturas de RigelTrace">
+        <div class="car-pista" tabindex="0">
+          <figure><img src="/proyectos/rigeltrace-demo.webp" width="550" height="307" loading="lazy" alt="Demo con el teléfono de prueba enviando un error y el panel al lado" /><figcaption>Un error enviado desde el teléfono</figcaption></figure>
+          <figure><img src="/proyectos/rigeltrace-resumen.webp" width="550" height="354" loading="lazy" alt="Resumen con los reportes por día y por app" /><figcaption>Resumen de los últimos días</figcaption></figure>
+          <figure><img src="/proyectos/rigeltrace-ficha.webp" width="550" height="354" loading="lazy" alt="Detalle de un error con su estado, responsable y nota" /><figcaption>Detalle del error y seguimiento</figcaption></figure>
+        </div>
+        <button type="button" class="car-btn car-ant" aria-label="Captura anterior">‹</button>
+        <button type="button" class="car-btn car-sig" aria-label="Captura siguiente">›</button>
+        <div class="car-pie"><button type="button" class="car-btn car-pausa" aria-pressed="false" aria-label="Pausar el carrusel"></button><div class="car-puntos"><button type="button" aria-label="Ver captura 1 de 3" aria-current="true"></button><button type="button" aria-label="Ver captura 2 de 3"></button><button type="button" aria-label="Ver captura 3 de 3"></button></div></div>
+      </div>
+      </div>
+      <p class="demo-nota"><b>Demo en vivo:</b> el panel PHP real del proyecto corriendo dentro de tu navegador, con PHP 8.3 compilado a WebAssembly y una base SQLite. Al lado hay un teléfono de prueba con una app ficticia: provoca un fallo, mira cómo lo recibe la API y ábrelo en el panel. Entra como administrador, editor o lector. Al entrar, ORI te ofrece un recorrido guiado que sigue un error desde el teléfono hasta el panel, y responde tus preguntas. La primera carga descarga unos 7 MB. Las apps, usuarios y errores son de ejemplo: el sistema se usa con apps de clientes que no puedo nombrar por confidencialidad, y por eso su código no es público.</p>
+      <div class="acciones"><a class="boton" href="/demos/rigeltrace/index.html" target="_blank" rel="noopener">Probar demo en vivo</a></div>
+    </article>
+
+    <article class="marco proyecto" data-proyecto="marcacion" data-nombre="App de marcación" data-lema="Registro de asistencia con foto" data-sellos="Trabajo|App móvil">
+      <div class="pr-texto">
+      <p class="etiqueta">Proyecto de trabajo · sin demo por confidencialidad</p>
+      <h3>App de marcación</h3>
+      <p>App móvil para que el personal de campo registre su llegada a cada lugar de trabajo: la ubicación se valida en el servidor, toma una foto y funciona sin conexión.</p>
+      <ul class="tec"><li>React Native</li><li>Expo</li><li>SQLite</li><li>Spring Boot</li></ul>
+      </div>
+    </article>
+  </section>
+
+  <section class="escena" id="sobre-mi" aria-labelledby="t-sobre">
+    <h2 class="cinta" id="t-sobre">Sobre mí</h2>
+    <div class="rejilla dos">
+      <div class="marco">
+        <p>Soy Ingeniero en Sistemas por la Universidad de Guayaquil. Empecé como pasante y hoy trabajo como analista de desarrollo en el área de tecnología de una empresa de trade marketing, donde construyo sistemas web y apps móviles para uso interno de la empresa.</p>
+        <p>Fuera del trabajo practico con proyectos propios: SaiphField, una app instalable para servicio técnico a domicilio que funciona sin conexión, con API en .NET y panel en Angular, y ChineseWithOri, una app Android nativa en Kotlin con la que estudio chino.</p>
+        <p>Me gusta resolver problemas reales de operación y explicar las cosas sin tecnicismos. Trabajo con propuestas claras, avances que puedes ver y soporte después de la entrega.</p>
+      </div>
+      <div class="marco">
+        <h3>Tecnologías con las que trabajo</h3>
+        <p><b>.NET:</b> C#, ASP.NET Core, Entity Framework, SQL Server y pruebas con xUnit.</p>
+        <p><b>Frontend y móvil:</b> Angular, React, TypeScript, React Native, Expo, Kotlin con Jetpack Compose, Android Studio y Tailwind CSS.</p>
+        <p><b>Backend:</b> Java con Spring Boot y PHP, con autenticación JWT y servicios en Azure.</p>
+        <p><b>Datos y herramientas:</b> SQL Server, MySQL, SQLite, Git, Docker y GitHub Actions.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="escena cierre" id="contacto" aria-labelledby="t-contacto">
+    <div class="marco grande centro">
+      <h2 id="t-contacto" class="dorado">Cuéntame qué necesitas</h2>
+      <p>Te respondo con una propuesta clara y sin compromiso.</p>
+      <div class="redes con-texto" data-redes="texto"><a class="red" href="https://www.linkedin.com/in/darlan-garc%C3%A9s-mar%C3%ADn-7639bb229/" target="_blank" rel="noopener"><span>LinkedIn</span></a><a class="red" href="https://github.com/HgNebula" target="_blank" rel="noopener"><span>GitHub</span></a><a class="red" href="https://wa.me/593997524611" target="_blank" rel="noopener"><span>WhatsApp</span></a><a class="red" href="mailto:darlangarces.dev@gmail.com"><span>Correo</span></a></div>
+    </div>
+  </section>
+</main>
+
+<footer class="pie"><span class="marco">© 2026 Darlan Garcés · Guayaquil, Ecuador · Arte: <a href="https://maevedevs.itch.io/farm-rpg" target="_blank" rel="noopener">Tiny Farm RPG por Maeve Devs</a> · Jefe: Eye Stalker por Ren Kronen · Interfaz: Mana Soul GUI (tiopalada, CC0)</span></footer>
+<div id="yo" class="yo" hidden>
+  <div class="burbuja marco" role="status" aria-live="polite"><span></span></div>
+  <canvas width="64" height="120" role="img" aria-label="Mascota: la versión pixelada de Darlan. Haz clic para que hable."></canvas>
+</div>
+<div class="botones-fijos">
+  <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
+  <button class="boton chico" type="button" popovertarget="panel-sonido">Sonido</button>
+  <button class="boton chico" type="button" data-creador>Tu vecino</button>
+  <button class="boton chico morado" type="button" data-jugar>Modo jugar</button>
+  <button class="boton chico" id="pausa" type="button" aria-pressed="false">Pausar fondo</button>
+  <button class="boton chico" type="button" data-tipografia aria-pressed="false" title="Cambia la letra pixelada por una más fácil de leer">Tipografía sencilla</button>
+</div>
+<div class="panel-sonido" id="panel-sonido" popover aria-label="Volumen">
+  <p class="ps-titulo">Volumen</p>
+  <label>Música <input type="range" min="0" max="100" step="5" data-vol="musica" /><output></output></label>
+  <label>Voz de ORI <input type="range" min="0" max="100" step="5" data-vol="voz" /><output></output></label>
+  <label>Clima y animales <input type="range" min="0" max="100" step="5" data-vol="efectos" /><output></output></label>
+  <p class="ps-nota">La música se enciende con su botón.</p>
+</div>
+
+<div class="hud" id="hud" hidden>
+  <div class="hud-pj" id="hud-pj" aria-label="Darlan: vida y energía">
+    <div class="hp-retrato"><canvas width="64" height="64" aria-hidden="true"></canvas></div>
+    <div class="hp-datos"><b>Darlan</b><span class="hp-vida" role="img" aria-label="Vida completa"></span><span class="hp-energia" role="img" aria-label="Energía"><i></i></span></div>
+  </div>
+  <div class="hud-arriba">
+    <p class="ayuda" id="ayuda"><b>Modo jugar</b> <span class="solo-teclado">WASD · Shift corre · E usar · 1-5 herramienta · +/− zoom · Esc salir · H ocultar</span><span class="solo-linea"> · / chat · Q emojis</span><button class="ayuda-x" type="button" aria-label="Ocultar instrucciones (H)" title="Ocultar (H)">×</button></p>
+    <button class="boton chico" type="button" data-musica aria-pressed="false"><i class="ic-musica" aria-hidden="true"></i>Música</button>
+    <button class="boton chico" id="boton-online" type="button" aria-pressed="false" aria-controls="online">En línea</button>
+    <button class="boton chico" id="salir" type="button">Salir del juego</button>
+  </div>
+  <div class="mochila" id="mochila" role="toolbar" aria-label="Inventario: herramientas y cosecha"></div>
+  <div class="aviso" id="aviso" role="status" aria-live="polite" hidden><b></b><span></span></div>
+  <div class="etiquetas" id="etiquetas" aria-hidden="true"></div>
+  <section class="online" id="online" aria-label="Chat del pueblo en línea" hidden>
+    <p class="ol-cab"><b>En línea</b> <span class="ol-cuenta">Sin conexión</span><button class="ol-ver" type="button" aria-pressed="false">Ocultar chat</button></p>
+    <ul class="ol-log" aria-live="polite"></ul>
+    <form autocomplete="off">
+      <button class="ol-emo" type="button" aria-label="Emojis (Q)" title="Emojis (Q)"><i aria-hidden="true"></i></button>
+      <input type="text" maxlength="80" placeholder="Escribe y pulsa Enter (Esc cierra)" aria-label="Mensaje para el pueblo" enterkeyhint="send" />
+      <button class="boton chico" type="submit">Enviar</button>
+    </form>
+  </section>
+  <div class="rueda" id="rueda" role="dialog" aria-label="Rueda de emojis" hidden></div>
+  <div class="pad" id="pad" aria-hidden="true">
+    <div class="stick" id="stick"><span class="stick-pomo" id="stick-pomo"></span></div>
+    <button type="button" id="pad-a" class="p-a">A</button>
+  </div>
+  <div class="libro" id="libro" role="dialog" aria-modal="true" aria-labelledby="libro-t" hidden>
+    <h2 id="libro-t"></h2>
+    <button class="cerrar" type="button" aria-label="Cerrar">✕</button>
+    <div class="libro-c"></div>
+  </div>
+</div>
+
+<script type="module" src="/src/pueblo/ui.js"></script>
+<script type="module" src="/src/pueblo/carrusel.js"></script>
+<script type="module" src="/src/pueblo/proyectos.js"></script>
+<script type="module" src="/src/pueblo/menu.js"></script>
+<script type="module" src="/src/pueblo/tipografia.js"></script>
+<script type="module" src="/src/pueblo/granja/granja.js"></script>
+<script type="module" src="/src/pueblo/escena.js"></script>
+<script type="module" src="/src/pueblo/mascota.js"></script>
+<script type="module" src="/src/pueblo/jugar.js"></script>
+<script type="module" src="/src/pueblo/creador.js"></script>
+<script type="module" src="/src/pueblo/reloj.js"></script>
+<script type="module" src="/src/pueblo/musica.js"></script>
+<script type="module" src="/src/pueblo/ambiente.js"></script>
+<script type="module" src="/src/pueblo/fauna.js"></script>
+<script type="module" src="/src/pueblo/pantalla.js"></script>
+</body>
+</html>

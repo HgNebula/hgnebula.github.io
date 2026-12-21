@@ -1,0 +1,25 @@
+{
+  "name": "stelario-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "demo:saiphfield": "node scripts/demo-saiphfield.mjs",
+    "demo:mintakarq": "node scripts/demo-mintakarq.mjs",
+    "demo:chinesewithori": "node scripts/demo-chinesewithori.mjs",
+    "demo:rigeltrace": "node scripts/demo-rigeltrace.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/pixelify-sans": "^5.3.0",
+    "@oddbird/popover-polyfill": "^0.7.3",
+    "three": "^0.169.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.169.0",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21"
+  }
+}

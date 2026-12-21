@@ -1,0 +1,628 @@
+{
+ "version": 1,
+ "libro": "Chino con ORI",
+ "lecciones": [
+  {
+   "numero": 1,
+   "titulo": "认识你很高兴",
+   "tituloEs": "Mucho gusto",
+   "palabras": [
+    {
+     "id": "1-1",
+     "hanzi": "你",
+     "pinyin": "nǐ",
+     "tipo": "代",
+     "es": "tú",
+     "en": "you"
+    },
+    {
+     "id": "1-2",
+     "hanzi": "你们",
+     "pinyin": "nǐmen",
+     "tipo": "代",
+     "es": "ustedes",
+     "en": "you (plural)",
+     "ht": "你們"
+    },
+    {
+     "id": "1-3",
+     "hanzi": "我",
+     "pinyin": "wǒ",
+     "tipo": "代",
+     "es": "yo",
+     "en": "I, me"
+    },
+    {
+     "id": "1-4",
+     "hanzi": "我们",
+     "pinyin": "wǒmen",
+     "tipo": "代",
+     "es": "nosotros",
+     "en": "we, us",
+     "ht": "我們"
+    },
+    {
+     "id": "1-5",
+     "hanzi": "他",
+     "pinyin": "tā",
+     "tipo": "代",
+     "es": "él",
+     "en": "he"
+    },
+    {
+     "id": "1-6",
+     "hanzi": "她",
+     "pinyin": "tā",
+     "tipo": "代",
+     "es": "ella",
+     "en": "she"
+    },
+    {
+     "id": "1-7",
+     "hanzi": "好",
+     "pinyin": "hǎo",
+     "tipo": "形",
+     "es": "bien, bueno",
+     "en": "good"
+    },
+    {
+     "id": "1-8",
+     "hanzi": "你好",
+     "pinyin": "nǐ hǎo",
+     "tipo": "",
+     "es": "hola",
+     "en": "hello"
+    },
+    {
+     "id": "1-9",
+     "hanzi": "是",
+     "pinyin": "shì",
+     "tipo": "动",
+     "es": "ser",
+     "en": "to be"
+    },
+    {
+     "id": "1-10",
+     "hanzi": "叫",
+     "pinyin": "jiào",
+     "tipo": "动",
+     "es": "llamarse",
+     "en": "to be called"
+    },
+    {
+     "id": "1-11",
+     "hanzi": "什么",
+     "pinyin": "shénme",
+     "tipo": "代",
+     "es": "qué",
+     "en": "what",
+     "ht": "什麼"
+    },
+    {
+     "id": "1-12",
+     "hanzi": "名字",
+     "pinyin": "míngzi",
+     "tipo": "名",
+     "es": "nombre",
+     "en": "name"
+    },
+    {
+     "id": "1-13",
+     "hanzi": "老师",
+     "pinyin": "lǎoshī",
+     "tipo": "名",
+     "es": "profesor, profesora",
+     "en": "teacher",
+     "ht": "老師"
+    },
+    {
+     "id": "1-14",
+     "hanzi": "学生",
+     "pinyin": "xuésheng",
+     "tipo": "名",
+     "es": "estudiante",
+     "en": "student",
+     "ht": "學生"
+    },
+    {
+     "id": "1-15",
+     "hanzi": "中国",
+     "pinyin": "Zhōngguó",
+     "tipo": "名",
+     "es": "China",
+     "en": "China",
+     "ht": "中國"
+    },
+    {
+     "id": "1-16",
+     "hanzi": "人",
+     "pinyin": "rén",
+     "tipo": "名",
+     "es": "persona",
+     "en": "person"
+    },
+    {
+     "id": "1-17",
+     "hanzi": "吗",
+     "pinyin": "ma",
+     "tipo": "助",
+     "es": "(partícula de pregunta)",
+     "en": "question particle",
+     "ht": "嗎"
+    },
+    {
+     "id": "1-18",
+     "hanzi": "不",
+     "pinyin": "bù",
+     "tipo": "副",
+     "es": "no",
+     "en": "not"
+    },
+    {
+     "id": "1-19",
+     "hanzi": "也",
+     "pinyin": "yě",
+     "tipo": "副",
+     "es": "también",
+     "en": "also"
+    },
+    {
+     "id": "1-20",
+     "hanzi": "很",
+     "pinyin": "hěn",
+     "tipo": "副",
+     "es": "muy",
+     "en": "very"
+    },
+    {
+     "id": "1-21",
+     "hanzi": "认识",
+     "pinyin": "rènshi",
+     "tipo": "动",
+     "es": "conocer (a alguien)",
+     "en": "to know (someone)",
+     "ht": "認識"
+    },
+    {
+     "id": "1-22",
+     "hanzi": "高兴",
+     "pinyin": "gāoxìng",
+     "tipo": "形",
+     "es": "contento",
+     "en": "happy",
+     "ht": "高興"
+    },
+    {
+     "id": "1-23",
+     "hanzi": "再见",
+     "pinyin": "zàijiàn",
+     "tipo": "动",
+     "es": "adiós, hasta luego",
+     "en": "goodbye",
+     "ht": "再見"
+    }
+   ],
+   "tituloT": "認識你很高興"
+  },
+  {
+   "numero": 2,
+   "titulo": "我的家",
+   "tituloEs": "Mi familia",
+   "palabras": [
+    {
+     "id": "2-1",
+     "hanzi": "家",
+     "pinyin": "jiā",
+     "tipo": "名",
+     "es": "casa, familia",
+     "en": "home, family"
+    },
+    {
+     "id": "2-2",
+     "hanzi": "有",
+     "pinyin": "yǒu",
+     "tipo": "动",
+     "es": "tener, haber",
+     "en": "to have"
+    },
+    {
+     "id": "2-3",
+     "hanzi": "没有",
+     "pinyin": "méiyǒu",
+     "tipo": "动",
+     "es": "no tener, no haber",
+     "en": "not have",
+     "ht": "沒有"
+    },
+    {
+     "id": "2-4",
+     "hanzi": "的",
+     "pinyin": "de",
+     "tipo": "助",
+     "es": "(partícula de posesión)",
+     "en": "possessive particle"
+    },
+    {
+     "id": "2-5",
+     "hanzi": "爸爸",
+     "pinyin": "bàba",
+     "tipo": "名",
+     "es": "papá",
+     "en": "dad"
+    },
+    {
+     "id": "2-6",
+     "hanzi": "妈妈",
+     "pinyin": "māma",
+     "tipo": "名",
+     "es": "mamá",
+     "en": "mom",
+     "ht": "媽媽"
+    },
+    {
+     "id": "2-7",
+     "hanzi": "哥哥",
+     "pinyin": "gēge",
+     "tipo": "名",
+     "es": "hermano mayor",
+     "en": "older brother"
+    },
+    {
+     "id": "2-8",
+     "hanzi": "妹妹",
+     "pinyin": "mèimei",
+     "tipo": "名",
+     "es": "hermana menor",
+     "en": "younger sister"
+    },
+    {
+     "id": "2-9",
+     "hanzi": "他们",
+     "pinyin": "tāmen",
+     "tipo": "代",
+     "es": "ellos",
+     "en": "they",
+     "ht": "他們"
+    },
+    {
+     "id": "2-10",
+     "hanzi": "和",
+     "pinyin": "hé",
+     "tipo": "连",
+     "es": "y",
+     "en": "and"
+    },
+    {
+     "id": "2-11",
+     "hanzi": "都",
+     "pinyin": "dōu",
+     "tipo": "副",
+     "es": "todos",
+     "en": "all"
+    },
+    {
+     "id": "2-12",
+     "hanzi": "喜欢",
+     "pinyin": "xǐhuan",
+     "tipo": "动",
+     "es": "gustar",
+     "en": "to like",
+     "ht": "喜歡"
+    },
+    {
+     "id": "2-13",
+     "hanzi": "一",
+     "pinyin": "yī",
+     "tipo": "数",
+     "es": "uno",
+     "en": "one"
+    },
+    {
+     "id": "2-14",
+     "hanzi": "二",
+     "pinyin": "èr",
+     "tipo": "数",
+     "es": "dos",
+     "en": "two"
+    },
+    {
+     "id": "2-15",
+     "hanzi": "三",
+     "pinyin": "sān",
+     "tipo": "数",
+     "es": "tres",
+     "en": "three"
+    },
+    {
+     "id": "2-16",
+     "hanzi": "四",
+     "pinyin": "sì",
+     "tipo": "数",
+     "es": "cuatro",
+     "en": "four"
+    },
+    {
+     "id": "2-17",
+     "hanzi": "五",
+     "pinyin": "wǔ",
+     "tipo": "数",
+     "es": "cinco",
+     "en": "five"
+    },
+    {
+     "id": "2-18",
+     "hanzi": "十",
+     "pinyin": "shí",
+     "tipo": "数",
+     "es": "diez",
+     "en": "ten"
+    },
+    {
+     "id": "2-19",
+     "hanzi": "个",
+     "pinyin": "gè",
+     "tipo": "量",
+     "es": "(clasificador general)",
+     "en": "measure word",
+     "ht": "個"
+    },
+    {
+     "id": "2-20",
+     "hanzi": "口",
+     "pinyin": "kǒu",
+     "tipo": "量",
+     "es": "(clasificador de miembros de la familia)",
+     "en": "measure word for family members"
+    },
+    {
+     "id": "2-21",
+     "hanzi": "几",
+     "pinyin": "jǐ",
+     "tipo": "代",
+     "es": "cuántos (pocos)",
+     "en": "how many",
+     "ht": "幾"
+    },
+    {
+     "id": "2-22",
+     "hanzi": "狗",
+     "pinyin": "gǒu",
+     "tipo": "名",
+     "es": "perro",
+     "en": "dog"
+    },
+    {
+     "id": "2-23",
+     "hanzi": "猫",
+     "pinyin": "māo",
+     "tipo": "名",
+     "es": "gato",
+     "en": "cat",
+     "ht": "貓"
+    },
+    {
+     "id": "2-24",
+     "hanzi": "大",
+     "pinyin": "dà",
+     "tipo": "形",
+     "es": "grande",
+     "en": "big"
+    },
+    {
+     "id": "2-25",
+     "hanzi": "小",
+     "pinyin": "xiǎo",
+     "tipo": "形",
+     "es": "pequeño",
+     "en": "small"
+    }
+   ]
+  },
+  {
+   "numero": 3,
+   "titulo": "我饿了",
+   "tituloEs": "Tengo hambre",
+   "palabras": [
+    {
+     "id": "3-1",
+     "hanzi": "吃",
+     "pinyin": "chī",
+     "tipo": "动",
+     "es": "comer",
+     "en": "to eat"
+    },
+    {
+     "id": "3-2",
+     "hanzi": "吃饭",
+     "pinyin": "chīfàn",
+     "tipo": "动",
+     "es": "comer (una comida)",
+     "en": "to have a meal",
+     "ht": "吃飯"
+    },
+    {
+     "id": "3-3",
+     "hanzi": "喝",
+     "pinyin": "hē",
+     "tipo": "动",
+     "es": "beber, tomar",
+     "en": "to drink"
+    },
+    {
+     "id": "3-4",
+     "hanzi": "茶",
+     "pinyin": "chá",
+     "tipo": "名",
+     "es": "té",
+     "en": "tea"
+    },
+    {
+     "id": "3-5",
+     "hanzi": "水",
+     "pinyin": "shuǐ",
+     "tipo": "名",
+     "es": "agua",
+     "en": "water"
+    },
+    {
+     "id": "3-6",
+     "hanzi": "咖啡",
+     "pinyin": "kāfēi",
+     "tipo": "名",
+     "es": "café",
+     "en": "coffee"
+    },
+    {
+     "id": "3-7",
+     "hanzi": "米饭",
+     "pinyin": "mǐfàn",
+     "tipo": "名",
+     "es": "arroz (cocido)",
+     "en": "cooked rice",
+     "ht": "米飯"
+    },
+    {
+     "id": "3-8",
+     "hanzi": "面条",
+     "pinyin": "miàntiáo",
+     "tipo": "名",
+     "es": "fideos",
+     "en": "noodles",
+     "ht": "麵條"
+    },
+    {
+     "id": "3-9",
+     "hanzi": "饿",
+     "pinyin": "è",
+     "tipo": "形",
+     "es": "con hambre",
+     "en": "hungry",
+     "ht": "餓"
+    },
+    {
+     "id": "3-10",
+     "hanzi": "想",
+     "pinyin": "xiǎng",
+     "tipo": "能愿",
+     "es": "querer (hacer algo)",
+     "en": "to want to"
+    },
+    {
+     "id": "3-11",
+     "hanzi": "要",
+     "pinyin": "yào",
+     "tipo": "动",
+     "es": "querer, pedir",
+     "en": "to want"
+    },
+    {
+     "id": "3-12",
+     "hanzi": "好吃",
+     "pinyin": "hǎochī",
+     "tipo": "形",
+     "es": "rico (de comer)",
+     "en": "tasty"
+    },
+    {
+     "id": "3-13",
+     "hanzi": "多",
+     "pinyin": "duō",
+     "tipo": "形",
+     "es": "mucho",
+     "en": "many"
+    },
+    {
+     "id": "3-14",
+     "hanzi": "多少",
+     "pinyin": "duōshao",
+     "tipo": "代",
+     "es": "cuánto",
+     "en": "how much"
+    },
+    {
+     "id": "3-15",
+     "hanzi": "钱",
+     "pinyin": "qián",
+     "tipo": "名",
+     "es": "dinero",
+     "en": "money",
+     "ht": "錢"
+    },
+    {
+     "id": "3-16",
+     "hanzi": "块",
+     "pinyin": "kuài",
+     "tipo": "量",
+     "es": "yuan (en la calle)",
+     "en": "yuan (colloquial)",
+     "ht": "塊"
+    },
+    {
+     "id": "3-17",
+     "hanzi": "今天",
+     "pinyin": "jīntiān",
+     "tipo": "名",
+     "es": "hoy",
+     "en": "today"
+    },
+    {
+     "id": "3-18",
+     "hanzi": "去",
+     "pinyin": "qù",
+     "tipo": "动",
+     "es": "ir",
+     "en": "to go"
+    },
+    {
+     "id": "3-19",
+     "hanzi": "在",
+     "pinyin": "zài",
+     "tipo": "介",
+     "es": "en, estar en",
+     "en": "at, in"
+    },
+    {
+     "id": "3-20",
+     "hanzi": "朋友",
+     "pinyin": "péngyou",
+     "tipo": "名",
+     "es": "amigo",
+     "en": "friend"
+    },
+    {
+     "id": "3-21",
+     "hanzi": "一起",
+     "pinyin": "yìqǐ",
+     "tipo": "副",
+     "es": "juntos",
+     "en": "together"
+    },
+    {
+     "id": "3-22",
+     "hanzi": "吧",
+     "pinyin": "ba",
+     "tipo": "助",
+     "es": "(sugerencia: «vamos…»)",
+     "en": "suggestion particle"
+    },
+    {
+     "id": "3-23",
+     "hanzi": "太",
+     "pinyin": "tài",
+     "tipo": "副",
+     "es": "demasiado, muy",
+     "en": "too"
+    },
+    {
+     "id": "3-24",
+     "hanzi": "了",
+     "pinyin": "le",
+     "tipo": "助",
+     "es": "(cambio o acción terminada)",
+     "en": "aspect particle"
+    }
+   ],
+   "tituloT": "我餓了"
+  }
+ ]
+}

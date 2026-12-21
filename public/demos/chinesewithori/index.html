@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>ChineseWithOri · demo en vivo</title>
+<meta name="description" content="Demo en vivo de ChineseWithOri: la app Android real (Kotlin + Jetpack Compose) compilada a WebAssembly, con contenido de ejemplo.">
+<style>
+  :root { --vino: #6B1D2F; --oro: #C29A45; --crema: #FAF4EC; --tinta: #2A1F22; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 14px/1.4 system-ui, "Segoe UI", sans-serif; color: var(--tinta);
+    background: radial-gradient(circle at 30% 20%, #8a2a40, var(--vino) 45%, #3a0d19);
+    display: grid; place-items: center; overflow: hidden;
+  }
+  /* marco de teléfono en pantallas grandes; en el celular, la app ocupa toda la pantalla */
+  /* proporción de un teléfono real (9 : 19,5); nunca más angosto que 360 px de pantalla (el Android más común): si no, la app
+     no cabe y se cortan textos. Los 24 px extra son el borde del marco. */
+  .telefono {
+    --alto: min(860px, 94dvh);
+    position: relative; height: var(--alto); width: min(96vw, clamp(384px, calc(var(--alto) * 9 / 19.5), 424px));
+    border-radius: 42px; padding: 12px; background: #141014;
+    box-shadow: 0 0 0 2px #3a2a2e, 0 30px 80px rgba(0,0,0,.55);
+  }
+  #telefono { width: 100%; height: 100%; border-radius: 32px; overflow: hidden; background: var(--crema); position: relative; }
+  #cargando {
+    position: absolute; inset: 12px; border-radius: 32px; background: var(--crema); z-index: 2;
+    display: grid; place-content: center; text-align: center; gap: 10px; color: var(--vino);
+  }
+  #cargando img { width: 120px; margin: 0 auto; image-rendering: auto; animation: respira 1.6s ease-in-out infinite alternate; }
+  #cargando small { color: #7A6B6E; }
+  @keyframes respira { to { transform: translateY(-4px) scale(1.02); } }
+  @media (prefers-reduced-motion: reduce) { #cargando img { animation: none; } }
+  .barra {
+    position: fixed; top: 10px; right: 10px; z-index: 5; display: flex; gap: 6px; align-items: center;
+  }
+  .barra a, .barra button, .barra span {
+    font: 600 12px system-ui, sans-serif; border: 1px solid var(--oro); background: var(--crema); color: var(--vino);
+    border-radius: 999px; padding: 6px 12px; cursor: pointer; text-decoration: none;
+  }
+  .barra .demo { background: var(--oro); color: #fff; border-color: var(--oro); cursor: default; }
+  #aviso {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 6;
+    background: #2A1F22; color: #fff; padding: 10px 16px; border-radius: 12px; max-width: 90vw; text-align: center;
+  }
+  .nota { position: fixed; left: 12px; bottom: 10px; color: rgba(255,255,255,.75); font-size: 12px; max-width: 280px; }
+  @media (max-width: 900px) { .nota { display: none; } }
+  @media (max-width: 520px), (max-height: 640px) {
+    /* en el celular: la barra de la demo en su propia franja arriba (no tapa la app) y la app en el resto */
+    body { display: flex; flex-direction: column; background: var(--vino); }
+    .barra { position: static; justify-content: flex-end; padding: 6px 8px; flex: none; }
+    .telefono { width: 100vw; height: auto; flex: 1; min-height: 0; border-radius: 0; padding: 0; box-shadow: none; }
+    #telefono { border-radius: 0; }
+    #cargando { inset: 0; border-radius: 0; }
+  }
+</style>
+</head>
+<body>
+  <div class="barra">
+    <span class="demo">DEMO</span>
+    <button type="button" id="reiniciar" title="Borra el progreso de la demo guardado en este navegador">Restablecer demo</button>
+    <a href="../../index.html">Portafolio</a>
+  </div>
+  <div class="telefono">
+    <div id="telefono"></div>
+    <div id="cargando" role="status">
+      <img src="composeResources/web.recursos/drawable/ori_quieto.png" alt="">
+      <b>ORI está abriendo la app…</b>
+      <small>La primera vez descarga unos pocos MB.</small>
+    </div>
+  </div>
+  <p class="nota">Es la app Android real (Kotlin + Jetpack Compose) compilada a WebAssembly, con contenido de ejemplo. El progreso se guarda solo en este navegador.</p>
+  <div id="aviso" role="status" hidden></div>
+  <script>
+    document.getElementById('reiniciar').addEventListener('click', () => {
+      if (!confirm('¿Borrar el progreso de la demo y empezar de nuevo?')) return
+      for (const k of Object.keys(localStorage)) if (k.startsWith('cwo.')) localStorage.removeItem(k)
+      location.reload()
+    })
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
